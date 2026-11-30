@@ -2,7 +2,7 @@
 
 ## 현재 진행 (갱신: 2026-11-30 19:00)
 - 진행 중: 없음 (Main). 묶음 D(Mod-2 fc0f623, UI-11 a7fcfb3) 배포판 만듦, 사용자 화면 확인 대기
-- 마지막 완료: UI-11 (a7fcfb3)
+- 마지막 완료: push 전 security 1·2번 수정 (2e7aa4c, 보안: .private/security/2026-11-30_security.md). 3번은 Net-1에서
 - 대기: push(사용자) 뒤 #4를 확인필요로. Admin-3 ← VishaSynapse-#14
 - 다음: 묶음 D 화면 확인 결과 반영 → 이슈 #2 확인필요 → Net-1
 
@@ -10,7 +10,7 @@
 Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-4, Net-11, UI-12, Mod-4, Admin-5, Proc-5, Test-2
 
 ## Net. 서버 접속
-- [ ] Net-1 [P2] 서버 에러 `message`·로그 `code`도 IP 가림·길이 제한(가림 함수 재사용, code 64자), 등록 `index`는 정수만 — 기획: 없음(security 점검) / 명세: 01 §2.13, 03 §4 / 보안: .private/security/2026-11-30_1211.md, UI-5 점검(보고서 파일 없음)
+- [ ] Net-1 [P2] 서버 에러 `message`·로그 `code`도 IP 가림·길이 제한(가림 함수 재사용, code 64자), 등록 `index`는 정수만 — 기획: 없음(security 점검) / 명세: 01 §2.13, 03 §4 / 보안: .private/security/2026-11-30_1211.md, UI-5 점검(보고서 파일 없음), 2026-11-30_security.md 3번(IPv6·제어 문자)
 - [ ] Net-2 [P2] 설정 파일 읽기 실패 시 원본을 `settings.json.bak`으로 남기기 — 기획: 없음(security 점검 참고) / 명세: 06 §3
 - [ ] Net-3 [P2] 트레이 메뉴 토글의 설정 저장 실패를 잡아 예외 종류만 표시 — 기획: 없음(security 점검) / 명세: 02 §1.5 / 보안: UI-7 점검(보고서 파일 없음)
 - [ ] Net-4 [P2] 옛 위치(AppData Roaming) 설정 파일 정리 시점 정하기 — 기획: 없음(security 점검) / 명세: 06 §1 / 보안: UI-7 점검(보고서 파일 없음)
