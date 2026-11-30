@@ -2,8 +2,8 @@
 
 ## 현재 진행 (갱신: 2026-11-30 11:29)
 - 진행 중: 없음 (Main)
-- 마지막 완료: 묶음 A Net-5 a20a5b4, Net-6 4c1fd04 (화면 확인 대기, plan_review 사용자 할 일 3)
-- 대기: 빌드 폴더 복사 실패(트레이 앱 실행 중) → 앱 종료 후 publish 다시. push 대기. Proc-1 ← plan_review 보류(2단계 우선순위)
+- 마지막 완료: 묶음 A Net-5 a20a5b4, Net-6 4c1fd04, 풍선 559a9a6 (화면 확인 대기, plan_review 사용자 할 일 3)
+- 대기: push 대기(push 전 security 점검: Net-6 서버 문자열 표시). Proc-1 ← plan_review 보류(2단계 우선순위)
 - 다음: 묶음 B(Proc-2, Proc-3, Net-7, Proc-4, Net-8, security 점검). 새 세션 권장
 
 ## 영역
