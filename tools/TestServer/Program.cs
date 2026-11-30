@@ -26,6 +26,8 @@ var clients = new ConcurrentDictionary<int, Client>();
 int nextIndex = 0;
 string chzzkState = "connected";
 int rejectCode = 0;   // 0이 아니면 41 등록을 이 에러(403·409)로 거부한다
+int shutdownMinutes = 10;   // 규약 §10 ControllerShutdownMinutes (기본 10분)
+bool down = false;          // server.shutdown을 받은 뒤 "꺼진 서버" 흉내: 새 접속을 받지 않는다(up으로 되돌림)
 var rng = new Random();
 CancellationTokenSource? autoCts = null;
 
@@ -73,6 +75,7 @@ while (Console.ReadLine() is { } line)
         case "r403": rejectCode = 403; Log("이제부터 41 등록을 403으로 거부 (kick으로 다시 접속시키세요)"); break;
         case "r409": rejectCode = 409; Log("이제부터 41 등록을 409로 거부 (kick으로 다시 접속시키세요)"); break;
         case "r0": rejectCode = 0; Log("등록 거부 해제"); break;
+        case "up": down = false; Log("다시 켜진 서버 흉내: 새 접속을 받음"); break;
         case "log":   // log [error|warn|info] [내용]
             var lp = arg.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
             bool hasLevel = lp.Length > 0 && lp[0] is "error" or "warn" or "info";
@@ -107,7 +110,7 @@ async Task AcceptLoop()
         try { ctx = await listener.GetContextAsync(); }
         catch { break; }
 
-        if (!ctx.Request.IsWebSocketRequest)
+        if (!ctx.Request.IsWebSocketRequest || down)
         {
             ctx.Response.StatusCode = 400;
             ctx.Response.Close();
@@ -194,6 +197,36 @@ async Task OnMessage(Client client, string text)
         {
             await client.Send("""{"from":0,"type":"error","data":{"code":401,"message":"not_registered"}}""");
         }
+        else if (type == "config.get")
+        {
+            await client.Send(ConfigJson());
+            Log($"#{client.Index} config.get → {shutdownMinutes}분");
+        }
+        else if (type == "config.set")
+        {
+            // 0 또는 1 이상의 정수만 받는다. 잘못된 값이면 400 다음에 현재 값(규약 §10)
+            var data = root.GetProperty("data");
+            if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("ControllerShutdownMinutes", out var mv)
+                && mv.ValueKind == JsonValueKind.Number && mv.TryGetInt32(out var mins) && mins >= 0)
+            {
+                shutdownMinutes = mins;
+                Log($"#{client.Index} config.set → {shutdownMinutes}분");
+            }
+            else
+            {
+                await client.Send("""{"from":0,"type":"error","data":{"code":400,"message":"bad_request"}}""");
+                Log($"#{client.Index} config.set 잘못된 값 → 400");
+            }
+            await client.Send(ConfigJson());
+        }
+        else if (type == "server.shutdown")
+        {
+            // 실제 서버처럼 모든 클라이언트를 1001로 끊는다. 프로세스는 남기고 새 접속만 막는다
+            down = true;
+            Log($"#{client.Index} server.shutdown → 모든 클라이언트 1001로 끊음 (up으로 다시 접속 받기)");
+            foreach (var cl in clients.Values)
+                try { await cl.Socket.CloseOutputAsync(WebSocketCloseStatus.EndpointUnavailable, "shutdown", default); } catch { }
+        }
     }
     catch (Exception)
     {
@@ -208,6 +241,9 @@ async Task SetState(string state)
     await Broadcast(StatusJson());
     Log($"치지직 상태 → {state}");
 }
+
+string ConfigJson() =>
+    $$$"""{"to":41,"from":0,"type":"config.get","data":{"ControllerShutdownMinutes":{{{shutdownMinutes}}}}}""";
 
 string StatusJson() =>
     $$$"""{"to":41,"from":101,"type":"chzzk.status","data":{"state":"{{{chzzkState}}}"}}""";
@@ -280,6 +316,7 @@ void PrintHelp() => Console.WriteLine("""
           b [개수] 채팅 몰아 보내기 | auto 자동 채팅 켜기/끄기
           log [error|warn|info] [내용] 서버 로그 | logb [개수] 서버 로그 몰아 보내기(기본 100)
           r403 / r409 등록 거부(다음 등록부터) | r0 거부 해제
+          up server.shutdown 뒤 다시 접속 받기 (config.get·config.set·server.shutdown은 컨트롤러가 보내면 자동 응답)
           u 모르는 type | big 64KB 초과 | kick 강제 끊기 | list | sleep 초 | q 종료
     """);
 

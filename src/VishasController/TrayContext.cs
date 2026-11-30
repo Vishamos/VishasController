@@ -34,6 +34,10 @@ public sealed class TrayContext : ApplicationContext
     ChzzkChat? _pendingLast;
     bool _balloonIsChat;        // 마지막으로 띄운 풍선이 채팅 알림인지 (클릭하면 치지직 탭으로)
     bool _exiting;
+    ModuleSettingsForm? _synapseDialog;   // 열려 있는 시냅스 ⚙️ 창(서버 설정 답을 넣을 곳)
+    bool _shutdownSent;                   // server.shutdown을 보냈고 아직 끊기지 않음
+    string? _phaseText;                   // 등록 전 시냅스 줄에 연결 글자 대신 보일 서버 상태(예: "서버 꺼짐", 명세 03 §2.9)
+    Health _phaseHealth;
 
     public TrayContext()
     {
@@ -119,6 +123,7 @@ public sealed class TrayContext : ApplicationContext
         _client.ChatReceived += OnChat;
         _client.ChzzkStateChanged += OnChzzkState;
         _client.ServerLogReceived += log => _mainForm.AddLog(Module.Synapse, log.Text, log.Level, log.Time.LocalDateTime);   // 풍선은 띄우지 않는다(명세 03 §5.4)
+        _client.ServerConfigReceived += OnServerConfig;
         _client.ServerError += (code, msg) =>
         {
             _mainForm.SetServerStatus($"에러 {code} {msg}", TrayIcons.ColorOf(Health.Warning));
@@ -154,7 +159,14 @@ public sealed class TrayContext : ApplicationContext
         if (state != LinkState.Registered)
             _chzzk = ChzzkState.Unknown;   // 서버와 끊기면 치지직 상태도 알 수 없다
 
-        if (prev == LinkState.Registered && state != LinkState.Registered && state != LinkState.Stopped)
+        bool shutDown = prev == LinkState.Registered && state != LinkState.Registered && _shutdownSent;
+        if (shutDown)
+        {
+            // 서버 끄기를 보낸 뒤 끊긴 것은 의도한 종료라 끊김 풍선을 띄우지 않는다(명세 03 §4.2)
+            _shutdownSent = false;
+            SetPhase("서버 꺼짐", Health.Idle);
+        }
+        else if (prev == LinkState.Registered && state != LinkState.Registered && state != LinkState.Stopped)
             ShowBalloon("서버 연결 끊김", "다시 접속하는 동안 채팅을 받지 못합니다.", ToolTipIcon.Warning, status: true);
         else if (state == LinkState.Registered && _everRegistered)
             ShowBalloon("서버 다시 연결됨", "끊긴 동안의 채팅은 받지 못했습니다.", ToolTipIcon.Info, status: true);
@@ -166,9 +178,50 @@ public sealed class TrayContext : ApplicationContext
             ShowBalloon("서버 등록 거부", Describe().server, ToolTipIcon.Error, status: true);
         if (state is not (LinkState.Connecting or LinkState.Registering)) _settledLink = state;
 
-        if (state == LinkState.Registered) _everRegistered = true;
-        _mainForm.AddLog(Module.Synapse, SynapseText());
+        if (state == LinkState.Registered)
+        {
+            _everRegistered = true;
+            _phaseText = null;
+        }
+        _mainForm.AddLog(Module.Synapse, LinkText());
+        if (_synapseDialog != null && (prev == LinkState.Registered) != (state == LinkState.Registered))
+        {
+            _synapseDialog.SetRegistered(state == LinkState.Registered);
+            if (state == LinkState.Registered) _ = RequestServerConfigAsync();
+        }
         Refresh();
+    }
+
+    /// <summary>등록 전 시냅스 줄에 보일 서버 상태를 정하고 로그에 남긴다. 등록되면 지워진다.</summary>
+    void SetPhase(string text, Health health)
+    {
+        _phaseText = text;
+        _phaseHealth = health;
+        _mainForm.AddLog(Module.Synapse, text);
+    }
+
+    // ── 서버 명령 (명세 03 §4) ──────────────────────────────
+
+    async Task ShutdownServerAsync()
+    {
+        if (_client == null || _link != LinkState.Registered) return;
+        _shutdownSent = true;
+        bool sent = await _client.SendShutdownAsync();
+        if (!sent) _shutdownSent = false;
+        _mainForm.AddLog(Module.Synapse, sent ? "서버 끄기 요청 보냄" : "서버 끄기 요청을 보내지 못함");
+    }
+
+    async Task RequestServerConfigAsync()
+    {
+        if (_client == null) return;
+        if (!await _client.RequestConfigAsync()) _mainForm.AddLog(Module.Synapse, "서버 설정 요청을 보내지 못함");
+    }
+
+    /// <summary>서버 config.get 답. config.set 뒤에도 이 답이 최종 값이다(명세 03 §4.4).</summary>
+    void OnServerConfig(int minutes)
+    {
+        _mainForm.AddLog(Module.Synapse, $"서버 자동 종료 시간: {minutes}분");
+        _synapseDialog?.SetShutdownMinutes(minutes);
     }
 
     void OnChzzkState(ChzzkState state)
@@ -281,7 +334,7 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.SetChzzkStatus(chzzkText, TrayIcons.ColorOf(ChzzkHealth(_chzzk)));
 
         // 탭·모듈 줄 점 색 (명세 02 §2.4·§2.5). 상태 표시줄·트레이 아이콘과 기준이 조금 다르다.
-        var synapseHealth = _link switch
+        var synapseHealth = _link != LinkState.Registered && _phaseText != null ? _phaseHealth : _link switch
         {
             LinkState.Registered => Health.Ok,
             LinkState.Unsupported or LinkState.Forbidden or LinkState.Conflict => Health.Error,
@@ -338,10 +391,13 @@ public sealed class TrayContext : ApplicationContext
         return (health, server, chzzk);
     }
 
+    /// <summary>시냅스 줄 글자. 등록 전에는 서버 상태(서버 꺼짐 등)가 있으면 그것을, 없으면 연결 단계 글자를 쓴다.</summary>
+    string SynapseText() => _link != LinkState.Registered && _phaseText != null ? _phaseText : LinkText();
+
     /// <summary>
     /// 시냅스 줄·로그에 쓰는 연결 단계 글자. 접속 중 설명(주소)과 끊긴 이유(예외 문구에 호스트가 섞일 수 있음)는 넣지 않는다.
     /// </summary>
-    string SynapseText()
+    string LinkText()
     {
         switch (_link)
         {
@@ -371,8 +427,23 @@ public sealed class TrayContext : ApplicationContext
         try
         {
             var current = _settings.ModuleOf(module);
-            using var dlg = new ModuleSettingsForm(module, current, module == Module.Synapse ? _settings.ServerUrl : null);
-            if (dlg.ShowDialog(_mainForm) != DialogResult.OK) return;
+            bool isSynapse = module == Module.Synapse;
+            using var dlg = new ModuleSettingsForm(module, current, isSynapse ? _settings.ServerUrl : null, _link == LinkState.Registered);
+            DialogResult result;
+            if (isSynapse)
+            {
+                dlg.ShutdownRequested += () => _ = ShutdownServerAsync();
+                _synapseDialog = dlg;
+                if (_link == LinkState.Registered) _ = RequestServerConfigAsync();   // 창을 열 때 서버 값을 받는다(명세 03 §4.4)
+                try { result = dlg.ShowDialog(_mainForm); }
+                finally { _synapseDialog = null; }
+            }
+            else result = dlg.ShowDialog(_mainForm);
+            if (result != DialogResult.OK) return;
+
+            // 바뀐 경우만 보낸다. 답(config.get)은 OnServerConfig가 로그에 남긴다
+            if (dlg.ChangedShutdownMinutes is int minutes && _client != null && !await _client.SetShutdownMinutesAsync(minutes))
+                _mainForm.AddLog(Module.Synapse, "서버 설정을 보내지 못함");
 
             current.Path = dlg.ExecutablePath;
             if (module != Module.Synapse) current.AutoActivate = dlg.AutoActivate;   // 시냅스 창에는 체크박스가 없다

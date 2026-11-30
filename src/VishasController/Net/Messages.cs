@@ -64,6 +64,21 @@ public static class MessageParser
     public static string RegisterJson(int signature) =>
         $$"""{"to":0,"from":{{signature}},"type":"client.register","data":""}""";
 
+    /// <summary>서버 설정 키(규약 §10). 지금 다루는 서버 설정은 이것 하나다.</summary>
+    public const string ShutdownMinutesKey = "ControllerShutdownMinutes";
+
+    /// <summary>서버 종료 명령(규약 §10).</summary>
+    public static string ServerShutdownJson(int signature) =>
+        $$"""{"to":0,"from":{{signature}},"type":"server.shutdown","data":""}""";
+
+    /// <summary>서버 설정 요청(규약 §10, to 0).</summary>
+    public static string ConfigGetJson(int signature) =>
+        $$"""{"to":0,"from":{{signature}},"type":"config.get","data":""}""";
+
+    /// <summary>서버 자동 종료 시간 바꾸기(규약 §10, to 0).</summary>
+    public static string ConfigSetJson(int signature, int minutes) =>
+        $$$"""{"to":0,"from":{{{signature}}},"type":"config.set","data":{"{{{ShutdownMinutesKey}}}":{{{minutes}}}}}""";
+
     public static ChzzkState ParseState(string? value) => value switch
     {
         "disabled" => ChzzkState.Disabled,

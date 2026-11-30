@@ -5,8 +5,8 @@ using System.Text.Json;
 namespace VishasController.Net;
 
 /// <summary>
-/// VishaSynapse 서버에 시그니처 41로 접속해 메시지를 받는다(보내는 것은 등록뿐).
-/// 끊기면 스스로 다시 접속·등록한다. 이벤트는 생성한 스레드(UI)의 SynchronizationContext로 넘긴다.
+/// VishaSynapse 서버에 시그니처 41로 접속해 메시지를 받는다.
+/// 보내는 것은 등록과, 등록된 동안의 서버 명령(server.shutdown, config.get·config.set, 명세 03 §4)뿐이다. 끊기면 스스로 다시 접속·등록한다. 이벤트는 생성한 스레드(UI)의 SynchronizationContext로 넘긴다.
 /// </summary>
 public sealed class SynapseClient
 {
@@ -23,11 +23,14 @@ public sealed class SynapseClient
     public event Action<ChzzkState>? ChzzkStateChanged;
     public event Action<ServerLog>? ServerLogReceived;
     public event Action<int, string>? ServerError;             // (code, message)
+    public event Action<int>? ServerConfigReceived;            // 서버 config.get 답의 ControllerShutdownMinutes
 
     readonly SynchronizationContext _ui;
     readonly Uri _uri;
     CancellationTokenSource? _cts;
     Task? _loop;
+    ClientWebSocket? _ws;                                       // 등록된 동안만 값이 있다
+    readonly SemaphoreSlim _sendLock = new(1, 1);               // ClientWebSocket은 동시에 하나만 보낼 수 있다
 
     public SynapseClient(Uri uri, SynchronizationContext ui)
     {
@@ -138,6 +141,7 @@ public sealed class SynapseClient
                 if (text.Length == 0) continue; // 바이너리·크기 초과 메시지는 버림
 
                 var handled = Handle(text, ref registered);
+                if (registered) Volatile.Write(ref _ws, ws);
                 if (handled != HandleResult.Ok)
                 {
                     await CloseQuietlyAsync(ws).ConfigureAwait(false);
@@ -163,6 +167,37 @@ public sealed class SynapseClient
         {
             return new(registered, HandleResult.Ok, ex.Message);
         }
+        finally
+        {
+            Volatile.Write(ref _ws, null);
+        }
+    }
+
+    // ── 보내기 (등록된 동안만) ───────────────────────────────
+
+    /// <summary>server.shutdown을 보낸다. 등록되지 않았거나 보내지 못하면 false.</summary>
+    public Task<bool> SendShutdownAsync() => SendAsync(MessageParser.ServerShutdownJson(Signature));
+
+    /// <summary>서버 설정(config.get)을 요청한다. 답은 ServerConfigReceived로 온다.</summary>
+    public Task<bool> RequestConfigAsync() => SendAsync(MessageParser.ConfigGetJson(Signature));
+
+    /// <summary>서버 자동 종료 시간을 바꾼다(config.set). 서버가 config.get 형식으로 현재 값을 돌려준다.</summary>
+    public Task<bool> SetShutdownMinutesAsync(int minutes) => SendAsync(MessageParser.ConfigSetJson(Signature, minutes));
+
+    async Task<bool> SendAsync(string json)
+    {
+        var ws = Volatile.Read(ref _ws);
+        if (ws == null) return false;
+        await _sendLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (ws.State != WebSocketState.Open) return false;
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await ws.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, cts.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch { return false; /* 보내는 중 끊김·시간 초과. 끊김은 수신 루프가 처리한다 */ }
+        finally { _sendLock.Release(); }
     }
 
     static string Describe(WebSocketException ex) =>
@@ -224,6 +259,13 @@ public sealed class SynapseClient
                         var log = MessageParser.ParseServerLog(data);
                         Post(() => ServerLogReceived?.Invoke(log));
                     }
+                    break;
+
+                case "config.get":
+                    // 서버 설정 답만 받는다(from 0, 규약 §10). 기기 설정(§5b)은 이 단계에서 다루지 않는다.
+                    if (data.ValueKind == JsonValueKind.Object && root.TryGetProperty("from", out var cf) && cf.TryGetInt32(out var cfrom) && cfrom == 0
+                        && data.TryGetProperty(MessageParser.ShutdownMinutesKey, out var m) && m.TryGetInt32(out var minutes))
+                        Post(() => ServerConfigReceived?.Invoke(minutes));
                     break;
 
                 // 모르는 type은 무시 (나중에 후원 등 추가 가능)

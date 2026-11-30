@@ -1,7 +1,8 @@
 namespace VishasController.UI;
 
 /// <summary>
-/// 모듈 ⚙️ 설정 창(모달). 모든 모듈: 실행 경로, 자동 실행. 바디·페이스: 자동 켜기. 시냅스: 서버 주소.
+/// 모듈 ⚙️ 설정 창(모달). 모든 모듈: 실행 경로, 자동 실행. 바디·페이스: 자동 켜기.
+/// 시냅스: 서버 주소, 서버 자동 종료 시간, 서버 끄기(명세 03 §4). 서버 값은 등록됐을 때만 바꿀 수 있다.
 /// </summary>
 public sealed class ModuleSettingsForm : Form
 {
@@ -9,6 +10,13 @@ public sealed class ModuleSettingsForm : Form
     readonly CheckBox? _autoActivate;
     readonly CheckBox _autoRun;
     readonly TextBox? _url;
+    readonly NumericUpDown? _minutes;
+    readonly Button? _shutdown;
+    bool _registered;
+    int? _loadedMinutes;   // 서버에서 받은 자동 종료 시간. 받기 전에는 null(칸 비활성)
+
+    /// <summary>시냅스 창의 "서버 끄기"에서 확인 창까지 "예"를 눌렀을 때</summary>
+    public event Action? ShutdownRequested;
 
     public string ExecutablePath => _path.Text.Trim();
     public bool AutoActivate => _autoActivate?.Checked ?? false;
@@ -16,10 +24,16 @@ public sealed class ModuleSettingsForm : Form
     public bool AutoRun => _autoRun.Checked;
     /// <summary>시냅스 창에서만 쓴다. 다른 모듈은 빈 문자열.</summary>
     public string ServerUrl => _url?.Text.Trim() ?? "";
+    /// <summary>서버에서 받은 값과 달라진 자동 종료 시간. 바뀌지 않았거나 지금 바꿀 수 없으면 null.</summary>
+    public int? ChangedShutdownMinutes =>
+        _minutes != null && _minutes.Enabled && _loadedMinutes is int loaded && (int)_minutes.Value != loaded
+            ? (int)_minutes.Value : null;
 
     /// <param name="serverUrl">시냅스면 지금 서버 주소, 다른 모듈은 null(입력칸 없음)</param>
-    public ModuleSettingsForm(Module module, ModuleSettings current, string? serverUrl)
+    /// <param name="registered">시냅스가 등록(🟢)됐는지. 서버 끄기·자동 종료 시간을 쓸 수 있는지 정한다</param>
+    public ModuleSettingsForm(Module module, ModuleSettings current, string? serverUrl, bool registered = false)
     {
+        _registered = registered;
         Text = $"{module.DisplayName()} 설정";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
@@ -62,6 +76,24 @@ public sealed class ModuleSettingsForm : Form
             _url = new TextBox { Text = serverUrl, Dock = DockStyle.Fill };
             layout.Controls.Add(_url);
             layout.SetColumnSpan(_url, 2);
+
+            var minutesLabel = new Label { Text = "컨트롤러가 꺼진 뒤 서버 자동 종료(분, 0 = 끄지 않음)", AutoSize = true, Margin = new Padding(3, 12, 3, 3) };
+            layout.Controls.Add(minutesLabel);
+            layout.SetColumnSpan(minutesLabel, 2);
+            _minutes = new NumericUpDown { Minimum = 0, Maximum = MaxShutdownMinutes, Width = 80, Enabled = false };
+            layout.Controls.Add(_minutes);
+            layout.SetColumnSpan(_minutes, 2);
+
+            // 방송 중 잘못 누르면 채팅이 끊기므로 확인 창을 거친다(명세 03 §4.1)
+            _shutdown = new Button { Text = "서버 끄기", AutoSize = true, Enabled = registered, Margin = new Padding(3, 12, 3, 3) };
+            _shutdown.Click += (_, _) =>
+            {
+                var answer = MessageBox.Show(this, "서버를 끕니다. 방송 중이면 채팅을 받지 못하게 됩니다.\n서버를 끌까요?", "서버 끄기",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (answer == DialogResult.Yes) ShutdownRequested?.Invoke();
+            };
+            layout.Controls.Add(_shutdown);
+            layout.SetColumnSpan(_shutdown, 2);
         }
 
         var autoRunText = module == Module.Synapse ? "컨트롤러가 켜지면 자동 실행" : "시냅스가 연결되면 자동 실행";
@@ -96,6 +128,32 @@ public sealed class ModuleSettingsForm : Form
                 e.Cancel = true;
             }
         };
+    }
+
+    /// <summary>자동 종료 시간 칸의 한도(명세 03 §4.4)</summary>
+    public const int MaxShutdownMinutes = 1440;
+
+    /// <summary>시냅스 등록 여부가 바뀌었을 때. 등록이 풀리면 서버 값을 바꿀 수 없다.</summary>
+    public void SetRegistered(bool registered)
+    {
+        _registered = registered;
+        if (_shutdown != null) _shutdown.Enabled = registered;
+        if (_minutes != null) _minutes.Enabled = registered && _loadedMinutes != null;
+    }
+
+    /// <summary>서버가 보낸 자동 종료 시간을 칸에 넣는다. 칸 범위(0∼1440) 밖이면 칸을 비활성으로 둔다.</summary>
+    public void SetShutdownMinutes(int minutes)
+    {
+        if (_minutes == null) return;
+        if (minutes < 0 || minutes > MaxShutdownMinutes)
+        {
+            _loadedMinutes = null;
+            _minutes.Enabled = false;
+            return;
+        }
+        _loadedMinutes = minutes;
+        _minutes.Value = minutes;
+        _minutes.Enabled = _registered;
     }
 
     void Browse()
