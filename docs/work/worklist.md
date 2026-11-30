@@ -1,9 +1,9 @@
 # 작업 목록
 
-## 현재 진행 (갱신: 2026-11-30 11:29)
-- 진행 중: push 전 security 점검(a6d2ba6..HEAD) (Security)
+## 현재 진행 (갱신: 2026-11-30 12:15)
+- 진행 중: 없음 (Main)
 - 마지막 완료: 묶음 A(Net-5 a20a5b4·559a9a6, Net-6 4c1fd04, Net-9 7afe451) 화면 확인됨
-- 대기: push 대기(push 전 security 점검: Net-6 서버 문자열 표시). Proc-1 ← plan_review 보류(2단계 우선순위)
+- 대기: push 대기(security 점검 끝, 문제 없음). Proc-1 ← plan_review 보류(2단계 우선순위)
 - 다음: 묶음 B(Proc-2, Proc-3, Net-7, Proc-4, Net-8, security 점검). 새 세션 권장
 
 ## 영역
@@ -12,7 +12,7 @@ Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(�
 ## Net. 서버 접속
 - [ ] Net-7 [P1] 서버 끄기(`server.shutdown`)와 자동 종료 시간(`config.get`·`config.set`)을 시냅스 ⚙️에 — 기획: 없음(사용자 요청) / 명세: 03 §4.1∼§4.4 / 이슈: VishasController-#2
 - [ ] Net-8 [P1] 치지직 인증 URL 받기·검사, "치지직 연동" 버튼과 풍선 클릭으로 열기. security 대상 — 기획: 없음(사용자 요청) / 명세: 03 §6 / 이슈: VishasController-#2
-- [ ] Net-1 [P2] 서버가 보낸 에러 `message`·등록 `index`를 검사 후 표시 — 기획: 없음(security 점검) / 명세: 01 §2.9, 02 §6 / 보안: UI-5 점검(보고서 파일 없음)
+- [ ] Net-1 [P2] 서버 에러 `message`·로그 `code`도 IP 가림·길이 제한(가림 함수 재사용, code 64자), 등록 `index`는 정수만 — 기획: 없음(security 점검) / 명세: 01 §2.9, 02 §6, 03 §5.3 / 보안: .private/security/2026-11-30_1211.md, UI-5 점검(보고서 파일 없음)
 - [ ] Net-2 [P2] 설정 파일 읽기 실패 시 원본을 `settings.json.bak`으로 남기기 — 기획: 없음(security 점검 참고) / 명세: 01 §7.3
 - [ ] Net-3 [P2] 트레이 메뉴 토글의 설정 저장 실패를 잡아 예외 종류만 표시 — 기획: 없음(security 점검) / 명세: 02 §1.2 / 보안: UI-7 점검(보고서 파일 없음)
 - [ ] Net-4 [P2] 옛 위치(AppData Roaming) 설정 파일 정리 시점 정하기 — 기획: 없음(security 점검) / 명세: 02 §5.1 / 보안: UI-7 점검(보고서 파일 없음)
