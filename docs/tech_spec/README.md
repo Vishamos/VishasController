@@ -6,4 +6,4 @@
 |---|---|---|
 | 01 | `01_chat_receive.md` 치지직 채팅 수신(1단계) | 구현 b2943ea, `해석` 항목 확인 대기(worklist Spec-2) |
 | 02 | `02_main_window.md` 컨트롤 창(UI 골격) | 3차 개편 구현 d6126e8, UI-7·UI-8 반영, 화면 확인됨 2026-11-26 |
-| 03 | `03_server_control.md` 서버 실행·종료·로그(Synapse 41 새 기능) | 작성 중, `확인 필요` 남음(worklist Spec-3) |
+| 03 | `03_server_control.md` 서버 실행·종료·로그(Synapse 41 새 기능) | 작성 중, `해석` 9건 확인 대기(worklist Spec-3) |
