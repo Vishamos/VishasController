@@ -431,7 +431,7 @@ public sealed class TrayContext : ApplicationContext
 
         // ⏻는 등록되지 않았고 띄운 서버가 살아 있지 않을 때만(명세 03 §2.6)
         _mainForm.SetSynapse(synapseHealth, SynapseText(), _link == LinkState.Registered,
-            runEnabled: _link != LinkState.Registered && !_server.IsRunning);
+            runEnabled: _link is not (LinkState.Registered or LinkState.Forbidden or LinkState.Conflict) && !_server.IsRunning);
         _mainForm.SetChzzkAuth(_authUrl != null);
 
         var chzzkTabHealth = _link != LinkState.Registered ? Health.Idle

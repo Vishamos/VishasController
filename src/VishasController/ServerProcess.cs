@@ -10,7 +10,7 @@ namespace VishasController;
 public sealed class ServerProcess
 {
     public const string ScriptName = "VishaCore.js";
-    const string NodeFile = "node";                                            // PATH에서 찾는다(명세 03 §2.3)
+    const string NodeExe = "node.exe";                                         // PATH에서 찾는다(명세 05 §2.3)
     const string SetSecretArguments = "tools/set-secret.js chzzk_client_secret";
     const int ErrorFileNotFound = 2;                                           // Win32 ERROR_FILE_NOT_FOUND
 
@@ -29,14 +29,16 @@ public sealed class ServerProcess
     public string? Start(string folder)
     {
         if (_process != null) return null;
-        if (!Path.IsPathFullyQualified(folder) || !File.Exists(Path.Combine(folder, ScriptName)))
+        if (!IsDrivePath(folder) || !File.Exists(Path.Combine(folder, ScriptName)))
             return "서버 폴더에 VishaCore.js 없음";
+        var node = FindNode();
+        if (node == null) return "node를 찾을 수 없음";
 
         var process = new Process
         {
             StartInfo = new ProcessStartInfo
             {
-                FileName = NodeFile,
+                FileName = node,
                 Arguments = ScriptName,
                 WorkingDirectory = folder,
                 UseShellExecute = false,
@@ -93,7 +95,34 @@ public sealed class ServerProcess
 
     /// <summary>서버 폴더 버튼을 쓸 수 있는지: 전체 경로이고 폴더가 있을 때.</summary>
     public static bool IsUsableFolder(string folder) =>
-        folder.Length > 0 && Path.IsPathFullyQualified(folder) && Directory.Exists(folder);
+        folder.Length > 0 && IsDrivePath(folder) && Directory.Exists(folder);
+
+    /// <summary>드라이브 문자 경로(X:\...)만 허용한다. \\host\share, \\?\ 같은 경로는 원격 실행·인증 전송 위험이 있어 거부한다.</summary>
+    public static bool IsDrivePath(string path) =>
+        Path.IsPathFullyQualified(path) && path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':'
+        && (path[2] == '\\' || path[2] == '/');
+
+    /// <summary>
+    /// PATH에서 node.exe의 전체 경로를 찾는다. 이름만 주면 CreateProcess가 앱 폴더·현재 폴더를 먼저 뒤지므로
+    /// 직접 찾고, 상대 경로·앱 폴더·현재 폴더는 후보에서 뺀다. 못 찾으면 null.
+    /// </summary>
+    static string? FindNode()
+    {
+        var path = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrEmpty(path)) return null;
+        var excluded = new[] { AppContext.BaseDirectory, Environment.CurrentDirectory };
+        foreach (var raw in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var dir = raw.Trim().Trim('"');
+            if (!IsDrivePath(dir)) continue;
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
+            if (excluded.Any(e => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(e)), full, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            var candidate = Path.Combine(full, NodeExe);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
 
     /// <summary>탐색기로 서버 폴더를 연다. 열면 null, 못 열면 사유.</summary>
     public static string? OpenFolder(string folder)
@@ -114,10 +143,12 @@ public sealed class ServerProcess
     {
         if (!IsUsableFolder(folder)) return "서버 폴더가 없음";
         if (!File.Exists(Path.Combine(folder, "tools", "set-secret.js"))) return "서버 폴더에 tools/set-secret.js 없음";
+        var node = FindNode();
+        if (node == null) return "node를 찾을 수 없음";
         // 창 없는 앱(WinForms)이 콘솔 프로그램을 띄우면 새 콘솔 창이 생긴다. 입력을 넘겨받지 않는다
         return Run(new ProcessStartInfo
         {
-            FileName = NodeFile,
+            FileName = node,
             Arguments = SetSecretArguments,
             WorkingDirectory = folder,
             UseShellExecute = false,
@@ -132,7 +163,7 @@ public sealed class ServerProcess
             Process.Start(info)?.Dispose();
             return null;
         }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorFileNotFound && info.FileName == NodeFile)
+        catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorFileNotFound)
         {
             return "node를 찾을 수 없음";
         }
