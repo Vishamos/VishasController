@@ -29,12 +29,22 @@ if not defined VISHAS_CONTROLLER_BUILD_DIR (
 echo 복사 중: VISHAS_CONTROLLER_BUILD_DIR 폴더
 if not exist "%VISHAS_CONTROLLER_BUILD_DIR%\self-contained\" mkdir "%VISHAS_CONTROLLER_BUILD_DIR%\self-contained"
 if not exist "%VISHAS_CONTROLLER_BUILD_DIR%\framework\" mkdir "%VISHAS_CONTROLLER_BUILD_DIR%\framework"
-copy /y "publish\self-contained\VishasController.exe" "%VISHAS_CONTROLLER_BUILD_DIR%\self-contained\" >nul
+call :copyretry self-contained
 if errorlevel 1 goto copyfail
-copy /y "publish\framework\VishasController.exe" "%VISHAS_CONTROLLER_BUILD_DIR%\framework\" >nul
+call :copyretry framework
 if errorlevel 1 goto copyfail
 echo 복사했습니다.
 goto done
+
+rem 방금 만든 exe를 백신이 몇 초 검사하며 잠그는 일이 있어, 실패하면 2초 쉬고 최대 3번 시도한다.
+rem 대기는 ping으로 한다(timeout은 입력이 연결되지 않은 실행에서 오류가 남).
+:copyretry
+for /l %%i in (1,1,3) do (
+    copy /y "publish\%~1\VishasController.exe" "%VISHAS_CONTROLLER_BUILD_DIR%\%~1\" >nul 2>nul && exit /b 0
+    echo   %~1 복사 재시도 %%i/3...
+    ping -n 3 127.0.0.1 >nul
+)
+exit /b 1
 
 :copyfail
 echo 복사 실패. 폴더에 접근할 수 있는지, 받는 쪽에서 앱이 실행 중이지 않은지 확인하세요.
