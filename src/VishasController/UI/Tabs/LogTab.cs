@@ -1,7 +1,9 @@
+using VishasController.Net;
+
 namespace VishasController.UI.Tabs;
 
 /// <summary>
-/// 로그 탭: 필터 드롭다운과 목록(시각, 모듈, 내용). 최근 MaxEntries줄만 메모리에 둔다(파일 저장은 나중).
+/// 로그 탭: 모듈·등급 필터 드롭다운과 목록(시각, 모듈, 내용). 최근 MaxEntries줄만 메모리에 둔다(파일 저장은 나중).
 /// 서버 주소·채팅 내용·닉네임은 넣지 않는다(부르는 쪽 책임).
 /// </summary>
 public sealed class LogTab : UserControl
@@ -10,10 +12,11 @@ public sealed class LogTab : UserControl
     const string All = "전체";
     static readonly Module[] FilterOrder = { Module.Synapse, Module.Chzzk, Module.Body, Module.Face, Module.Obs, Module.Vishamos };
 
-    readonly record struct Entry(DateTime Time, Module Module, string Text);
+    readonly record struct Entry(DateTime Time, Module Module, string Text, LogLevel Level);
 
     readonly Queue<Entry> _entries = new();
     readonly ComboBox _filter;
+    readonly ComboBox _levelFilter;   // 0 전체, 1 경고 이상, 2 에러
     readonly ListView _list;
 
     public LogTab()
@@ -24,8 +27,14 @@ public sealed class LogTab : UserControl
         _filter.SelectedIndex = 0;
         _filter.SelectedIndexChanged += (_, _) => Rebuild();
 
+        _levelFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, Margin = new Padding(3, 6, 3, 3) };
+        _levelFilter.Items.AddRange(new object[] { All, "경고 이상", "에러" });
+        _levelFilter.SelectedIndex = 0;
+        _levelFilter.SelectedIndexChanged += (_, _) => Rebuild();
+
         var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
         top.Controls.Add(_filter);
+        top.Controls.Add(_levelFilter);
 
         _list = new ListView
         {
@@ -42,10 +51,10 @@ public sealed class LogTab : UserControl
         Controls.Add(top);
     }
 
-    /// <summary>로그 한 줄을 더한다. UI 스레드에서 부른다.</summary>
-    public void Add(Module module, string text)
+    /// <summary>로그 한 줄을 더한다. UI 스레드에서 부른다. time이 없으면 지금 시각.</summary>
+    public void Add(Module module, string text, LogLevel level = LogLevel.Info, DateTime? time = null)
     {
-        var entry = new Entry(DateTime.Now, module, text);
+        var entry = new Entry(time ?? DateTime.Now, module, text, level);
         _entries.Enqueue(entry);
 
         _list.BeginUpdate();
@@ -61,7 +70,13 @@ public sealed class LogTab : UserControl
     }
 
     bool Matches(Entry e) =>
-        _filter.SelectedIndex <= 0 || FilterOrder[_filter.SelectedIndex - 1] == e.Module;
+        (_filter.SelectedIndex <= 0 || FilterOrder[_filter.SelectedIndex - 1] == e.Module) &&
+        _levelFilter.SelectedIndex switch
+        {
+            1 => e.Level >= LogLevel.Warn,
+            2 => e.Level == LogLevel.Error,
+            _ => true,
+        };
 
     static ListViewItem ToItem(Entry e) =>
         new(new[] { e.Time.ToString("HH:mm:ss"), e.Module.DisplayName(), e.Text });

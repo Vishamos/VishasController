@@ -117,6 +117,7 @@ public sealed class TrayContext : ApplicationContext
         _client.LinkStateChanged += OnLinkStateChanged;
         _client.ChatReceived += OnChat;
         _client.ChzzkStateChanged += OnChzzkState;
+        _client.ServerLogReceived += log => _mainForm.AddLog(Module.Synapse, log.Text, log.Level, log.Time.LocalDateTime);   // 풍선은 띄우지 않는다(명세 03 §5.4)
         _client.ServerError += (code, msg) =>
         {
             _mainForm.SetServerStatus($"에러 {code} {msg}", TrayIcons.ColorOf(Health.Warning));

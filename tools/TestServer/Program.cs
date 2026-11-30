@@ -73,6 +73,19 @@ while (Console.ReadLine() is { } line)
         case "r403": rejectCode = 403; Log("이제부터 41 등록을 403으로 거부 (kick으로 다시 접속시키세요)"); break;
         case "r409": rejectCode = 409; Log("이제부터 41 등록을 409로 거부 (kick으로 다시 접속시키세요)"); break;
         case "r0": rejectCode = 0; Log("등록 거부 해제"); break;
+        case "log":   // log [error|warn|info] [내용]
+            var lp = arg.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+            bool hasLevel = lp.Length > 0 && lp[0] is "error" or "warn" or "info";
+            var lvl = hasLevel ? lp[0] : "info";
+            var lmsg = hasLevel ? (lp.Length > 1 ? lp[1] : "") : arg;
+            if (lmsg.Length == 0) lmsg = "테스트 서버 로그 (클라이언트 203.0.113.5 접속)";
+            await SendServerLog(lvl, "SERVER_TEST", lmsg);
+            break;
+        case "logb":   // 등록 직후처럼 로그 몰아 보내기
+            int ln = int.TryParse(arg, out var lk) ? lk : 100;
+            for (int j = 0; j < ln; j++)
+                await SendServerLog(j % 10 == 0 ? "error" : j % 3 == 0 ? "warn" : "info", "SERVER_TEST", $"몰아 보낸 로그 {j + 1}/{ln}");
+            break;
         case "kick":
             foreach (var cl in clients.Values) cl.Socket.Abort();
             Log("모든 클라이언트 강제로 끊음");
@@ -219,6 +232,19 @@ async Task SendChat(string nick, string role, string content, Dictionary<string,
     Log($"채팅 보냄 → {clients.Count}개: [{role}] {nick}: {content}");
 }
 
+async Task SendServerLog(string level, string code, string message)
+{
+    var json = JsonSerializer.Serialize(new
+    {
+        to = 41,
+        from = 0,
+        type = "log",
+        data = new { level, code, message, time = DateTimeOffset.Now.ToUnixTimeMilliseconds() },
+    }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    await Broadcast(json);
+    Log($"서버 로그 보냄 → {clients.Count}개: [{level}] {code} {message}");
+}
+
 async Task Broadcast(string json)
 {
     foreach (var c in clients.Values)
@@ -252,6 +278,7 @@ void PrintHelp() => Console.WriteLine("""
     명령: c 연결됨 | d 끊김 | a 재로그인 필요 | x 연동 꺼짐   (chzzk.status)
           m [내용] 일반 채팅 | s [내용] 스트리머 | g [내용] 채팅 관리자 | e 이모지 채팅
           b [개수] 채팅 몰아 보내기 | auto 자동 채팅 켜기/끄기
+          log [error|warn|info] [내용] 서버 로그 | logb [개수] 서버 로그 몰아 보내기(기본 100)
           r403 / r409 등록 거부(다음 등록부터) | r0 거부 해제
           u 모르는 type | big 64KB 초과 | kick 강제 끊기 | list | sleep 초 | q 종료
     """);

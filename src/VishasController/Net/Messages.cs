@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace VishasController.Net;
 
@@ -24,6 +25,17 @@ public enum ChzzkState
     Disconnected,  // 서버가 치지직에 재연결 중. 이 동안의 채팅은 받지 못한다
     AuthRequired,  // 실행 PC에서 치지직 재로그인 필요
 }
+
+/// <summary>로그 등급. 규약 §5c의 level(error·warn·info). 모르는 값은 Info.</summary>
+public enum LogLevel
+{
+    Info,
+    Warn,
+    Error,
+}
+
+/// <summary>서버 로그(type log, from 0)의 표시용 값. Text는 이미 가리고 자른 "[등급] code message".</summary>
+public sealed record ServerLog(LogLevel Level, string Text, DateTimeOffset Time);
 
 /// <summary>chzzk.chat의 data.</summary>
 public sealed record ChzzkChat(
@@ -91,6 +103,31 @@ public static class MessageParser
             GetString(data, "content"),
             emojis,
             time);
+    }
+
+    const int MaxLogMessage = 200;
+    static readonly Regex Ipv4 = new(@"\d{1,3}(?:\.\d{1,3}){3}", RegexOptions.Compiled);
+
+    /// <summary>서버 로그 해석. message의 IPv4 모양은 가리고(방송 화면 노출) 200자에서 자른다(명세 03 §5.2·§5.3).</summary>
+    public static ServerLog ParseServerLog(JsonElement data)
+    {
+        var level = GetString(data, "level") switch
+        {
+            "error" => LogLevel.Error,
+            "warn" => LogLevel.Warn,
+            _ => LogLevel.Info,
+        };
+        var label = level switch { LogLevel.Error => "에러", LogLevel.Warn => "경고", _ => "정보" };
+
+        var message = Ipv4.Replace(GetString(data, "message"), "*.*.*.*")
+            .Replace('\r', ' ').Replace('\n', ' ');
+        if (message.Length > MaxLogMessage) message = message[..MaxLogMessage];
+
+        var time = DateTimeOffset.Now;
+        if (data.TryGetProperty("time", out var t) && t.TryGetInt64(out var ms))
+            time = DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime();
+
+        return new ServerLog(level, $"[{label}] {GetString(data, "code")} {message}", time);
     }
 
     public static string GetString(JsonElement obj, string key) =>

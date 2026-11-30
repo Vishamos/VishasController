@@ -21,7 +21,8 @@ public sealed class SynapseClient
     public event Action<LinkState, string>? LinkStateChanged;   // (단계, 설명)
     public event Action<ChzzkChat>? ChatReceived;
     public event Action<ChzzkState>? ChzzkStateChanged;
-    public event Action<int, string>? ServerError;              // (code, message)
+    public event Action<ServerLog>? ServerLogReceived;
+    public event Action<int, string>? ServerError;             // (code, message)
 
     readonly SynchronizationContext _ui;
     readonly Uri _uri;
@@ -217,6 +218,15 @@ public sealed class SynapseClient
                 case "chzzk.status":
                     var state = MessageParser.ParseState(MessageParser.GetString(data, "state"));
                     Post(() => ChzzkStateChanged?.Invoke(state));
+                    break;
+
+                case "log":
+                    // 서버 로그만 받는다(from 0). 기기 로그(§5b)는 이 단계에서 다루지 않는다.
+                    if (data.ValueKind == JsonValueKind.Object && root.TryGetProperty("from", out var f) && f.TryGetInt32(out var from) && from == 0)
+                    {
+                        var log = MessageParser.ParseServerLog(data);
+                        Post(() => ServerLogReceived?.Invoke(log));
+                    }
                     break;
 
                 // 모르는 type은 무시 (나중에 후원 등 추가 가능)

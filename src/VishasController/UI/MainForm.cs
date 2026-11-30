@@ -112,7 +112,8 @@ public sealed class MainForm : Form
     public void SetChzzk(Health health) => SetDot(_chzzkPage, health);
 
     /// <summary>로그 탭에 한 줄을 더한다. 서버 주소·채팅 내용·닉네임은 넣지 않는다.</summary>
-    public void AddLog(Module module, string text) => _log.Add(module, text);
+    public void AddLog(Module module, string text, LogLevel level = LogLevel.Info, DateTime? time = null) =>
+        _log.Add(module, text, level, time);
 
     /// <summary>치지직 탭 제목의 안 읽은 수. 0이면 숫자를 뺀다.</summary>
     public void SetUnread(int count)
