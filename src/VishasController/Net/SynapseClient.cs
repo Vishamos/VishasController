@@ -70,11 +70,8 @@ public sealed class SynapseClient
             TimeSpan wait;
             if (result.Reject == HandleResult.Forbidden)
             {
-                // 다시 시도해도 같은 결과(규약 §3a). 서버 주소가 바뀌어 클라이언트를 다시 만들 때까지 멈춘다.
-                RaiseLink(LinkState.Forbidden, "");
-                try { await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false); }
-                catch (OperationCanceledException) { }
-                break;
+                wait = UnsupportedRetry;   // 409와 같이 60초마다 다시 시도 (명세 03 §1.2)
+                RaiseLink(LinkState.Forbidden, $"같은 PC 주소(localhost)로 접속해야 함 · {wait.TotalSeconds:0}초 후 다시 시도");
             }
             else if (result.Reject == HandleResult.Unsupported)
             {

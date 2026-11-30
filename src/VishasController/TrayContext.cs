@@ -380,7 +380,9 @@ public sealed class TrayContext : ApplicationContext
             bool urlChanged = module == Module.Synapse && dlg.ServerUrl != _settings.ServerUrl;
             if (urlChanged) _settings.ServerUrl = dlg.ServerUrl;
             _settings.Save();
-            if (urlChanged) await RestartClientAsync();
+            // 등록 거부 상태에서 확인을 누르면 주소가 같아도 60초를 기다리지 않고 바로 다시 접속한다(명세 03 §1.7)
+            bool retryNow = module == Module.Synapse && _link is LinkState.Forbidden or LinkState.Conflict;
+            if (urlChanged || retryNow) await RestartClientAsync();
         }
         catch (Exception ex)
         {

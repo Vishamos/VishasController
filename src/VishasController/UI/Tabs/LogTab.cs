@@ -33,7 +33,9 @@ public sealed class LogTab : UserControl
         _levelFilter.SelectedIndexChanged += (_, _) => Rebuild();
 
         var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
+        top.Controls.Add(FilterLabel("모듈:"));
         top.Controls.Add(_filter);
+        top.Controls.Add(FilterLabel("등급:"));
         top.Controls.Add(_levelFilter);
 
         _list = new ListView
@@ -50,6 +52,9 @@ public sealed class LogTab : UserControl
         Controls.Add(_list);
         Controls.Add(top);
     }
+
+    static Label FilterLabel(string text) =>
+        new() { Text = text, AutoSize = true, Margin = new Padding(6, 9, 0, 3) };
 
     /// <summary>로그 한 줄을 더한다. UI 스레드에서 부른다. time이 없으면 지금 시각.</summary>
     public void Add(Module module, string text, LogLevel level = LogLevel.Info, DateTime? time = null)
