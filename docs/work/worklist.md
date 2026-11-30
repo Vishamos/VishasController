@@ -1,8 +1,8 @@
 # 작업 목록
 
 ## 현재 진행 (갱신: 2026-11-30 11:29)
-- 진행 중: Net-9 (Developer)
-- 마지막 완료: 묶음 A Net-5 a20a5b4, Net-6 4c1fd04, 풍선 559a9a6 (화면 확인 대기, plan_review 사용자 할 일 3)
+- 진행 중: 없음 (Main)
+- 마지막 완료: Net-9 7afe451 (화면 확인 대기, plan_review 사용자 할 일 3)
 - 대기: push 대기(push 전 security 점검: Net-6 서버 문자열 표시). Proc-1 ← plan_review 보류(2단계 우선순위)
 - 다음: 묶음 B(Proc-2, Proc-3, Net-7, Proc-4, Net-8, security 점검). 새 세션 권장
 
@@ -10,7 +10,6 @@
 Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-4, Net-10, UI-9, Mod-2, Admin-5, Proc-5, Test-2
 
 ## Net. 서버 접속
-- [ ] Net-9 [P1] 403도 60초마다 재시도, 거부 상태에서 ⚙️ 확인 시 바로 재접속, 로그 탭 드롭다운 앞 "모듈:"·"등급:" — 기획: 없음(사용자 요청) / 명세: 03 §1.2, §1.7, §5.6 / 이슈: VishasController-#2
 - [ ] Net-7 [P1] 서버 끄기(`server.shutdown`)와 자동 종료 시간(`config.get`·`config.set`)을 시냅스 ⚙️에 — 기획: 없음(사용자 요청) / 명세: 03 §4.1∼§4.4 / 이슈: VishasController-#2
 - [ ] Net-8 [P1] 치지직 인증 URL 받기·검사, "치지직 연동" 버튼과 풍선 클릭으로 열기. security 대상 — 기획: 없음(사용자 요청) / 명세: 03 §6 / 이슈: VishasController-#2
 - [ ] Net-1 [P2] 서버가 보낸 에러 `message`·등록 `index`를 검사 후 표시 — 기획: 없음(security 점검) / 명세: 01 §2.9, 02 §6 / 보안: UI-5 점검(보고서 파일 없음)
