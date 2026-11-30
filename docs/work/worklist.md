@@ -1,17 +1,15 @@
 # 작업 목록
 
-## 현재 진행 (갱신: 2026-11-30 11:24)
+## 현재 진행 (갱신: 2026-11-30 11:29)
 - 진행 중: 없음 (Main)
-- 마지막 완료: Spec-3 명세 03 확정
-- 대기: push 대기(커밋 4개). Proc-1 ← plan_review 보류(2단계 우선순위)
-- 다음: 묶음 A(Net-5, Net-6) → 묶음 B(Proc-2, Proc-3, Net-7, Proc-4, Net-8, security 점검)
+- 마지막 완료: 묶음 A Net-5 a20a5b4, Net-6 4c1fd04 (화면 확인 대기, plan_review 사용자 할 일 3)
+- 대기: 빌드 폴더 복사 실패(트레이 앱 실행 중) → 앱 종료 후 publish 다시. push 대기. Proc-1 ← plan_review 보류(2단계 우선순위)
+- 다음: 묶음 B(Proc-2, Proc-3, Net-7, Proc-4, Net-8, security 점검). 새 세션 권장
 
 ## 영역
 Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-4, Net-9, UI-9, Mod-2, Admin-5, Proc-5, Test-2
 
 ## Net. 서버 접속
-- [ ] Net-5 [P1] 403·409 등록 거부 처리(403은 재접속 멈춤, 409는 60초마다), TestServer 흉내 포함 — 기획: 없음(사용자 요청) / 명세: 03 §1, §7 / 이슈: VishasController-#2
-- [ ] Net-6 [P1] 서버 로그(`log`, from 0)를 로그 탭에 표시, IP 가림·200자, 등급 필터, TestServer 흉내 포함 — 기획: 없음(사용자 요청) / 명세: 03 §5, §7 / 이슈: VishasController-#2
 - [ ] Net-7 [P1] 서버 끄기(`server.shutdown`)와 자동 종료 시간(`config.get`·`config.set`)을 시냅스 ⚙️에 — 기획: 없음(사용자 요청) / 명세: 03 §4.1∼§4.4 / 이슈: VishasController-#2
 - [ ] Net-8 [P1] 치지직 인증 URL 받기·검사, "치지직 연동" 버튼과 풍선 클릭으로 열기. security 대상 — 기획: 없음(사용자 요청) / 명세: 03 §6 / 이슈: VishasController-#2
 - [ ] Net-1 [P2] 서버가 보낸 에러 `message`·등록 `index`를 검사 후 표시 — 기획: 없음(security 점검) / 명세: 01 §2.9, 02 §6 / 보안: UI-5 점검(보고서 파일 없음)
