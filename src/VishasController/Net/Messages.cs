@@ -155,16 +155,12 @@ public static class MessageParser
                     emojis[p.Name] = p.Value.GetString()!;
         }
 
-        var time = DateTimeOffset.Now;
-        if (data.TryGetProperty("time", out var t) && t.TryGetInt64(out var ms))
-            time = DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime();
-
         return new ChzzkChat(
             GetString(data, "nickname"),
             GetString(data, "role"),
             GetString(data, "content"),
             emojis,
-            time);
+            ParseTime(data));
     }
 
     const int MaxLogMessage = 200;
@@ -174,12 +170,12 @@ public static class MessageParser
     public static ServerLog ParseServerLog(JsonElement data)
     {
         var level = ParseLevel(data);
-        return new ServerLog(level, $"[{LevelLabel(level)}] {GetString(data, "code")} {SanitizeMessage(data)}", ParseLogTime(data));
+        return new ServerLog(level, $"[{LevelLabel(level)}] {GetString(data, "code")} {SanitizeMessage(data)}", ParseTime(data));
     }
 
     /// <summary>기기(Vishamos) 로그 해석(규약 §5b, code 없음). message는 서버 로그와 같이 가리고 자른다(명세 07 §3.1).</summary>
     public static DeviceLog ParseDeviceLog(JsonElement data) =>
-        new(ParseLevel(data), SanitizeMessage(data), ParseLogTime(data));
+        new(ParseLevel(data), SanitizeMessage(data), ParseTime(data));
 
     static LogLevel ParseLevel(JsonElement data) => GetString(data, "level") switch
     {
@@ -197,8 +193,13 @@ public static class MessageParser
         return message.Length > MaxLogMessage ? message[..MaxLogMessage] : message;
     }
 
-    static DateTimeOffset ParseLogTime(JsonElement data) =>
-        data.TryGetProperty("time", out var t) && t.TryGetInt64(out var ms)
+    // DateTimeOffset이 표현할 수 있는 Unix ms 범위(0001-01-01 ∼ 9999-12-31). 밖이면 FromUnixTimeMilliseconds가 예외를 던진다
+    const long MinUnixMs = -62_135_596_800_000;
+    const long MaxUnixMs = 253_402_300_799_999;
+
+    /// <summary>data의 time(Unix ms). 없거나 정수가 아니거나 범위 밖이면 받은 시각. 잘못된 값으로 수신 루프가 끊기지 않게 한다(security 2026-11-30).</summary>
+    static DateTimeOffset ParseTime(JsonElement data) =>
+        data.TryGetProperty("time", out var t) && t.TryGetInt64(out var ms) && ms is >= MinUnixMs and <= MaxUnixMs
             ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime()
             : DateTimeOffset.Now;
 

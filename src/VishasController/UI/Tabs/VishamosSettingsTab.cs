@@ -274,7 +274,8 @@ public sealed class VishamosSettingsTab : UserControl
 
     static Label Caption(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(3, 6, 12, 3) };
 
-    static Label WrapLabel() => new() { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 3) };
+    // 받은 문장을 그대로 보이는 칸이라 &를 단축키 표시로 해석하지 않는다
+    static Label WrapLabel() => new() { AutoSize = true, UseMnemonic = false, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 3) };
 
     static GroupBox Group(string text) =>
         new() { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 3, 6, 6), Margin = new Padding(3, 6, 3, 3) };
