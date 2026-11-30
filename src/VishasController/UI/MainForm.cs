@@ -9,8 +9,6 @@ namespace VishasController.UI;
 /// </summary>
 public sealed class MainForm : Form
 {
-    const string ChzzkTitle = "치지직";
-
     readonly TabControl _tabs;
     readonly TabPage _chzzkPage;
     readonly TabPage _synapsePage;
@@ -21,9 +19,6 @@ public sealed class MainForm : Form
     readonly ToolStripStatusLabel _serverLabel;
     readonly ToolStripStatusLabel _chzzkLabel;
     readonly ToolStripStatusLabel _countLabel;
-
-    /// <summary>사용자가 치지직 탭을 보고 있게 됐을 때 (안 읽음 표시를 지우는 데 쓴다)</summary>
-    public event Action? Viewed;
 
     /// <summary>모듈 줄의 ⚙️를 눌렀을 때</summary>
     public event Action<Module>? ModuleSettingsRequested;
@@ -50,11 +45,10 @@ public sealed class MainForm : Form
             Padding = new Point(16, 4),
         };
         _tabs.DrawItem += DrawTab;
-        _tabs.SelectedIndexChanged += (_, _) => { if (IsBeingWatched) Viewed?.Invoke(); };
 
         _synapsePage = AddPage("시냅스", _synapse, dot: TrayIcons.ColorOf(Health.Idle));
         AddPage("OBS", new ObsTab(), dot: TrayIcons.PendingColor);
-        _chzzkPage = AddPage(ChzzkTitle, _chat, dot: TrayIcons.ColorOf(Health.Idle));
+        _chzzkPage = AddPage("치지직", _chat, dot: TrayIcons.ColorOf(Health.Idle));
         AddPage("비샤모스", new VishamosTab(), dot: TrayIcons.PendingColor);
         AddPage("로그", _log, dot: null);
 
@@ -71,11 +65,9 @@ public sealed class MainForm : Form
 
         Controls.Add(_tabs);
         Controls.Add(status);
-
-        Activated += (_, _) => { if (_tabs.SelectedTab == _chzzkPage) Viewed?.Invoke(); };
     }
 
-    /// <summary>창이 보이고 포커스가 있고 치지직 탭이 선택됐는지 (이때는 알림 풍선을 띄우지 않는다)</summary>
+    /// <summary>창이 보이고 포커스가 있고 치지직 탭이 선택됐는지 (이때는 채팅 알림 풍선을 띄우지 않는다)</summary>
     public bool IsBeingWatched =>
         Visible && WindowState != FormWindowState.Minimized && ContainsFocus && _tabs.SelectedTab == _chzzkPage;
 
@@ -85,14 +77,6 @@ public sealed class MainForm : Form
         if (!Visible) Show();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
-        if (_tabs.SelectedTab == _chzzkPage) Viewed?.Invoke();
-    }
-
-    /// <summary>치지직 탭으로 창을 연다 (채팅 알림 풍선 클릭).</summary>
-    public void ShowChzzkTab()
-    {
-        _tabs.SelectedTab = _chzzkPage;
-        ShowAndActivate();
     }
 
     public void AddChat(ChzzkChat chat) => _chat.AddChat(chat);
@@ -125,13 +109,6 @@ public sealed class MainForm : Form
     /// <summary>로그 탭에 한 줄을 더한다. 서버 주소·채팅 내용·닉네임은 넣지 않는다.</summary>
     public void AddLog(Module module, string text, LogLevel level = LogLevel.Info, DateTime? time = null) =>
         _log.Add(module, text, level, time);
-
-    /// <summary>치지직 탭 제목의 안 읽은 수. 0이면 숫자를 뺀다.</summary>
-    public void SetUnread(int count)
-    {
-        var title = count > 0 ? $"{ChzzkTitle} ({count})" : ChzzkTitle;
-        if (_chzzkPage.Text != title) _chzzkPage.Text = title;
-    }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {

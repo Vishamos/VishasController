@@ -3,25 +3,25 @@ using System.Runtime.InteropServices;
 
 namespace VishasController.UI;
 
-/// <summary>트레이 아이콘 색. 신호등처럼 읽는다.</summary>
+/// <summary>상태 색. 신호등처럼 읽는다. 트레이 아이콘은 시냅스 점 색을 쓴다.</summary>
 public enum Health
 {
-    Ok,       // 초록: 채팅을 받는 중
-    Warning,  // 주황: 채팅을 못 받는 중이지만 자동 복구 중 (서버·치지직 재연결)
-    Error,    // 빨강: 사람이 조치해야 함 (치지직 재로그인, 연동 꺼짐, 서버가 41 미지원)
-    Idle,     // 회색: 상태 모름 (아직 등록 전 등)
+    Ok,       // 초록: 연결 정상
+    Warning,  // 주황: 연결 중·자동 복구 중
+    Error,    // 빨강: 사람이 조치해야 함 (서버가 41 미지원, 주소 오류 등)
+    Idle,     // 회색: 시작 전·상태 모름
 }
 
-/// <summary>상태 색 원 + 안 읽은 채팅 점 아이콘을 그려 캐시한다.</summary>
+/// <summary>상태 색 원 아이콘을 그려 캐시한다.</summary>
 public sealed class TrayIcons : IDisposable
 {
-    readonly Dictionary<(Health, bool), Icon> _cache = new();
+    readonly Dictionary<Health, Icon> _cache = new();
 
-    public Icon Get(Health health, bool unread)
+    public Icon Get(Health health)
     {
-        if (_cache.TryGetValue((health, unread), out var icon)) return icon;
-        icon = Draw(health, unread);
-        _cache[(health, unread)] = icon;
+        if (_cache.TryGetValue(health, out var icon)) return icon;
+        icon = Draw(health);
+        _cache[health] = icon;
         return icon;
     }
 
@@ -36,7 +36,7 @@ public sealed class TrayIcons : IDisposable
     /// <summary>준비 중(아직 연결 기능이 없음) 점 색. 탭·모듈 줄에만 쓰고 트레이 아이콘에는 쓰지 않는다.</summary>
     public static readonly Color PendingColor = Color.Black;
 
-    static Icon Draw(Health health, bool unread)
+    static Icon Draw(Health health)
     {
         int size = Math.Max(16, SystemInformation.SmallIconSize.Width);
         using var bmp = new Bitmap(size, size);
@@ -50,15 +50,6 @@ public sealed class TrayIcons : IDisposable
             var body = new RectangleF(pad, pad, size - pad * 2, size - pad * 2);
             using (var b = new SolidBrush(ColorOf(health))) g.FillEllipse(b, body);
             using (var p = new Pen(Color.FromArgb(60, 0, 0, 0), Math.Max(1f, size / 16f))) g.DrawEllipse(p, body);
-
-            // 안 읽은 채팅이 있으면 가운데 흰 점
-            if (unread)
-            {
-                float d = size * 0.42f;
-                var dot = new RectangleF((size - d) / 2, (size - d) / 2, d, d);
-                using var w = new SolidBrush(Color.White);
-                g.FillEllipse(w, dot);
-            }
         }
 
         // GetHicon으로 만든 핸들은 직접 해제해야 하므로 복제본을 쓰고 원본 핸들은 해제한다

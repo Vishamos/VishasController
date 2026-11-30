@@ -7,8 +7,8 @@ using LinkState = VishasController.Net.LinkState;   // WinForms에도 같은 이
 namespace VishasController;
 
 /// <summary>
-/// 트레이 상주 본체. 창 없이 시작하고, 서버 연결·치지직 상태를 아이콘 색으로,
-/// 새 채팅을 알림 풍선과 아이콘의 흰 점으로 알린다.
+/// 트레이 상주 본체. 창 없이 시작하고, 시냅스 연결 상태를 아이콘 색으로,
+/// 새 채팅과 상태 변화를 알림 풍선으로 알린다.
 /// </summary>
 public sealed class TrayContext : ApplicationContext
 {
@@ -34,10 +34,8 @@ public sealed class TrayContext : ApplicationContext
     ChzzkState _chzzk = ChzzkState.Unknown;
     bool _everRegistered;
     LinkState _settledLink = LinkState.Stopped;   // 접속 중·등록 중을 뺀 마지막 단계(409 재시도마다 풍선이 반복되지 않게)
-    int _unread;
     int _pendingChats;          // 알림 간격 동안 쌓인 채팅 수
     ChzzkChat? _pendingLast;
-    bool _balloonIsChat;        // 마지막으로 띄운 풍선이 채팅 알림인지 (클릭하면 치지직 탭으로)
     bool _balloonIsAuth;        // 마지막으로 띄운 풍선이 치지직 연동 알림인지 (클릭하면 인증 URL을 연다)
     bool _exiting;
     ModuleSettingsForm? _synapseDialog;   // 열려 있는 시냅스 ⚙️ 창(서버 설정 답을 넣을 곳)
@@ -53,7 +51,6 @@ public sealed class TrayContext : ApplicationContext
 
         // MainForm(Control)을 먼저 만들면 UI 스레드의 SynchronizationContext가 설치된다
         _mainForm = new MainForm();
-        _mainForm.Viewed += ClearUnread;
         _mainForm.ModuleSettingsRequested += OpenModuleSettings;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _server = new ServerProcess(_ui);
@@ -79,7 +76,7 @@ public sealed class TrayContext : ApplicationContext
 
         _tray = new NotifyIcon
         {
-            Icon = _icons.Get(Health.Idle, false),
+            Icon = _icons.Get(Health.Idle),
             Text = "VishasController",
             ContextMenuStrip = menu,
             Visible = true,
@@ -88,8 +85,7 @@ public sealed class TrayContext : ApplicationContext
         _tray.BalloonTipClicked += (_, _) =>
         {
             if (_balloonIsAuth && _authUrl != null) OpenAuthUrl();
-            else if (_balloonIsChat) _mainForm.ShowChzzkTab();
-            else _mainForm.ShowAndActivate();
+            else _mainForm.ShowAndActivate();   // 마지막에 보던 탭으로 연다(명세 02 §1.3)
         };
 
         _balloonTimer = new System.Windows.Forms.Timer { Interval = (int)BalloonGap.TotalMilliseconds };
@@ -97,7 +93,6 @@ public sealed class TrayContext : ApplicationContext
 
         StartClient();
         Refresh();
-        ShowBalloon("VishasController", "트레이에서 실행 중입니다. 아이콘을 클릭하면 창이 열립니다.", ToolTipIcon.Info, status: true);
     }
 
     void ToggleBalloon()
@@ -372,9 +367,6 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.AddChat(chat);
         if (_mainForm.IsBeingWatched) return;   // 보고 있으면 알릴 필요 없음
 
-        _unread++;
-        Refresh();
-
         if (!_balloonTimer.Enabled)
         {
             // 첫 채팅은 바로 알리고, 이후 BalloonGap 동안 온 것은 모아서 한 번에
@@ -390,8 +382,10 @@ public sealed class TrayContext : ApplicationContext
 
     void FlushPendingBalloon()
     {
-        if (_pendingChats == 0 || _pendingLast == null)
+        if (_pendingChats == 0 || _pendingLast == null || _mainForm.IsBeingWatched)   // 그 사이 보기 시작했으면 알리지 않는다
         {
+            _pendingChats = 0;
+            _pendingLast = null;
             _balloonTimer.Stop();
             return;
         }
@@ -408,14 +402,6 @@ public sealed class TrayContext : ApplicationContext
         ShowBalloon(title, body, ToolTipIcon.None, status: false);
     }
 
-    void ClearUnread()
-    {
-        _unread = 0;
-        _pendingChats = 0;
-        _pendingLast = null;
-        Refresh();
-    }
-
     /// <param name="status">true면 상태 알림("중요 경고" 설정), false면 채팅 알림("알림" 설정)</param>
     /// <param name="auth">true면 누를 때 치지직 인증 URL을 여는 풍선</param>
     void ShowBalloon(string title, string text, ToolTipIcon icon, bool status, bool auth = false)
@@ -424,7 +410,6 @@ public sealed class TrayContext : ApplicationContext
         if (status ? !_settings.ShowStatusAlerts : !_settings.ShowBalloon) return;
         if (text.Length > 200) text = text[..200] + "…";
         _tray.ShowBalloonTip(5000, title, text.Length == 0 ? " " : text, icon);
-        _balloonIsChat = !status;   // status=false는 채팅 알림뿐이다
         _balloonIsAuth = auth;
         if (_settings.PlaySound) SystemSounds.Asterisk.Play();
     }
@@ -433,11 +418,19 @@ public sealed class TrayContext : ApplicationContext
 
     void Refresh()
     {
-        var (health, serverText, chzzkText) = Describe();
-        _tray.Icon = _icons.Get(health, _unread > 0);
+        var (serverText, chzzkText) = Describe();
+
+        // 트레이 아이콘 색은 시냅스 점 색 그대로다(명세 02 §2.4·§2.7, 명세 03 §2.9)
+        var synapseHealth = _link != LinkState.Registered && _phaseText != null ? _phaseHealth : _link switch
+        {
+            LinkState.Registered => Health.Ok,
+            LinkState.Unsupported or LinkState.Forbidden or LinkState.Conflict => Health.Error,
+            LinkState.Stopped => _client == null ? Health.Error : Health.Idle,   // 클라이언트 없음 = 주소 형식 오류
+            _ => Health.Warning,
+        };
+        _tray.Icon = _icons.Get(synapseHealth);
 
         var tip = $"VishasController\n서버: {serverText}\n치지직: {chzzkText}";
-        if (_unread > 0) tip += $"\n안 읽은 채팅 {_unread}";
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
 
         var serverHealth = _link switch
@@ -450,14 +443,6 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.SetServerStatus(serverText, TrayIcons.ColorOf(serverHealth));
         _mainForm.SetChzzkStatus(chzzkText, TrayIcons.ColorOf(ChzzkHealth(_chzzk)));
 
-        // 탭·모듈 줄 점 색 (명세 02 §2.4·§2.5). 상태 표시줄·트레이 아이콘과 기준이 조금 다르다.
-        var synapseHealth = _link != LinkState.Registered && _phaseText != null ? _phaseHealth : _link switch
-        {
-            LinkState.Registered => Health.Ok,
-            LinkState.Unsupported or LinkState.Forbidden or LinkState.Conflict => Health.Error,
-            LinkState.Stopped => _client == null ? Health.Error : Health.Idle,   // 클라이언트 없음 = 주소 형식 오류
-            _ => Health.Warning,
-        };
         // ⏻는 등록되지 않았고 띄운 서버가 살아 있지 않을 때만(명세 03 §2.6)
         _mainForm.SetSynapse(synapseHealth, SynapseText(), _link == LinkState.Registered,
             runEnabled: _link != LinkState.Registered && !_server.IsRunning);
@@ -467,7 +452,6 @@ public sealed class TrayContext : ApplicationContext
             : _chzzk == ChzzkState.Unknown ? Health.Warning   // 상태 대기
             : ChzzkHealth(_chzzk);
         _mainForm.SetChzzk(chzzkTabHealth);
-        _mainForm.SetUnread(_unread);
     }
 
     static Health ChzzkHealth(ChzzkState s) => s switch
@@ -478,7 +462,7 @@ public sealed class TrayContext : ApplicationContext
         _ => Health.Idle,
     };
 
-    (Health, string server, string chzzk) Describe()
+    (string server, string chzzk) Describe()
     {
         string server = _link switch
         {
@@ -500,15 +484,7 @@ public sealed class TrayContext : ApplicationContext
             ChzzkState.Disabled => "연동 꺼짐",
             _ => _link == LinkState.Registered ? "상태 대기" : "-",
         };
-
-        Health health = _link switch
-        {
-            LinkState.Unsupported or LinkState.Forbidden or LinkState.Conflict => Health.Error,
-            LinkState.Stopped => _client == null ? Health.Error : Health.Idle,
-            LinkState.Registered => ChzzkHealth(_chzzk),
-            _ => _everRegistered ? Health.Warning : Health.Idle,
-        };
-        return (health, server, chzzk);
+        return (server, chzzk);
     }
 
     /// <summary>시냅스 줄 글자. 등록 전에는 서버 상태(서버 꺼짐 등)가 있으면 그것을, 없으면 연결 단계 글자를 쓴다.</summary>
