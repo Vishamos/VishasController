@@ -28,6 +28,7 @@ public sealed class TrayContext : ApplicationContext
     string _linkDetail = "";
     ChzzkState _chzzk = ChzzkState.Unknown;
     bool _everRegistered;
+    LinkState _settledLink = LinkState.Stopped;   // 접속 중·등록 중을 뺀 마지막 단계(409 재시도마다 풍선이 반복되지 않게)
     int _unread;
     int _pendingChats;          // 알림 간격 동안 쌓인 채팅 수
     ChzzkChat? _pendingLast;
@@ -138,6 +139,7 @@ public sealed class TrayContext : ApplicationContext
             await old.StopAsync();
         }
         _everRegistered = false;
+        _settledLink = LinkState.Stopped;
         _chzzk = ChzzkState.Unknown;
         StartClient();
         Refresh();
@@ -158,6 +160,11 @@ public sealed class TrayContext : ApplicationContext
             ShowBalloon("서버 다시 연결됨", "끊긴 동안의 채팅은 받지 못했습니다.", ToolTipIcon.Info, status: true);
         else if (state == LinkState.Unsupported && prev != LinkState.Unsupported)
             ShowBalloon("서버가 컨트롤러를 지원하지 않음", "서버에 시그니처 41이 아직 없습니다. 1분마다 다시 시도합니다.", ToolTipIcon.Error, status: true);
+
+        // 등록 거부(403·409)는 이 상태로 바뀌는 순간 한 번만 알린다(명세 03 §1.6)
+        if (state is LinkState.Forbidden or LinkState.Conflict && _settledLink != state)
+            ShowBalloon("서버 등록 거부", Describe().server, ToolTipIcon.Error, status: true);
+        if (state is not (LinkState.Connecting or LinkState.Registering)) _settledLink = state;
 
         if (state == LinkState.Registered) _everRegistered = true;
         _mainForm.AddLog(Module.Synapse, SynapseText());
