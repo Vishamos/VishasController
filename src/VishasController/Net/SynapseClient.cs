@@ -67,10 +67,23 @@ public sealed class SynapseClient
             if (result.WasRegistered) retry = MinRetry;   // 한 번이라도 등록됐으면 대기 시간 초기화
 
             TimeSpan wait;
-            if (result.Unsupported)
+            if (result.Reject == HandleResult.Forbidden)
+            {
+                // 다시 시도해도 같은 결과(규약 §3a). 서버 주소가 바뀌어 클라이언트를 다시 만들 때까지 멈춘다.
+                RaiseLink(LinkState.Forbidden, "");
+                try { await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+                break;
+            }
+            else if (result.Reject == HandleResult.Unsupported)
             {
                 wait = UnsupportedRetry;
                 RaiseLink(LinkState.Unsupported, $"서버가 컨트롤러(41)를 지원하지 않음 · {wait.TotalSeconds:0}초 후 다시 시도");
+            }
+            else if (result.Reject == HandleResult.Conflict)
+            {
+                wait = UnsupportedRetry;   // 41 미지원과 같은 60초 간격 (명세 03 §1.3)
+                RaiseLink(LinkState.Conflict, $"다른 컨트롤러가 이미 연결됨 · {wait.TotalSeconds:0}초 후 다시 시도");
             }
             else
             {
@@ -84,7 +97,7 @@ public sealed class SynapseClient
         }
     }
 
-    readonly record struct SessionResult(bool WasRegistered, bool Unsupported, string Reason);
+    readonly record struct SessionResult(bool WasRegistered, HandleResult Reject, string Reason);
 
     /// <summary>한 번 접속해서 끊길 때까지 받는다.</summary>
     async Task<SessionResult> RunOnceAsync(CancellationToken ct)
@@ -122,42 +135,43 @@ public sealed class SynapseClient
                 if (text == null)
                 {
                     var why = ws.CloseStatus is { } s ? $"서버가 연결을 닫음 ({(int)s} {ws.CloseStatusDescription})" : "연결 끊김";
-                    return new(registered, false, why);
+                    return new(registered, HandleResult.Ok, why);
                 }
                 if (text.Length == 0) continue; // 바이너리·크기 초과 메시지는 버림
 
-                switch (Handle(text, ref registered))
+                var handled = Handle(text, ref registered);
+                if (handled != HandleResult.Ok)
                 {
-                    case HandleResult.Unsupported:
-                        await CloseQuietlyAsync(ws).ConfigureAwait(false);
-                        return new(false, true, "");
+                    await CloseQuietlyAsync(ws).ConfigureAwait(false);
+                    return new(false, handled, "");
                 }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             await CloseQuietlyAsync(ws).ConfigureAwait(false);
-            return new(registered, false, "종료");
+            return new(registered, HandleResult.Ok, "종료");
         }
         catch (OperationCanceledException)
         {
-            return new(registered, false, "접속 시간 초과");
+            return new(registered, HandleResult.Ok, "접속 시간 초과");
         }
         catch (WebSocketException ex)
         {
-            return new(registered, false, registered || ws.State != WebSocketState.Aborted
+            return new(registered, HandleResult.Ok, registered || ws.State != WebSocketState.Aborted
                 ? Describe(ex) : "등록 응답 없음");
         }
         catch (Exception ex)
         {
-            return new(registered, false, ex.Message);
+            return new(registered, HandleResult.Ok, ex.Message);
         }
     }
 
     static string Describe(WebSocketException ex) =>
         ex.InnerException?.Message ?? ex.Message;
 
-    enum HandleResult { Ok, Unsupported }
+    /// <summary>Ok가 아니면 등록이 거부된 것이다(404 41 미지원, 403 다른 PC, 409 이미 등록됨).</summary>
+    enum HandleResult { Ok, Unsupported, Forbidden, Conflict }
 
     HandleResult Handle(string text, ref bool registered)
     {
@@ -183,7 +197,12 @@ public sealed class SynapseClient
                     int code = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("code", out var c) && c.TryGetInt32(out var n) ? n : 0;
                     var message = MessageParser.GetString(data, "message");
                     // 등록 전 404 = 서버가 시그니처 41을 모름
-                    if (!registered && code == 404) return HandleResult.Unsupported;
+                    if (!registered)
+                    {
+                        if (code == 404) return HandleResult.Unsupported;
+                        if (code == 403) return HandleResult.Forbidden;
+                        if (code == 409) return HandleResult.Conflict;
+                    }
                     Post(() => ServerError?.Invoke(code, message));
                     break;
 

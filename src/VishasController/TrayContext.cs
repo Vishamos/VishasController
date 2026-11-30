@@ -265,7 +265,7 @@ public sealed class TrayContext : ApplicationContext
         var serverHealth = _link switch
         {
             LinkState.Registered => Health.Ok,
-            LinkState.Unsupported => Health.Error,
+            LinkState.Unsupported or LinkState.Forbidden or LinkState.Conflict => Health.Error,
             LinkState.Stopped => Health.Idle,
             _ => Health.Warning,
         };
@@ -276,7 +276,7 @@ public sealed class TrayContext : ApplicationContext
         var synapseHealth = _link switch
         {
             LinkState.Registered => Health.Ok,
-            LinkState.Unsupported => Health.Error,
+            LinkState.Unsupported or LinkState.Forbidden or LinkState.Conflict => Health.Error,
             LinkState.Stopped => _client == null ? Health.Error : Health.Idle,   // 클라이언트 없음 = 주소 형식 오류
             _ => Health.Warning,
         };
@@ -307,6 +307,8 @@ public sealed class TrayContext : ApplicationContext
             LinkState.Registered => "연결됨",
             LinkState.Waiting => WaitingText(),
             LinkState.Unsupported => "41 미지원(서버 업데이트 필요)",
+            LinkState.Forbidden => "같은 PC 주소(localhost)로 접속해야 함",
+            LinkState.Conflict => "다른 컨트롤러가 이미 연결됨",
             _ => "",
         };
         string chzzk = _chzzk switch
@@ -320,7 +322,7 @@ public sealed class TrayContext : ApplicationContext
 
         Health health = _link switch
         {
-            LinkState.Unsupported => Health.Error,
+            LinkState.Unsupported or LinkState.Forbidden or LinkState.Conflict => Health.Error,
             LinkState.Stopped => _client == null ? Health.Error : Health.Idle,
             LinkState.Registered => ChzzkHealth(_chzzk),
             _ => _everRegistered ? Health.Warning : Health.Idle,

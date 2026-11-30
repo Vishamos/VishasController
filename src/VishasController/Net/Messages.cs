@@ -11,6 +11,8 @@ public enum LinkState
     Registered,   // 등록 완료, 메시지 수신 중
     Waiting,      // 끊김. 잠시 후 다시 접속
     Unsupported,  // 서버가 시그니처 41을 모름(404). 길게 기다렸다가 다시 시도
+    Forbidden,    // 다른 PC에서 등록함(403). 서버 주소가 바뀔 때까지 다시 접속하지 않음
+    Conflict,     // 다른 컨트롤러가 이미 등록됨(409). 60초마다 다시 시도
 }
 
 /// <summary>chzzk.status의 state. docs/protocol/README.md §5a.</summary>

@@ -25,6 +25,7 @@ for (int i = 0; i < args.Length; i++)
 var clients = new ConcurrentDictionary<int, Client>();
 int nextIndex = 0;
 string chzzkState = "connected";
+int rejectCode = 0;   // 0이 아니면 41 등록을 이 에러(403·409)로 거부한다
 var rng = new Random();
 CancellationTokenSource? autoCts = null;
 
@@ -69,6 +70,9 @@ while (Console.ReadLine() is { } line)
             break;
         case "u": await Broadcast("""{"to":41,"from":101,"type":"chzzk.donation","data":{"amount":1000}}"""); Log("모르는 type 보냄"); break;
         case "big": await Broadcast(BigChat()); Log("64KB 넘는 메시지 보냄"); break;
+        case "r403": rejectCode = 403; Log("이제부터 41 등록을 403으로 거부 (kick으로 다시 접속시키세요)"); break;
+        case "r409": rejectCode = 409; Log("이제부터 41 등록을 409로 거부 (kick으로 다시 접속시키세요)"); break;
+        case "r0": rejectCode = 0; Log("등록 거부 해제"); break;
         case "kick":
             foreach (var cl in clients.Values) cl.Socket.Abort();
             Log("모든 클라이언트 강제로 끊음");
@@ -160,6 +164,13 @@ async Task OnMessage(Client client, string text)
                 Log($"#{client.Index} 등록 거부 (from={from}) → 404");
                 return;
             }
+            if (rejectCode != 0)
+            {
+                var name = rejectCode == 403 ? "forbidden" : "conflict";
+                await client.Send($$$"""{"from":0,"type":"error","data":{"code":{{{rejectCode}}},"message":"{{{name}}}"}}""");
+                Log($"#{client.Index} 41 등록 거부 → {rejectCode}");
+                return;
+            }
             client.Registered = true;
             clients[client.Index] = client;
             await client.Send($$$"""{"to":41,"from":0,"type":"client.registered","data":{"index":{{{client.Index}}}}}""");
@@ -241,6 +252,7 @@ void PrintHelp() => Console.WriteLine("""
     명령: c 연결됨 | d 끊김 | a 재로그인 필요 | x 연동 꺼짐   (chzzk.status)
           m [내용] 일반 채팅 | s [내용] 스트리머 | g [내용] 채팅 관리자 | e 이모지 채팅
           b [개수] 채팅 몰아 보내기 | auto 자동 채팅 켜기/끄기
+          r403 / r409 등록 거부(다음 등록부터) | r0 거부 해제
           u 모르는 type | big 64KB 초과 | kick 강제 끊기 | list | sleep 초 | q 종료
     """);
 
