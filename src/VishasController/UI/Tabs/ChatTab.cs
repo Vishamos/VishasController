@@ -3,14 +3,18 @@ using VishasController.Net;
 namespace VishasController.UI.Tabs;
 
 /// <summary>
-/// 치지직 탭: 최근 채팅 목록.
+/// 치지직 탭: "치지직 연동" 버튼(명세 03 §6.2)과 최근 채팅 목록.
 /// </summary>
 public sealed class ChatTab : UserControl
 {
     const int MaxRows = 1000;
 
     readonly ListView _list;
+    readonly Button _auth;
     int _total;
+
+    /// <summary>"치지직 연동"을 눌렀을 때</summary>
+    public event Action? AuthClicked;
 
     /// <summary>표시 중인 채팅 수나 받은 채팅 수가 바뀌었을 때</summary>
     public event Action? CountChanged;
@@ -43,8 +47,17 @@ public sealed class ChatTab : UserControl
         copy.Items.Add("목록 지우기", null, (_, _) => { _list.Items.Clear(); CountChanged?.Invoke(); });
         _list.ContextMenuStrip = copy;
 
+        // 인증 URL이 있을 때만 누를 수 있다. 자동으로 브라우저를 열지 않는다(방송 화면 노출)
+        _auth = new Button { Text = "치지직 연동", AutoSize = true, Enabled = false };
+        _auth.Click += (_, _) => AuthClicked?.Invoke();
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
+        bar.Controls.Add(_auth);
+
         Controls.Add(_list);
+        Controls.Add(bar);   // 나중에 넣은 Dock=Top이 먼저 자리를 잡고, 목록이 나머지를 채운다
     }
+
+    public void SetAuthAvailable(bool available) => _auth.Enabled = available;
 
     public void AddChat(ChzzkChat chat)
     {

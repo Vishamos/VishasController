@@ -20,7 +20,7 @@ public sealed class SynapseClient
 
     public event Action<LinkState, string>? LinkStateChanged;   // (단계, 설명)
     public event Action<ChzzkChat>? ChatReceived;
-    public event Action<ChzzkState>? ChzzkStateChanged;
+    public event Action<ChzzkState, string>? ChzzkStateChanged;   // (상태, 인증 URL. 없으면 "")
     public event Action<ServerLog>? ServerLogReceived;
     public event Action<int, string>? ServerError;             // (code, message)
     public event Action<int>? ServerConfigReceived;            // 서버 config.get 답의 ControllerShutdownMinutes
@@ -249,7 +249,8 @@ public sealed class SynapseClient
 
                 case "chzzk.status":
                     var state = MessageParser.ParseState(MessageParser.GetString(data, "state"));
-                    Post(() => ChzzkStateChanged?.Invoke(state));
+                    var authUrl = state == ChzzkState.AuthRequired ? MessageParser.GetString(data, "authUrl") : "";
+                    Post(() => ChzzkStateChanged?.Invoke(state, authUrl));
                     break;
 
                 case "log":

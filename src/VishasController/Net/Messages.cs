@@ -145,6 +145,25 @@ public static class MessageParser
         return new ServerLog(level, $"[{label}] {GetString(data, "code")} {message}", time);
     }
 
+    const string AuthHost = "naver.com";
+
+    /// <summary>
+    /// 치지직 인증 URL 검사(명세 03 §6.3): https이고 호스트가 naver.com 또는 *.naver.com일 때만 true.
+    /// 열 때는 원래 문자열이 아니라 해석한 uri(AbsoluteUri)를 쓴다.
+    /// </summary>
+    public static bool TryParseAuthUrl(string text, out Uri uri)
+    {
+        if (Uri.TryCreate(text, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
+            && (u.Host.Equals(AuthHost, StringComparison.OrdinalIgnoreCase)
+                || u.Host.EndsWith("." + AuthHost, StringComparison.OrdinalIgnoreCase)))
+        {
+            uri = u;
+            return true;
+        }
+        uri = null!;
+        return false;
+    }
+
     public static string GetString(JsonElement obj, string key) =>
         obj.ValueKind == JsonValueKind.Object &&
         obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String

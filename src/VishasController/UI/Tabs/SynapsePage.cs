@@ -10,6 +10,9 @@ public sealed class SynapsePage : UserControl
     /// <summary>상태 하위 탭 모듈 줄의 ⚙️를 눌렀을 때</summary>
     public event Action<Module>? SettingsClicked;
 
+    /// <summary>상태 하위 탭 모듈 줄의 ⏻를 눌렀을 때</summary>
+    public event Action<Module>? RunClicked;
+
     public SynapsePage()
     {
         var tabs = new TabControl { Dock = DockStyle.Fill };
@@ -19,6 +22,7 @@ public sealed class SynapsePage : UserControl
         Controls.Add(tabs);
 
         _status.SettingsClicked += m => SettingsClicked?.Invoke(m);
+        _status.RunClicked += m => RunClicked?.Invoke(m);
     }
 
     static void AddPage(TabControl tabs, string title, UserControl content)
@@ -30,5 +34,6 @@ public sealed class SynapsePage : UserControl
     }
 
     /// <summary>상태 하위 탭의 시냅스 줄과 바디·페이스 줄 표시를 바꾼다.</summary>
-    public void SetSynapse(Health health, string text, bool registered) => _status.SetSynapse(health, text, registered);
+    public void SetSynapse(Health health, string text, bool registered, bool runEnabled) =>
+        _status.SetSynapse(health, text, registered, runEnabled);
 }

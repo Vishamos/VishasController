@@ -4,7 +4,7 @@ namespace VishasController.UI.Tabs;
 
 /// <summary>
 /// 모듈 줄 하나: 색 점, 이름, 상태 글자, 버튼(⏻ ▶️ ⚙️). 모듈마다 ▶️ 유무만 다르다.
-/// ⏻·▶️는 아직 비활성이다(실제 실행은 Proc-1, 기능 켜기는 서버 제어 메시지가 필요).
+/// ⏻는 SetRunEnabled로 켠 줄만 누를 수 있다(지금은 시냅스, 명세 03 §2.6). 바디·페이스 ⏻는 Proc-1, ▶️는 서버 제어 메시지가 필요해 비활성.
 /// </summary>
 public sealed class ModuleRow : TableLayoutPanel
 {
@@ -24,10 +24,14 @@ public sealed class ModuleRow : TableLayoutPanel
     readonly Label _dot;
     readonly Label _status;
     readonly Font _iconFont;
+    readonly Button _run;
     readonly ToolTip _toolTip = new();
 
     /// <summary>⚙️를 눌렀을 때</summary>
     public event Action? SettingsClicked;
+
+    /// <summary>⏻를 눌렀을 때</summary>
+    public event Action? RunClicked;
 
     public ModuleRow(Module module, bool hasToggle, Color dotColor)
     {
@@ -49,7 +53,8 @@ public sealed class ModuleRow : TableLayoutPanel
         _iconFont = new Font(IconFontName.Value, Control.DefaultFont.SizeInPoints);
 
         var buttons = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false };
-        var run = new Button { Text = RunGlyph, Font = _iconFont, Enabled = false };
+        var run = _run = new Button { Text = RunGlyph, Font = _iconFont, Enabled = false };
+        run.Click += (_, _) => RunClicked?.Invoke();
         // 세 버튼은 같은 정사각형(명세 02 §4.5). 한 변은 아이콘 글꼴로 계산한 버튼 높이라 고 DPI에서도 비율이 맞는다
         var side = run.GetPreferredSize(Size.Empty).Height;
         var buttonSize = new Size(side, side);
@@ -84,6 +89,9 @@ public sealed class ModuleRow : TableLayoutPanel
         _dot.ForeColor = TrayIcons.ColorOf(health);
         _status.Text = text;
     }
+
+    /// <summary>⏻를 누를 수 있게 하거나 막는다.</summary>
+    public void SetRunEnabled(bool enabled) => _run.Enabled = enabled;
 
     protected override void Dispose(bool disposing)
     {

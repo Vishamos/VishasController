@@ -25,6 +25,7 @@ for (int i = 0; i < args.Length; i++)
 var clients = new ConcurrentDictionary<int, Client>();
 int nextIndex = 0;
 string chzzkState = "connected";
+string? authUrl = null;   // auth_required일 때 chzzk.status에 붙일 인증 URL
 int rejectCode = 0;   // 0이 아니면 41 등록을 이 에러(403·409)로 거부한다
 int shutdownMinutes = 10;   // 규약 §10 ControllerShutdownMinutes (기본 10분)
 bool down = false;          // server.shutdown을 받은 뒤 "꺼진 서버" 흉내: 새 접속을 받지 않는다(up으로 되돌림)
@@ -56,6 +57,18 @@ while (Console.ReadLine() is { } line)
         case "c": await SetState("connected"); break;
         case "d": await SetState("disconnected"); break;
         case "a": await SetState("auth_required"); break;
+        case "au":   // 실제 서버처럼 상태 알림(URL 없음) 다음에 URL 알림
+            await SetState("auth_required");
+            authUrl = "https://chzzk.naver.com/account-interlock?clientId=test&redirectUri=http%3A%2F%2Flocalhost%3A4000%2Fcallback&state=test-state";
+            await Broadcast(StatusJson());
+            Log("인증 URL 알림 보냄 (naver.com)");
+            break;
+        case "aub":   // 검사에 걸려야 하는 URL
+            chzzkState = "auth_required";
+            authUrl = "https://example.com/oauth?state=test-state";
+            await Broadcast(StatusJson());
+            Log("인증 URL 알림 보냄 (허용되지 않은 호스트)");
+            break;
         case "x": await SetState("disabled"); break;
         case "m": await SendChat(RandomNick(), "common_user", arg.Length > 0 ? arg : "테스트 채팅입니다"); break;
         case "s": await SendChat("비샤모스", "streamer", arg.Length > 0 ? arg : "스트리머 채팅"); break;
@@ -238,6 +251,7 @@ async Task OnMessage(Client client, string text)
 async Task SetState(string state)
 {
     chzzkState = state;
+    authUrl = null;
     await Broadcast(StatusJson());
     Log($"치지직 상태 → {state}");
 }
@@ -245,8 +259,9 @@ async Task SetState(string state)
 string ConfigJson() =>
     $$$"""{"to":41,"from":0,"type":"config.get","data":{"ControllerShutdownMinutes":{{{shutdownMinutes}}}}}""";
 
-string StatusJson() =>
-    $$$"""{"to":41,"from":101,"type":"chzzk.status","data":{"state":"{{{chzzkState}}}"}}""";
+string StatusJson() => chzzkState == "auth_required" && authUrl != null
+    ? $$$"""{"to":41,"from":101,"type":"chzzk.status","data":{"state":"{{{chzzkState}}}","authUrl":"{{{authUrl}}}"}}"""
+    : $$$"""{"to":41,"from":101,"type":"chzzk.status","data":{"state":"{{{chzzkState}}}"}}""";
 
 async Task SendChat(string nick, string role, string content, Dictionary<string, string>? emojis = null)
 {
@@ -312,6 +327,7 @@ string BigChat() =>
 
 void PrintHelp() => Console.WriteLine("""
     명령: c 연결됨 | d 끊김 | a 재로그인 필요 | x 연동 꺼짐   (chzzk.status)
+          au 재로그인 필요 + 인증 URL | aub 허용되지 않은 호스트의 인증 URL
           m [내용] 일반 채팅 | s [내용] 스트리머 | g [내용] 채팅 관리자 | e 이모지 채팅
           b [개수] 채팅 몰아 보내기 | auto 자동 채팅 켜기/끄기
           log [error|warn|info] [내용] 서버 로그 | logb [개수] 서버 로그 몰아 보내기(기본 100)

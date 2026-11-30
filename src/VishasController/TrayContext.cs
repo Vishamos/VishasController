@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Media;
 using VishasController.Net;
 using VishasController.UI;
@@ -12,6 +13,8 @@ namespace VishasController;
 public sealed class TrayContext : ApplicationContext
 {
     static readonly TimeSpan BalloonGap = TimeSpan.FromSeconds(4);   // 채팅 알림 최소 간격 (몰아서 표시)
+    static readonly TimeSpan RestartWindow = TimeSpan.FromMinutes(5);  // 이 시간 안에 RestartLimit번 꺼지면 다시 켜지 않는다(명세 03 §3.2)
+    const int RestartLimit = 3;
 
     readonly AppSettings _settings;
     readonly SynchronizationContext _ui;
@@ -22,6 +25,8 @@ public sealed class TrayContext : ApplicationContext
     readonly ToolStripMenuItem _statusAlertItem;
     readonly ToolStripMenuItem _soundItem;
     readonly System.Windows.Forms.Timer _balloonTimer;
+    readonly ServerProcess _server;
+    readonly Queue<DateTime> _crashTimes = new();   // 다시 켜는 종료 코드(1 등)로 끝난 시각
 
     SynapseClient? _client;
     LinkState _link = LinkState.Stopped;
@@ -33,11 +38,14 @@ public sealed class TrayContext : ApplicationContext
     int _pendingChats;          // 알림 간격 동안 쌓인 채팅 수
     ChzzkChat? _pendingLast;
     bool _balloonIsChat;        // 마지막으로 띄운 풍선이 채팅 알림인지 (클릭하면 치지직 탭으로)
+    bool _balloonIsAuth;        // 마지막으로 띄운 풍선이 치지직 연동 알림인지 (클릭하면 인증 URL을 연다)
     bool _exiting;
     ModuleSettingsForm? _synapseDialog;   // 열려 있는 시냅스 ⚙️ 창(서버 설정 답을 넣을 곳)
     bool _shutdownSent;                   // server.shutdown을 보냈고 아직 끊기지 않음
     string? _phaseText;                   // 등록 전 시냅스 줄에 연결 글자 대신 보일 서버 상태(예: "서버 꺼짐", 명세 03 §2.9)
     Health _phaseHealth;
+    bool _autoRunPending;                 // "컨트롤러가 켜지면 자동 실행": 첫 접속 결과를 기다리는 중(명세 03 §2.7)
+    string? _authUrl;                     // 치지직 인증 URL(명세 03 §6.1). 화면·로그·알림에 쓰지 않는다
 
     public TrayContext()
     {
@@ -48,6 +56,11 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.Viewed += ClearUnread;
         _mainForm.ModuleSettingsRequested += OpenModuleSettings;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        _server = new ServerProcess(_ui);
+        _server.Exited += OnServerExited;
+        _autoRunPending = _settings.Synapse.AutoRun;
+        _mainForm.ModuleRunRequested += m => { if (m == Module.Synapse) StartServer(); };   // 바디·페이스 ⏻는 Proc-1
+        _mainForm.ChzzkAuthRequested += OpenAuthUrl;
 
         // 빠른 설정(명세 02 §1.2). 창 열기는 왼쪽 클릭과 같아 메뉴에 두지 않는다.
         _balloonItem = new ToolStripMenuItem("알림", null, (_, _) => ToggleBalloon())
@@ -74,7 +87,8 @@ public sealed class TrayContext : ApplicationContext
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) _mainForm.ShowAndActivate(); };
         _tray.BalloonTipClicked += (_, _) =>
         {
-            if (_balloonIsChat) _mainForm.ShowChzzkTab();
+            if (_balloonIsAuth && _authUrl != null) OpenAuthUrl();
+            else if (_balloonIsChat) _mainForm.ShowChzzkTab();
             else _mainForm.ShowAndActivate();
         };
 
@@ -146,6 +160,7 @@ public sealed class TrayContext : ApplicationContext
         _everRegistered = false;
         _settledLink = LinkState.Stopped;
         _chzzk = ChzzkState.Unknown;
+        _authUrl = null;
         StartClient();
         Refresh();
     }
@@ -157,13 +172,16 @@ public sealed class TrayContext : ApplicationContext
         _linkDetail = detail;
 
         if (state != LinkState.Registered)
+        {
             _chzzk = ChzzkState.Unknown;   // 서버와 끊기면 치지직 상태도 알 수 없다
+            _authUrl = null;               // 인증 URL도 버린다(명세 03 §6.1)
+        }
 
         bool shutDown = prev == LinkState.Registered && state != LinkState.Registered && _shutdownSent;
         if (shutDown)
         {
-            // 서버 끄기를 보낸 뒤 끊긴 것은 의도한 종료라 끊김 풍선을 띄우지 않는다(명세 03 §4.2)
-            _shutdownSent = false;
+            // 서버 끄기를 보낸 뒤 끊긴 것은 의도한 종료라 끊김 풍선을 띄우지 않는다(명세 03 §4.2).
+            // _shutdownSent는 남겨 두어, 띄운 서버가 끝나도 다시 켜지 않게 한다(다음 등록·실행 때 지움)
             SetPhase("서버 꺼짐", Health.Idle);
         }
         else if (prev == LinkState.Registered && state != LinkState.Registered && state != LinkState.Stopped)
@@ -182,8 +200,15 @@ public sealed class TrayContext : ApplicationContext
         {
             _everRegistered = true;
             _phaseText = null;
+            _shutdownSent = false;
         }
         _mainForm.AddLog(Module.Synapse, LinkText());
+        // 자동 실행: 먼저 접속해 보고 첫 접속이 실패했을 때만 서버를 띄운다(명세 03 §2.7). 거부(403·409·404)는 실패로 보지 않는다
+        if (_autoRunPending && state is not (LinkState.Connecting or LinkState.Registering))
+        {
+            _autoRunPending = false;
+            if (state == LinkState.Waiting) StartServer();
+        }
         if (_synapseDialog != null && (prev == LinkState.Registered) != (state == LinkState.Registered))
         {
             _synapseDialog.SetRegistered(state == LinkState.Registered);
@@ -195,9 +220,65 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>등록 전 시냅스 줄에 보일 서버 상태를 정하고 로그에 남긴다. 등록되면 지워진다.</summary>
     void SetPhase(string text, Health health)
     {
+        if (_phaseText != text) _mainForm.AddLog(Module.Synapse, text);   // 끊김과 종료 코드가 둘 다 "서버 꺼짐"을 정할 수 있다
         _phaseText = text;
         _phaseHealth = health;
-        _mainForm.AddLog(Module.Synapse, text);
+    }
+
+    // ── 서버 실행·종료 코드 (명세 03 §2·§3) ─────────────────
+
+    void StartServer()
+    {
+        if (_server.IsRunning) return;
+        var folder = _settings.Synapse.Path;
+        if (folder.Length == 0) return;   // 폴더가 비었으면 아무것도 하지 않는다(명세 03 §2.5)
+        _shutdownSent = false;
+        var failure = _server.Start(folder);
+        if (failure == null) SetPhase("서버 시작 중", Health.Warning);
+        else SetPhase(failure, Health.Error);
+        Refresh();
+    }
+
+    void OnServerExited(int code)
+    {
+        _mainForm.AddLog(Module.Synapse, $"서버 종료 코드 {code}");   // 명세 03 §3.4
+
+        // 0, 또는 서버 끄기를 보낸 뒤: 다시 켜지 않는다(명세 03 §3.1·§4.2)
+        if (code == 0 || _shutdownSent)
+        {
+            SetPhase("서버 꺼짐", Health.Idle);
+        }
+        else if (code is >= 2 and <= 5)
+        {
+            var text = code switch
+            {
+                2 => "서버 시작 실패: .env 로드 실패",
+                3 => "서버 시작 실패: 설정 파일 읽기 실패",
+                4 => "서버 시작 실패: 포트 사용 중(이미 실행 중일 수 있음)",   // 접속 시도는 계속한다
+                _ => "서버 시작 실패",
+            };
+            SetPhase(text, Health.Error);
+            ShowBalloon("서버 시작 실패", text, ToolTipIcon.Error, status: true);
+        }
+        else
+        {
+            // 1과 그 밖의 코드: 다시 켠다. 5분 안에 3번 끝나면 멈춘다(명세 03 §3.2)
+            var now = DateTime.UtcNow;
+            _crashTimes.Enqueue(now);
+            while (_crashTimes.Peek() < now - RestartWindow) _crashTimes.Dequeue();
+            if (_crashTimes.Count >= RestartLimit)
+            {
+                _crashTimes.Clear();
+                SetPhase("서버가 계속 꺼짐", Health.Error);
+                ShowBalloon("서버가 계속 꺼짐", "5분 안에 3번 꺼져 다시 켜지 않습니다. 시냅스 로그를 확인해 주세요.", ToolTipIcon.Error, status: true);
+            }
+            else
+            {
+                StartServer();
+                return;   // StartServer가 Refresh한다
+            }
+        }
+        Refresh();
     }
 
     // ── 서버 명령 (명세 03 §4) ──────────────────────────────
@@ -224,10 +305,20 @@ public sealed class TrayContext : ApplicationContext
         _synapseDialog?.SetShutdownMinutes(minutes);
     }
 
-    void OnChzzkState(ChzzkState state)
+    void OnChzzkState(ChzzkState state, string authUrl)
     {
         var prev = _chzzk;
         _chzzk = state;
+
+        // 인증 URL: 새로 오면 바꾸고, auth_required를 벗어나면 버린다(명세 03 §6.1). URL 없는 auth_required는 기억한 것을 둔다
+        bool newAuthUrl = false;
+        if (state != ChzzkState.AuthRequired) _authUrl = null;
+        else if (authUrl.Length > 0 && authUrl != _authUrl)
+        {
+            _authUrl = authUrl;
+            newAuthUrl = true;
+            _mainForm.AddLog(Module.Chzzk, "인증 URL 받음");   // URL은 쓰지 않는다(명세 03 §6.4)
+        }
         if (prev != state)
         {
             _mainForm.AddLog(Module.Chzzk, "상태: " + MessageParser.StateValue(state));
@@ -236,7 +327,7 @@ public sealed class TrayContext : ApplicationContext
                 case ChzzkState.Disconnected:
                     ShowBalloon("치지직 연결 끊김", "서버가 다시 연결하는 중입니다. 이 동안의 채팅은 받지 못합니다.", ToolTipIcon.Warning, status: true);
                     break;
-                case ChzzkState.AuthRequired:
+                case ChzzkState.AuthRequired when !newAuthUrl:   // URL이 같이 왔으면 아래 연동 풍선 하나만
                     ShowBalloon("치지직 재로그인 필요", "서버 PC에서 콘솔에 나온 인증 URL로 로그인해 주세요.", ToolTipIcon.Error, status: true);
                     break;
                 case ChzzkState.Disabled:
@@ -247,7 +338,31 @@ public sealed class TrayContext : ApplicationContext
                     break;
             }
         }
+        // 자동으로 브라우저를 열지 않는다. 풍선이나 "치지직 연동" 버튼을 누르면 연다(명세 03 §6.2)
+        if (newAuthUrl)
+            ShowBalloon("치지직 연동 필요", "이 알림이나 치지직 탭의 \"치지직 연동\" 버튼을 누르면 로그인 페이지가 열립니다.",
+                ToolTipIcon.Error, status: true, auth: true);
         Refresh();
+    }
+
+    /// <summary>기억한 인증 URL을 검사해 기본 브라우저로 연다(명세 03 §6.3). URL은 로그에 쓰지 않는다.</summary>
+    void OpenAuthUrl()
+    {
+        if (_authUrl == null) return;
+        if (!MessageParser.TryParseAuthUrl(_authUrl, out var uri))
+        {
+            _mainForm.AddLog(Module.Chzzk, "인증 URL 형식이 올바르지 않음");
+            return;
+        }
+        try
+        {
+            // https인 것을 확인한 해석 결과만 셸로 넘긴다(기본 브라우저가 연다)
+            Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _mainForm.AddLog(Module.Chzzk, $"브라우저를 열지 못함 ({ex.GetType().Name})");
+        }
     }
 
     // ── 채팅 알림 ───────────────────────────────────────────
@@ -302,13 +417,15 @@ public sealed class TrayContext : ApplicationContext
     }
 
     /// <param name="status">true면 상태 알림("중요 경고" 설정), false면 채팅 알림("알림" 설정)</param>
-    void ShowBalloon(string title, string text, ToolTipIcon icon, bool status)
+    /// <param name="auth">true면 누를 때 치지직 인증 URL을 여는 풍선</param>
+    void ShowBalloon(string title, string text, ToolTipIcon icon, bool status, bool auth = false)
     {
         if (_exiting) return;
         if (status ? !_settings.ShowStatusAlerts : !_settings.ShowBalloon) return;
         if (text.Length > 200) text = text[..200] + "…";
         _tray.ShowBalloonTip(5000, title, text.Length == 0 ? " " : text, icon);
         _balloonIsChat = !status;   // status=false는 채팅 알림뿐이다
+        _balloonIsAuth = auth;
         if (_settings.PlaySound) SystemSounds.Asterisk.Play();
     }
 
@@ -341,7 +458,10 @@ public sealed class TrayContext : ApplicationContext
             LinkState.Stopped => _client == null ? Health.Error : Health.Idle,   // 클라이언트 없음 = 주소 형식 오류
             _ => Health.Warning,
         };
-        _mainForm.SetSynapse(synapseHealth, SynapseText(), _link == LinkState.Registered);
+        // ⏻는 등록되지 않았고 띄운 서버가 살아 있지 않을 때만(명세 03 §2.6)
+        _mainForm.SetSynapse(synapseHealth, SynapseText(), _link == LinkState.Registered,
+            runEnabled: _link != LinkState.Registered && !_server.IsRunning);
+        _mainForm.SetChzzkAuth(_authUrl != null);
 
         var chzzkTabHealth = _link != LinkState.Registered ? Health.Idle
             : _chzzk == ChzzkState.Unknown ? Health.Warning   // 상태 대기
@@ -469,6 +589,7 @@ public sealed class TrayContext : ApplicationContext
         _exiting = true;
         _balloonTimer.Stop();
         if (_client != null) await _client.StopAsync();
+        _server.Detach();   // 서버는 끄지 않는다(명세 03 §4.3)
         _tray.Visible = false;
         _tray.Dispose();
         _icons.Dispose();

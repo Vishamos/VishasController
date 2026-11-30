@@ -1,12 +1,14 @@
 namespace VishasController.UI;
 
 /// <summary>
-/// 모듈 ⚙️ 설정 창(모달). 모든 모듈: 실행 경로, 자동 실행. 바디·페이스: 자동 켜기.
-/// 시냅스: 서버 주소, 서버 자동 종료 시간, 서버 끄기(명세 03 §4). 서버 값은 등록됐을 때만 바꿀 수 있다.
+/// 모듈 ⚙️ 설정 창(모달). 바디·페이스: 실행 경로, 자동 켜기, 자동 실행.
+/// 시냅스: 서버 폴더(명세 03 §2.1)와 폴더 열기·비밀 값 입력, 서버 주소, 서버 자동 종료 시간, 서버 끄기(§4), 자동 실행.
+/// 서버 값은 등록됐을 때만 바꿀 수 있다.
 /// </summary>
 public sealed class ModuleSettingsForm : Form
 {
     readonly TextBox _path;
+    readonly bool _isFolder;   // 시냅스는 실행 파일이 아니라 서버 폴더를 고른다
     readonly CheckBox? _autoActivate;
     readonly CheckBox _autoRun;
     readonly TextBox? _url;
@@ -34,6 +36,7 @@ public sealed class ModuleSettingsForm : Form
     public ModuleSettingsForm(Module module, ModuleSettings current, string? serverUrl, bool registered = false)
     {
         _registered = registered;
+        _isFolder = module == Module.Synapse;
         Text = $"{module.DisplayName()} 설정";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
@@ -53,13 +56,31 @@ public sealed class ModuleSettingsForm : Form
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 320));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-        layout.Controls.Add(new Label { Text = "실행 경로", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+        layout.Controls.Add(new Label { Text = _isFolder ? "서버 폴더" : "실행 경로", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         layout.SetColumnSpan(layout.Controls[^1], 2);
         _path = new TextBox { Text = current.Path, Dock = DockStyle.Fill };
         var browse = new Button { Text = "찾아보기…", AutoSize = true };
         browse.Click += (_, _) => Browse();
         layout.Controls.Add(_path);
         layout.Controls.Add(browse);
+
+        if (_isFolder)
+        {
+            // 서버 폴더가 있을 때만 누를 수 있다(명세 03 §4.5). 입력칸 값을 바로 쓴다(저장 전이어도)
+            var openFolder = new Button { Text = "서버 폴더 열기", AutoSize = true };
+            openFolder.Click += (_, _) => ShowError(ServerProcess.OpenFolder(ExecutablePath));
+            var setSecret = new Button { Text = "치지직 Client Secret 입력", AutoSize = true };
+            setSecret.Click += (_, _) => ShowError(ServerProcess.RunSetSecret(ExecutablePath));
+            void UpdateFolderButtons() => openFolder.Enabled = setSecret.Enabled = ServerProcess.IsUsableFolder(ExecutablePath);
+            _path.TextChanged += (_, _) => UpdateFolderButtons();
+            UpdateFolderButtons();
+
+            var folderButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+            folderButtons.Controls.Add(openFolder);
+            folderButtons.Controls.Add(setSecret);
+            layout.Controls.Add(folderButtons);
+            layout.SetColumnSpan(folderButtons, 2);
+        }
 
         if (module is Module.Body or Module.Face)
         {
@@ -156,8 +177,20 @@ public sealed class ModuleSettingsForm : Form
         _minutes.Enabled = _registered;
     }
 
+    void ShowError(string? error)
+    {
+        if (error != null) MessageBox.Show(this, error, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
     void Browse()
     {
+        if (_isFolder)
+        {
+            using var folderDlg = new FolderBrowserDialog { Description = "서버 폴더(VishaCore.js가 있는 폴더)", UseDescriptionForTitle = true };
+            if (ServerProcess.IsUsableFolder(ExecutablePath)) folderDlg.InitialDirectory = ExecutablePath;
+            if (folderDlg.ShowDialog(this) == DialogResult.OK) _path.Text = folderDlg.SelectedPath;
+            return;
+        }
         using var dlg = new OpenFileDialog
         {
             Filter = "프로그램 (*.exe)|*.exe|모든 파일 (*.*)|*.*",

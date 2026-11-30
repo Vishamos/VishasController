@@ -28,6 +28,12 @@ public sealed class MainForm : Form
     /// <summary>모듈 줄의 ⚙️를 눌렀을 때</summary>
     public event Action<Module>? ModuleSettingsRequested;
 
+    /// <summary>모듈 줄의 ⏻를 눌렀을 때</summary>
+    public event Action<Module>? ModuleRunRequested;
+
+    /// <summary>치지직 탭의 "치지직 연동"을 눌렀을 때</summary>
+    public event Action? ChzzkAuthRequested;
+
     public MainForm()
     {
         Text = "VishasController";
@@ -54,6 +60,8 @@ public sealed class MainForm : Form
 
         _chat.CountChanged += UpdateCount;
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
+        _synapse.RunClicked += m => ModuleRunRequested?.Invoke(m);
+        _chat.AuthClicked += () => ChzzkAuthRequested?.Invoke();
 
         var status = new StatusStrip();
         _serverLabel = new ToolStripStatusLabel("서버: -");
@@ -102,11 +110,14 @@ public sealed class MainForm : Form
     }
 
     /// <summary>시냅스 탭 점과 상태 하위 탭의 시냅스 줄을 바꾼다. registered면 바디·페이스 줄을 보인다.</summary>
-    public void SetSynapse(Health health, string status, bool registered)
+    public void SetSynapse(Health health, string status, bool registered, bool runEnabled)
     {
         SetDot(_synapsePage, health);
-        _synapse.SetSynapse(health, status, registered);
+        _synapse.SetSynapse(health, status, registered, runEnabled);
     }
+
+    /// <summary>치지직 탭 "치지직 연동" 버튼을 켜거나 끈다(인증 URL이 있을 때만 켬).</summary>
+    public void SetChzzkAuth(bool available) => _chat.SetAuthAvailable(available);
 
     /// <summary>치지직 탭 점을 바꾼다.</summary>
     public void SetChzzk(Health health) => SetDot(_chzzkPage, health);
