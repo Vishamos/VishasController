@@ -11,6 +11,7 @@ namespace VishasController.Net;
 public sealed class SynapseClient
 {
     public const int Signature = 41;
+    public const int VishamosSignature = 11;
     const int MaxMessageBytes = 64 * 1024;                                  // 서버 한도 (protocol §8)
     static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
     static readonly TimeSpan RegisterTimeout = TimeSpan.FromSeconds(10);   // 서버 한도 30초보다 짧게
@@ -24,6 +25,8 @@ public sealed class SynapseClient
     public event Action<ServerLog>? ServerLogReceived;
     public event Action<int, string>? ServerError;             // (code, message)
     public event Action<int>? ServerConfigReceived;            // 서버 config.get 답의 ControllerShutdownMinutes
+    public event Action<DeviceLog>? VishamosLogReceived;       // Vishamos 로그(from 11)
+    public event Action<VishamosConfig>? VishamosConfigReceived;   // Vishamos config.get 답(from 11)
 
     readonly SynchronizationContext _ui;
     readonly Uri _uri;
@@ -184,6 +187,12 @@ public sealed class SynapseClient
     /// <summary>서버 자동 종료 시간을 바꾼다(config.set). 서버가 config.get 형식으로 현재 값을 돌려준다.</summary>
     public Task<bool> SetShutdownMinutesAsync(int minutes) => SendAsync(MessageParser.ConfigSetJson(Signature, minutes));
 
+    /// <summary>Vishamos에 설정(config.get)을 요청한다. 답은 VishamosConfigReceived로 온다.</summary>
+    public Task<bool> RequestVishamosConfigAsync() => SendAsync(MessageParser.DeviceConfigGetJson(Signature, VishamosSignature));
+
+    /// <summary>Vishamos 설정을 바꾼다(config.set). dataJson은 바꿀 키만 담은 JSON 객체. 답은 config.get 형식으로 온다.</summary>
+    public Task<bool> SetVishamosConfigAsync(string dataJson) => SendAsync(MessageParser.DeviceConfigSetJson(Signature, VishamosSignature, dataJson));
+
     async Task<bool> SendAsync(string json)
     {
         var ws = Volatile.Read(ref _ws);
@@ -255,18 +264,34 @@ public sealed class SynapseClient
 
                 case "log":
                     // 서버 로그만 받는다(from 0). 기기 로그(§5b)는 이 단계에서 다루지 않는다.
-                    if (data.ValueKind == JsonValueKind.Object && root.TryGetProperty("from", out var f) && f.TryGetInt32(out var from) && from == 0)
+                    // from 0은 서버 로그, from 11은 Vishamos 로그(규약 §5b). 다른 기기 로그는 무시한다.
+                    if (data.ValueKind == JsonValueKind.Object && root.TryGetProperty("from", out var f) && f.TryGetInt32(out var from))
                     {
-                        var log = MessageParser.ParseServerLog(data);
-                        Post(() => ServerLogReceived?.Invoke(log));
+                        if (from == 0)
+                        {
+                            var log = MessageParser.ParseServerLog(data);
+                            Post(() => ServerLogReceived?.Invoke(log));
+                        }
+                        else if (from == VishamosSignature)
+                        {
+                            var dlog = MessageParser.ParseDeviceLog(data);
+                            Post(() => VishamosLogReceived?.Invoke(dlog));
+                        }
                     }
                     break;
 
                 case "config.get":
-                    // 서버 설정 답만 받는다(from 0, 규약 §10). 기기 설정(§5b)은 이 단계에서 다루지 않는다.
-                    if (data.ValueKind == JsonValueKind.Object && root.TryGetProperty("from", out var cf) && cf.TryGetInt32(out var cfrom) && cfrom == 0
-                        && data.TryGetProperty(MessageParser.ShutdownMinutesKey, out var m) && m.TryGetInt32(out var minutes))
-                        Post(() => ServerConfigReceived?.Invoke(minutes));
+                    // from 0은 서버 설정 답(규약 §10), from 11은 Vishamos 설정 답(규약 §5b). 다른 기기는 무시한다.
+                    if (data.ValueKind == JsonValueKind.Object && root.TryGetProperty("from", out var cf) && cf.TryGetInt32(out var cfrom))
+                    {
+                        if (cfrom == 0 && data.TryGetProperty(MessageParser.ShutdownMinutesKey, out var m) && m.TryGetInt32(out var minutes))
+                            Post(() => ServerConfigReceived?.Invoke(minutes));
+                        else if (cfrom == VishamosSignature)
+                        {
+                            var vconfig = MessageParser.ParseVishamosConfig(data);
+                            Post(() => VishamosConfigReceived?.Invoke(vconfig));
+                        }
+                    }
                     break;
 
                 // 모르는 type은 무시 (나중에 후원 등 추가 가능)

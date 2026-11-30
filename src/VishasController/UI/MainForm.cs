@@ -16,6 +16,7 @@ public sealed class MainForm : Form
     readonly SynapsePage _synapse = new();
     readonly ChatTab _chat = new();
     readonly LogTab _log = new();
+    readonly VishamosTab _vishamos = new();
 
     /// <summary>모듈 줄의 ⚙️를 눌렀을 때</summary>
     public event Action<Module>? ModuleSettingsRequested;
@@ -25,6 +26,12 @@ public sealed class MainForm : Form
 
     /// <summary>치지직 탭의 "치지직 연동"을 눌렀을 때</summary>
     public event Action? ChzzkAuthRequested;
+
+    /// <summary>비샤모스 › 설정이 Vishamos에 config.get을 보내 달라고 할 때</summary>
+    public event Action? VishamosConfigGetRequested;
+
+    /// <summary>비샤모스 › 설정이 Vishamos에 config.set을 보내 달라고 할 때(바꿀 키만 담은 JSON)</summary>
+    public event Action<string>? VishamosConfigSetRequested;
 
     public MainForm()
     {
@@ -46,9 +53,11 @@ public sealed class MainForm : Form
         _synapsePage = AddPage("시냅스", _synapse, dot: TrayIcons.ColorOf(Health.Idle));
         AddPage("OBS", new ObsTab(), dot: TrayIcons.PendingColor);
         _chzzkPage = AddPage("치지직", _chat, dot: TrayIcons.ColorOf(Health.Idle));
-        AddPage("비샤모스", new VishamosTab(), dot: TrayIcons.PendingColor);
+        AddPage("비샤모스", _vishamos, dot: TrayIcons.PendingColor);
         AddPage("로그", _log, dot: null);
 
+        _vishamos.Settings.GetRequested += () => VishamosConfigGetRequested?.Invoke();
+        _vishamos.Settings.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
         _synapse.RunClicked += m => ModuleRunRequested?.Invoke(m);
         _chat.AuthClicked += () => ChzzkAuthRequested?.Invoke();
@@ -86,6 +95,31 @@ public sealed class MainForm : Form
     /// <summary>로그 탭에 한 줄을 더한다. 서버 주소·채팅 내용·닉네임은 넣지 않는다.</summary>
     public void AddLog(Module module, string text, LogLevel level = LogLevel.Info, DateTime? time = null) =>
         _log.Add(module, text, level, time);
+
+    /// <summary>시냅스 등록 여부를 비샤모스 › 설정에 알린다.</summary>
+    public void SetVishamosRegistered(bool registered) => _vishamos.Settings.SetRegistered(registered);
+
+    /// <summary>서버 에러 404를 비샤모스 › 설정의 연결 확인이 쓰면 true(로그 탭에 남기지 않음, 명세 07 §2.4).</summary>
+    public bool HandleVishamosNotFound() => _vishamos.Settings.HandleNotFound();
+
+    /// <summary>Vishamos의 config.get 답을 비샤모스 › 설정에 반영한다.</summary>
+    public void ApplyVishamosConfig(VishamosConfig config) => _vishamos.Settings.ApplyConfig(config);
+
+    /// <summary>
+    /// Vishamos 로그(명세 07 §3). Body 통계 줄은 설정 탭 한 줄에만 덮어쓰고 로그 탭에는 넣지 않는다.
+    /// 그 밖의 줄은 로그 탭에 넣고, 경고·에러는 설정 탭 "최근 알림"에도 보인다.
+    /// </summary>
+    public void AddVishamosLog(DeviceLog log)
+    {
+        var time = log.Time.LocalDateTime;
+        if (log.Message.StartsWith(MessageParser.BodyStatsPrefix, StringComparison.Ordinal))
+        {
+            _vishamos.Settings.SetBodyStats(time, log.Message[MessageParser.BodyStatsPrefix.Length..].TrimStart());
+            return;
+        }
+        AddLog(Module.Vishamos, log.Text, log.Level, time);
+        if (log.Level >= LogLevel.Warn) _vishamos.Settings.SetLastAlert(time, log.Text);
+    }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {

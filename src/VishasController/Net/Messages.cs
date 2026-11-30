@@ -37,6 +37,19 @@ public enum LogLevel
 /// <summary>서버 로그(type log, from 0)의 표시용 값. Text는 이미 가리고 자른 "[등급] code message".</summary>
 public sealed record ServerLog(LogLevel Level, string Text, DateTimeOffset Time);
 
+/// <summary>기기(Vishamos) 로그(type log, from 11)의 표시용 값. Message는 이미 가리고 자른 내용.</summary>
+public sealed record DeviceLog(LogLevel Level, string Message, DateTimeOffset Time)
+{
+    /// <summary>"[등급] message"</summary>
+    public string Text => $"[{MessageParser.LevelLabel(Level)}] {Message}";
+}
+
+/// <summary>
+/// Vishamos config.get 답(규약 §2). 숫자·불리언 값은 키가 없거나 형식이 틀리면 null.
+/// RootLockedPresent는 root_locked 키가 있었는지(없으면 캐릭터 없음).
+/// </summary>
+public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeoutSec, bool RootLockedPresent, bool? RootLocked, bool? BodyStats);
+
 /// <summary>chzzk.chat의 data.</summary>
 public sealed record ChzzkChat(
     string Nickname,
@@ -78,6 +91,40 @@ public static class MessageParser
     /// <summary>서버 자동 종료 시간 바꾸기(규약 §10, to 0).</summary>
     public static string ConfigSetJson(int signature, int minutes) =>
         $$$"""{"to":0,"from":{{{signature}}},"type":"config.set","data":{"{{{ShutdownMinutesKey}}}":{{{minutes}}}}}""";
+
+    /// <summary>기기에 설정 요청(규약 §5b, 41 → 기기).</summary>
+    public static string DeviceConfigGetJson(int signature, int to) =>
+        $$"""{"to":{{to}},"from":{{signature}},"type":"config.get","data":""}""";
+
+    /// <summary>기기 설정 바꾸기(규약 §5b). dataJson은 바꿀 키만 담은 JSON 객체 문자열.</summary>
+    public static string DeviceConfigSetJson(int signature, int to, string dataJson) =>
+        $$"""{"to":{{to}},"from":{{signature}},"type":"config.set","data":{{dataJson}}}""";
+
+    /// <summary>Vishamos 설정 키(Vishamos 규약 §2).</summary>
+    public const string ReconnectSecKey = "reconnect_sec";
+    public const string RegisterTimeoutSecKey = "register_timeout_sec";
+    public const string RootLockedKey = "root_locked";
+    public const string RecenterKey = "recenter";
+    public const string BodyStatsKey = "body_stats";
+
+    /// <summary>Body 수신 통계 로그 줄의 머리(Vishamos 규약 §3.1). 이 줄은 로그 탭에 넣지 않는다.</summary>
+    public const string BodyStatsPrefix = "[Body 통계]";
+
+    /// <summary>Vishamos의 config.get 답(from 11). 키가 없거나 형식이 틀리면 null(그 칸은 비활성).</summary>
+    public static VishamosConfig ParseVishamosConfig(JsonElement data)
+    {
+        double? Number(string key) =>
+            data.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) ? d : null;
+        bool? Flag(string key) =>
+            data.TryGetProperty(key, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null;
+
+        return new VishamosConfig(
+            Number(ReconnectSecKey),
+            Number(RegisterTimeoutSecKey),
+            data.TryGetProperty(RootLockedKey, out _),
+            Flag(RootLockedKey),
+            Flag(BodyStatsKey));
+    }
 
     public static ChzzkState ParseState(string? value) => value switch
     {
@@ -126,24 +173,34 @@ public static class MessageParser
     /// <summary>서버 로그 해석. message의 IPv4 모양은 가리고(방송 화면 노출) 200자에서 자른다(명세 03 §5.2·§5.3).</summary>
     public static ServerLog ParseServerLog(JsonElement data)
     {
-        var level = GetString(data, "level") switch
-        {
-            "error" => LogLevel.Error,
-            "warn" => LogLevel.Warn,
-            _ => LogLevel.Info,
-        };
-        var label = level switch { LogLevel.Error => "에러", LogLevel.Warn => "경고", _ => "정보" };
+        var level = ParseLevel(data);
+        return new ServerLog(level, $"[{LevelLabel(level)}] {GetString(data, "code")} {SanitizeMessage(data)}", ParseLogTime(data));
+    }
 
+    /// <summary>기기(Vishamos) 로그 해석(규약 §5b, code 없음). message는 서버 로그와 같이 가리고 자른다(명세 07 §3.1).</summary>
+    public static DeviceLog ParseDeviceLog(JsonElement data) =>
+        new(ParseLevel(data), SanitizeMessage(data), ParseLogTime(data));
+
+    static LogLevel ParseLevel(JsonElement data) => GetString(data, "level") switch
+    {
+        "error" => LogLevel.Error,
+        "warn" => LogLevel.Warn,
+        _ => LogLevel.Info,
+    };
+
+    public static string LevelLabel(LogLevel level) => level switch { LogLevel.Error => "에러", LogLevel.Warn => "경고", _ => "정보" };
+
+    static string SanitizeMessage(JsonElement data)
+    {
         var message = Ipv4.Replace(GetString(data, "message"), "*.*.*.*")
             .Replace('\r', ' ').Replace('\n', ' ');
-        if (message.Length > MaxLogMessage) message = message[..MaxLogMessage];
-
-        var time = DateTimeOffset.Now;
-        if (data.TryGetProperty("time", out var t) && t.TryGetInt64(out var ms))
-            time = DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime();
-
-        return new ServerLog(level, $"[{label}] {GetString(data, "code")} {message}", time);
+        return message.Length > MaxLogMessage ? message[..MaxLogMessage] : message;
     }
+
+    static DateTimeOffset ParseLogTime(JsonElement data) =>
+        data.TryGetProperty("time", out var t) && t.TryGetInt64(out var ms)
+            ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime()
+            : DateTimeOffset.Now;
 
     const string AuthHost = "naver.com";
     const int AuthUrlMaxLength = 2048;

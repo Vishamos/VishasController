@@ -1,10 +1,13 @@
 namespace VishasController.UI.Tabs;
 
 /// <summary>
-/// 비샤모스 탭: 하위 탭 "캐릭터"(비어 있음)와 "공간"(장면 목록 + 선택 버튼, 비활성)(명세 02 §3.6).
+/// 비샤모스 탭: 하위 탭 "캐릭터"(비어 있음), "공간"(장면 목록 + 선택 버튼, 비활성)(명세 03 §3.6), "설정"(명세 07).
 /// </summary>
 public sealed class VishamosTab : UserControl
 {
+    /// <summary>"설정" 하위 탭</summary>
+    public VishamosSettingsTab Settings { get; } = new() { Dock = DockStyle.Fill };
+
     public VishamosTab()
     {
         var sub = new TabControl { Dock = DockStyle.Fill };
@@ -19,8 +22,12 @@ public sealed class VishamosTab : UserControl
         scenes.Controls.Add(sceneButtons);
         space.Controls.Add(scenes);
 
+        var settings = new TabPage("설정") { UseVisualStyleBackColor = true };
+        settings.Controls.Add(Settings);
+
         sub.TabPages.Add(characters);
         sub.TabPages.Add(space);
+        sub.TabPages.Add(settings);
         Controls.Add(sub);
     }
 }

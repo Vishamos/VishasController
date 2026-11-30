@@ -58,6 +58,8 @@ public sealed class TrayContext : ApplicationContext
         _autoRunPending = _settings.Synapse.AutoRun;
         _mainForm.ModuleRunRequested += m => { if (m == Module.Synapse) StartServer(); };   // 바디·페이스 ⏻는 Proc-1
         _mainForm.ChzzkAuthRequested += OpenAuthUrl;
+        _mainForm.VishamosConfigGetRequested += () => _ = SendVishamosAsync(c => c.RequestVishamosConfigAsync());
+        _mainForm.VishamosConfigSetRequested += data => _ = SendVishamosAsync(c => c.SetVishamosConfigAsync(data));
 
         // 빠른 설정(명세 02 §1.2). 창 열기는 왼쪽 클릭과 같아 메뉴에 두지 않는다.
         _balloonItem = new ToolStripMenuItem("알림", null, (_, _) => ToggleBalloon())
@@ -133,7 +135,13 @@ public sealed class TrayContext : ApplicationContext
         _client.ChzzkStateChanged += OnChzzkState;
         _client.ServerLogReceived += log => _mainForm.AddLog(Module.Synapse, log.Text, log.Level, log.Time.LocalDateTime);   // 풍선은 띄우지 않는다(명세 03 §5.4)
         _client.ServerConfigReceived += OnServerConfig;
-        _client.ServerError += (code, msg) => _mainForm.AddLog(Module.Synapse, $"에러 {code} {msg}");   // 등록 뒤 서버 에러는 로그 탭에만(명세 01 §2.9)
+        _client.ServerError += (code, msg) =>
+        {
+            if (code == 404 && _mainForm.HandleVishamosNotFound()) return;   // 비샤모스 연결 확인 중의 404는 남기지 않는다(명세 07 §2.4)
+            _mainForm.AddLog(Module.Synapse, $"에러 {code} {msg}");   // 등록 뒤 서버 에러는 로그 탭에만(명세 01 §2.9)
+        };
+        _client.VishamosLogReceived += _mainForm.AddVishamosLog;
+        _client.VishamosConfigReceived += _mainForm.ApplyVishamosConfig;
         _client.Start();
     }
 
@@ -194,6 +202,7 @@ public sealed class TrayContext : ApplicationContext
             _shutdownSent = false;
         }
         _mainForm.AddLog(Module.Synapse, LinkText());
+        _mainForm.SetVishamosRegistered(state == LinkState.Registered);
         // 자동 실행: 먼저 접속해 보고 첫 접속이 실패했을 때만 서버를 띄운다(명세 03 §2.7). 거부(403·409·404)는 실패로 보지 않는다
         if (_autoRunPending && state is not (LinkState.Connecting or LinkState.Registering))
         {
@@ -287,6 +296,13 @@ public sealed class TrayContext : ApplicationContext
     {
         if (_client == null) return;
         if (!await _client.RequestConfigAsync()) _mainForm.AddLog(Module.Synapse, "서버 설정 요청을 보내지 못함");
+    }
+
+    /// <summary>Vishamos에 config.get·config.set을 보낸다. 못 보내면 로그만 남기고, 화면은 3초 뒤 "응답 없음"이 된다(명세 07 §2.3).</summary>
+    async Task SendVishamosAsync(Func<SynapseClient, Task<bool>> send)
+    {
+        if (_client == null || _link != LinkState.Registered) return;
+        if (!await send(_client)) _mainForm.AddLog(Module.Vishamos, "비샤모스 설정 요청을 보내지 못함");
     }
 
     /// <summary>서버 config.get 답. config.set 뒤에도 이 답이 최종 값이다(명세 03 §4.4).</summary>
