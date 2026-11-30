@@ -5,7 +5,7 @@ using VishasController.UI.Tabs;
 namespace VishasController.UI;
 
 /// <summary>
-/// 메인 창: 탭 5개와 아래 상태 표시줄. 닫기 버튼을 눌러도 종료하지 않고 트레이로 숨는다.
+/// 메인 창: 탭 5개. 닫기 버튼을 눌러도 종료하지 않고 트레이로 숨는다.
 /// </summary>
 public sealed class MainForm : Form
 {
@@ -16,9 +16,6 @@ public sealed class MainForm : Form
     readonly SynapsePage _synapse = new();
     readonly ChatTab _chat = new();
     readonly LogTab _log = new();
-    readonly ToolStripStatusLabel _serverLabel;
-    readonly ToolStripStatusLabel _chzzkLabel;
-    readonly ToolStripStatusLabel _countLabel;
 
     /// <summary>모듈 줄의 ⚙️를 눌렀을 때</summary>
     public event Action<Module>? ModuleSettingsRequested;
@@ -52,19 +49,11 @@ public sealed class MainForm : Form
         AddPage("비샤모스", new VishamosTab(), dot: TrayIcons.PendingColor);
         AddPage("로그", _log, dot: null);
 
-        _chat.CountChanged += UpdateCount;
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
         _synapse.RunClicked += m => ModuleRunRequested?.Invoke(m);
         _chat.AuthClicked += () => ChzzkAuthRequested?.Invoke();
 
-        var status = new StatusStrip();
-        _serverLabel = new ToolStripStatusLabel("서버: -");
-        _chzzkLabel = new ToolStripStatusLabel("치지직: -") { Margin = new Padding(16, 3, 0, 2) };
-        _countLabel = new ToolStripStatusLabel("") { Spring = true, TextAlign = ContentAlignment.MiddleRight };
-        status.Items.AddRange(new ToolStripItem[] { _serverLabel, _chzzkLabel, _countLabel });
-
         Controls.Add(_tabs);
-        Controls.Add(status);
     }
 
     /// <summary>창이 보이고 포커스가 있고 치지직 탭이 선택됐는지 (이때는 채팅 알림 풍선을 띄우지 않는다)</summary>
@@ -80,18 +69,6 @@ public sealed class MainForm : Form
     }
 
     public void AddChat(ChzzkChat chat) => _chat.AddChat(chat);
-
-    public void SetServerStatus(string text, Color color)
-    {
-        _serverLabel.Text = "서버: " + text;
-        _serverLabel.ForeColor = color;
-    }
-
-    public void SetChzzkStatus(string text, Color color)
-    {
-        _chzzkLabel.Text = "치지직: " + text;
-        _chzzkLabel.ForeColor = color;
-    }
 
     /// <summary>시냅스 탭 점과 상태 하위 탭의 시냅스 줄을 바꾼다. registered면 바디·페이스 줄을 보인다.</summary>
     public void SetSynapse(Health health, string status, bool registered, bool runEnabled)
@@ -163,6 +140,4 @@ public sealed class MainForm : Form
         TextRenderer.DrawText(g, page.Text, _tabs.Font, textBounds, SystemColors.ControlText,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
     }
-
-    void UpdateCount() => _countLabel.Text = $"표시 {_chat.Displayed} · 받은 채팅 {_chat.Total}";
 }

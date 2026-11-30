@@ -133,11 +133,7 @@ public sealed class TrayContext : ApplicationContext
         _client.ChzzkStateChanged += OnChzzkState;
         _client.ServerLogReceived += log => _mainForm.AddLog(Module.Synapse, log.Text, log.Level, log.Time.LocalDateTime);   // 풍선은 띄우지 않는다(명세 03 §5.4)
         _client.ServerConfigReceived += OnServerConfig;
-        _client.ServerError += (code, msg) =>
-        {
-            _mainForm.SetServerStatus($"에러 {code} {msg}", TrayIcons.ColorOf(Health.Warning));
-            _mainForm.AddLog(Module.Synapse, $"에러 {code} {msg}");
-        };
+        _client.ServerError += (code, msg) => _mainForm.AddLog(Module.Synapse, $"에러 {code} {msg}");   // 등록 뒤 서버 에러는 로그 탭에만(명세 01 §2.9)
         _client.Start();
     }
 
@@ -433,16 +429,6 @@ public sealed class TrayContext : ApplicationContext
         var tip = $"VishasController\n서버: {serverText}\n치지직: {chzzkText}";
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
 
-        var serverHealth = _link switch
-        {
-            LinkState.Registered => Health.Ok,
-            LinkState.Unsupported or LinkState.Forbidden or LinkState.Conflict => Health.Error,
-            LinkState.Stopped => Health.Idle,
-            _ => Health.Warning,
-        };
-        _mainForm.SetServerStatus(serverText, TrayIcons.ColorOf(serverHealth));
-        _mainForm.SetChzzkStatus(chzzkText, TrayIcons.ColorOf(ChzzkHealth(_chzzk)));
-
         // ⏻는 등록되지 않았고 띄운 서버가 살아 있지 않을 때만(명세 03 §2.6)
         _mainForm.SetSynapse(synapseHealth, SynapseText(), _link == LinkState.Registered,
             runEnabled: _link != LinkState.Registered && !_server.IsRunning);
@@ -498,7 +484,7 @@ public sealed class TrayContext : ApplicationContext
         switch (_link)
         {
             case LinkState.Registered:
-                return "연결됨 · " + _linkDetail;   // 등록 때 설명이 "연결 번호 N"
+                return "연결됨";
             case LinkState.Connecting:
                 return "접속 중";
             default:
@@ -508,7 +494,7 @@ public sealed class TrayContext : ApplicationContext
 
     /// <summary>
     /// 재접속 대기 글자. 설명은 "{이유} · N초 후 다시 접속" 형식인데, 이유(예외 문구)에 서버 호스트가 섞일 수 있어
-    /// 상태 표시줄·트레이 툴팁·시냅스 줄·로그 어디에도 이유는 쓰지 않는다(CLAUDE.md 안전 규칙 1).
+    /// 트레이 툴팁·시냅스 줄·로그 어디에도 이유는 쓰지 않는다(CLAUDE.md 안전 규칙 1).
     /// </summary>
     string WaitingText()
     {
