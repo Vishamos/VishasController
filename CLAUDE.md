@@ -4,6 +4,7 @@
 이 파일은 **지도와 안전 규칙**만 담는다. 프로젝트 지식은 `docs/`, 절차는 스킬에 있다. 사용자에게는 한국어로 답하고, 문서·주석도 한국어로 쓴다.
 
 **작업 흐름은 `visha-common:main-thread`를 따른다.** 역할(developer·qa·security)과 공통 절차는 `visha-common` 플러그인에 있고, 이 프로젝트에만 해당하는 것은 아래 프로젝트 스킬에 있다.
+worklist·명세의 `기획: 시작자료 §N`은 VishaSynapse에서 옮긴 시작 자료(삭제됨, 커밋 b2943ea의 `VishasController_시작자료.md`)의 절이다.
 
 ## 안전 규칙
 1. **서버 주소(LAN IP)를 코드·문서·로그·커밋에 적지 않는다.** 주소는 `%LOCALAPPDATA%\VishaSTD\controller\settings.json`(옛 위치 `%AppData%\VishasController\settings.json`)에만 있고, 이 파일은 읽지 않는다(deny). 같은 부모 폴더의 VishaSynapse 설정(`VishaSTD\server\`, `.env` 포함)도 읽지 않는다. 코드의 기본값은 `ws://localhost:4000`만 쓴다.
