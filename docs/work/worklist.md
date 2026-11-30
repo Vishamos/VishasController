@@ -23,7 +23,7 @@ Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(�
 
 ## Mod. 모듈 기능
 - [ ] Mod-1 [P2] ▶️/⏹️ 기능 켜기·끄기(예: 페이스 검사) — 기획: `[vc-module]` / 명세: 05 §1.2 (보류 대기: 서버 제어 메시지)
-- [ ] Mod-2 [P2] 비샤모스 탭: 보정 버튼(body·head·root → `config.set recenter`), 설정 보기·변경(`config.get`/`config.set`, `root_locked` 다시 읽어 맞추기), Vishamos `log` 표시 #4 — 기획: 없음(사용자 요청 2026-11-30) / 명세: 작성 전
+- [ ] Mod-2 [P2] 비샤모스 탭: 보정 버튼(body·head·root → `config.set recenter`), 설정 보기·변경(`config.get`/`config.set`, `root_locked` 다시 읽어 맞추기), `body_stats` 진단 토글(기본 꺼짐, 5초마다 통계 로그 — 로그 칸 보관 방식은 명세에서), Vishamos `log` 표시 #4 — 기획: 없음(사용자 요청 2026-11-30) / 명세: 작성 전
 - [ ] Mod-3 [P2] 보정을 전역 단축키에 연결 #4 — 기획: 없음(사용자 요청 2026-11-30) / 명세: 작성 전 (UI-6과 함께, 보류 대기: 프리셋 적용이 먼저)
 
 ## Admin. 관리 기능 (2단계)
