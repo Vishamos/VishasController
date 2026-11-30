@@ -2,8 +2,8 @@ namespace VishasController.UI;
 
 /// <summary>
 /// 모듈 ⚙️ 설정 창(모달). 바디·페이스: 실행 경로, 자동 켜기, 자동 실행.
-/// 시냅스: 서버 폴더(명세 03 §2.1)와 폴더 열기·비밀 값 입력, 서버 주소, 서버 자동 종료 시간, 서버 끄기(§4), 자동 실행.
-/// 서버 값은 등록됐을 때만 바꿀 수 있다.
+/// 시냅스: 서버 폴더(명세 05 §2.1)와 폴더 열기·비밀 값 입력, 서버 주소, 서버 자동 종료 시간, 자동 실행.
+/// 서버 끄기는 시냅스 줄의 ⏻다(명세 05 §4.1). 서버 값은 등록됐을 때만 바꿀 수 있다.
 /// </summary>
 public sealed class ModuleSettingsForm : Form
 {
@@ -13,12 +13,8 @@ public sealed class ModuleSettingsForm : Form
     readonly CheckBox _autoRun;
     readonly TextBox? _url;
     readonly NumericUpDown? _minutes;
-    readonly Button? _shutdown;
     bool _registered;
     int? _loadedMinutes;   // 서버에서 받은 자동 종료 시간. 받기 전에는 null(칸 비활성)
-
-    /// <summary>시냅스 창의 "서버 끄기"에서 확인 창까지 "예"를 눌렀을 때</summary>
-    public event Action? ShutdownRequested;
 
     public string ExecutablePath => _path.Text.Trim();
     public bool AutoActivate => _autoActivate?.Checked ?? false;
@@ -105,16 +101,6 @@ public sealed class ModuleSettingsForm : Form
             layout.Controls.Add(_minutes);
             layout.SetColumnSpan(_minutes, 2);
 
-            // 방송 중 잘못 누르면 채팅이 끊기므로 확인 창을 거친다(명세 03 §4.1)
-            _shutdown = new Button { Text = "서버 끄기", AutoSize = true, Enabled = registered, Margin = new Padding(3, 12, 3, 3) };
-            _shutdown.Click += (_, _) =>
-            {
-                var answer = MessageBox.Show(this, "서버를 끕니다. 방송 중이면 채팅을 받지 못하게 됩니다.\n서버를 끌까요?", "서버 끄기",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-                if (answer == DialogResult.Yes) ShutdownRequested?.Invoke();
-            };
-            layout.Controls.Add(_shutdown);
-            layout.SetColumnSpan(_shutdown, 2);
         }
 
         var autoRunText = module == Module.Synapse ? "컨트롤러가 켜지면 자동 실행" : "시냅스가 연결되면 자동 실행";
@@ -158,7 +144,6 @@ public sealed class ModuleSettingsForm : Form
     public void SetRegistered(bool registered)
     {
         _registered = registered;
-        if (_shutdown != null) _shutdown.Enabled = registered;
         if (_minutes != null) _minutes.Enabled = registered && _loadedMinutes != null;
     }
 

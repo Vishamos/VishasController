@@ -90,6 +90,9 @@ public sealed class ModuleRow : TableLayoutPanel
         _status.Text = text;
     }
 
+    /// <summary>⏻의 툴팁을 "서버 끄기"(true) 또는 "실행"(false)로 바꾼다. 글리프는 그대로다(명세 05 §1.3).</summary>
+    public void SetRunMode(bool shutdown) => _toolTip.SetToolTip(_run, shutdown ? "서버 끄기" : "실행");
+
     /// <summary>⏻를 누를 수 있게 하거나 막는다.</summary>
     public void SetRunEnabled(bool enabled) => _run.Enabled = enabled;
 

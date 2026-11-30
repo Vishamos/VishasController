@@ -56,7 +56,7 @@ public sealed class TrayContext : ApplicationContext
         _server = new ServerProcess(_ui);
         _server.Exited += OnServerExited;
         _autoRunPending = _settings.Synapse.AutoRun;
-        _mainForm.ModuleRunRequested += m => { if (m == Module.Synapse) StartServer(); };   // 바디·페이스 ⏻는 Proc-1
+        _mainForm.ModuleRunRequested += m => { if (m == Module.Synapse) OnSynapseRun(); };   // 바디·페이스 ⏻는 Proc-1
         _mainForm.ChzzkAuthRequested += OpenAuthUrl;
         _mainForm.VishamosConfigGetRequested += () => _ = SendVishamosAsync(c => c.RequestVishamosConfigAsync());
         _mainForm.VishamosConfigSetRequested += data => _ = SendVishamosAsync(c => c.SetVishamosConfigAsync(data));
@@ -283,13 +283,25 @@ public sealed class TrayContext : ApplicationContext
 
     // ── 서버 명령 (명세 03 §4) ──────────────────────────────
 
+    /// <summary>시냅스 ⏻: 등록 전에는 서버 실행, 등록 뒤에는 확인 창을 거쳐 서버 끄기(명세 05 §1.1·§4.1).</summary>
+    void OnSynapseRun()
+    {
+        if (_link != LinkState.Registered) { StartServer(); return; }
+        // 방송 중 잘못 누르면 채팅이 끊기므로 확인 창을 거친다
+        var answer = MessageBox.Show(_mainForm, "서버를 끕니다. 방송 중이면 채팅을 받지 못하게 됩니다.\n서버를 끌까요?", "서버 끄기",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+        if (answer == DialogResult.Yes) _ = ShutdownServerAsync();
+    }
+
     async Task ShutdownServerAsync()
     {
         if (_client == null || _link != LinkState.Registered) return;
         _shutdownSent = true;
+        Refresh();   // 끊길 때까지 ⏻ 비활성
         bool sent = await _client.SendShutdownAsync();
         if (!sent) _shutdownSent = false;
         _mainForm.AddLog(Module.Synapse, sent ? "서버 끄기 요청 보냄" : "서버 끄기 요청을 보내지 못함");
+        if (!sent) Refresh();
     }
 
     async Task RequestServerConfigAsync()
@@ -445,9 +457,11 @@ public sealed class TrayContext : ApplicationContext
         var tip = $"VishasController\n서버: {serverText}\n치지직: {chzzkText}";
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
 
-        // ⏻는 등록되지 않았고 띄운 서버가 살아 있지 않을 때만(명세 03 §2.6)
-        _mainForm.SetSynapse(synapseHealth, SynapseText(), _link == LinkState.Registered,
-            runEnabled: _link is not (LinkState.Registered or LinkState.Forbidden or LinkState.Conflict) && !_server.IsRunning);
+        // ⏻ 실행: 등록되지 않았고 띄운 서버가 살아 있지 않을 때만. 끄기: 등록됐고 끄기를 아직 보내지 않았을 때만(명세 05 §2.6)
+        bool runEnabled = _link == LinkState.Registered
+            ? !_shutdownSent
+            : _link is not (LinkState.Forbidden or LinkState.Conflict) && !_server.IsRunning;
+        _mainForm.SetSynapse(synapseHealth, SynapseText(), _link == LinkState.Registered, runEnabled);
         _mainForm.SetChzzkAuth(_authUrl != null);
 
         var chzzkTabHealth = _link != LinkState.Registered ? Health.Idle
@@ -530,7 +544,6 @@ public sealed class TrayContext : ApplicationContext
             DialogResult result;
             if (isSynapse)
             {
-                dlg.ShutdownRequested += () => _ = ShutdownServerAsync();
                 _synapseDialog = dlg;
                 if (_link == LinkState.Registered) _ = RequestServerConfigAsync();   // 창을 열 때 서버 값을 받는다(명세 03 §4.4)
                 try { result = dlg.ShowDialog(_mainForm); }

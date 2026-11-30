@@ -47,6 +47,7 @@ public sealed class ModuleStatusTab : UserControl
     public void SetSynapse(Health health, string text, bool registered, bool runEnabled)
     {
         _synapse.SetState(health, text);
+        _synapse.SetRunMode(shutdown: registered);   // 등록 뒤 ⏻는 서버 끄기(명세 05 §1.1)
         _synapse.SetRunEnabled(runEnabled);
         _body.Visible = registered;
         _face.Visible = registered;
