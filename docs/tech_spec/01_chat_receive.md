@@ -88,13 +88,7 @@
 ## 8. 확인 방법
 
 - 빌드: `simple-test`
-- 화면 동작: `tools/TestServer`(VishaSynapse 대역)로 사용자가 확인한다.
-  ```
-  dotnet run --project tools/TestServer            # ws://localhost:4000
-  dotnet run --project tools/TestServer -- --no41  # 41을 모르는 서버 흉내(404)
-  ```
-  콘솔 명령: `m` 채팅, `s` 스트리머, `g` 채팅 관리자, `e` 이모지, `b 20` 몰아 보내기, `auto` 자동 채팅, `c`/`d`/`a`/`x` 치지직 상태(connected/disconnected/auth_required/disabled), `kick` 강제 끊기, `big` 64KB 초과, `u` 모르는 type, `q` 종료.
-- 실제 연동: VishaSynapse `npm start` → 치지직 `connected` → 방송 채팅 수신.
+- 화면 동작: 사용자가 배포판을 실제 VishaSynapse 서버로 쓰면서 확인한다(테스트 서버는 2026-11-30에 없앰). 실제로 일으키기 어려운 상황(41 미지원, 64KB 초과, 치지직 끊김 등)은 생기면 확인한다.
 
 ## 구현 현황
 
