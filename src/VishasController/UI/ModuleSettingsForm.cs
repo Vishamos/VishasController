@@ -1,37 +1,77 @@
+using VishasController.Net;
+
 namespace VishasController.UI;
 
+/// <summary>기기 설정 칸 하나(명세 05 §1.7). 자식(모듈)이 목록으로 넘기면 부모 창이 숫자 칸을 만든다.</summary>
+public sealed record DeviceField(string Key, string Label, decimal Min, decimal Max, int Decimals, decimal Increment);
+
 /// <summary>
-/// 모듈 ⚙️ 설정 창(모달). 바디·페이스: 실행 경로, 자동 켜기, 자동 실행.
-/// 시냅스: 서버 폴더(명세 05 §2.1)와 폴더 열기·비밀 값 입력, 서버 주소, 서버 자동 종료 시간, 자동 실행.
-/// 서버 끄기는 시냅스 줄의 ⏻다(명세 05 §4.1). 서버 값은 등록됐을 때만 바꿀 수 있다.
+/// 모듈 ⚙️ 설정 창(모달, 명세 05 §1.4·§1.7). 모든 모듈이 같은 부모 창을 쓰고 모듈이 다른 것만 자식으로 채운다.
+/// 칸 순서: 경로 → 모듈 고유 칸 → 기기 설정 → 자동 실행 → [확인] [취소].
+/// 바디·페이스: 실행 경로, 실행하면 기능도 켜기, 자동 실행. 비샤모스: 실행 경로, 기기 설정(재접속 간격·등록 대기).
+/// 시냅스: 서버 폴더(명세 05 §2.1)와 폴더 열기·비밀 값 입력, 서버 주소, 기기 설정(서버 자동 종료 시간), 자동 실행.
+/// 서버 끄기는 시냅스 줄의 ⏻다(명세 05 §4.1). 기기 설정 값은 받는 쪽이 연결돼 있을 때만 바꿀 수 있다.
 /// </summary>
 public sealed class ModuleSettingsForm : Form
 {
+    /// <summary>시냅스 기기 설정 칸 키(서버 자동 종료 시간, 명세 05 §4.4). 서버에는 TrayContext가 별도 메시지로 보낸다.</summary>
+    public const string ShutdownKey = "ControllerShutdownMinutes";
+
+    /// <summary>자동 종료 시간 칸의 한도(명세 05 §4.4)</summary>
+    public const int MaxShutdownMinutes = 1440;
+
+    /// <summary>기기 설정 칸과 받은 값. 받기 전·범위 밖이면 Loaded가 null(칸 비활성)</summary>
+    sealed class DeviceBox
+    {
+        public required DeviceField Field { get; init; }
+        public required NumericUpDown Box { get; init; }
+        public decimal? Loaded { get; set; }
+    }
+
     readonly TextBox _path;
     readonly bool _isFolder;   // 시냅스는 실행 파일이 아니라 서버 폴더를 고른다
     readonly CheckBox? _autoActivate;
-    readonly CheckBox _autoRun;
+    readonly CheckBox? _autoRun;
     readonly TextBox? _url;
-    readonly NumericUpDown? _minutes;
-    bool _registered;
-    int? _loadedMinutes;   // 서버에서 받은 자동 종료 시간. 받기 전에는 null(칸 비활성)
+    readonly Dictionary<string, DeviceBox> _deviceBoxes = new();
+    bool _deviceLinked;
 
     public string ExecutablePath => _path.Text.Trim();
     public bool AutoActivate => _autoActivate?.Checked ?? false;
-    /// <summary>자동 실행 체크 값. 저장만 하고 실제 실행은 Proc-1.</summary>
-    public bool AutoRun => _autoRun.Checked;
+    /// <summary>자동 실행 체크 값. 저장만 하고 실제 실행은 Proc-1. 체크가 없는 모듈(비샤모스)은 false.</summary>
+    public bool AutoRun => _autoRun?.Checked ?? false;
     /// <summary>시냅스 창에서만 쓴다. 다른 모듈은 빈 문자열.</summary>
     public string ServerUrl => _url?.Text.Trim() ?? "";
-    /// <summary>서버에서 받은 값과 달라진 자동 종료 시간. 바뀌지 않았거나 지금 바꿀 수 없으면 null.</summary>
-    public int? ChangedShutdownMinutes =>
-        _minutes != null && _minutes.Enabled && _loadedMinutes is int loaded && (int)_minutes.Value != loaded
-            ? (int)_minutes.Value : null;
+
+    /// <summary>받은 값과 달라진 기기 설정 칸(키 → 값). 바뀐 것이 없거나 지금 바꿀 수 없으면 빈 표.</summary>
+    public Dictionary<string, decimal> ChangedDeviceValues
+    {
+        get
+        {
+            var changed = new Dictionary<string, decimal>();
+            foreach (var (key, d) in _deviceBoxes)
+                if (d.Box.Enabled && d.Loaded is decimal loaded && d.Box.Value != loaded) changed[key] = d.Box.Value;
+            return changed;
+        }
+    }
+
+    /// <summary>모듈별 기기 설정 칸 목록(자식이 부모에 넘기는 것, 명세 05 §1.7). 없는 모듈은 빈 목록.</summary>
+    static DeviceField[] FieldsOf(Module module) => module switch
+    {
+        Module.Synapse => [new(ShutdownKey, "컨트롤러가 꺼진 뒤 서버 자동 종료(분, 0 = 끄지 않음)", 0, MaxShutdownMinutes, 0, 1)],
+        Module.Vishamos =>
+        [
+            new(MessageParser.ReconnectSecKey, "재접속 간격(초)", 0.1m, 60m, 1, 0.5m),
+            new(MessageParser.RegisterTimeoutSecKey, "등록 대기(초)", 0.1m, 60m, 1, 0.5m),
+        ],
+        _ => [],
+    };
 
     /// <param name="serverUrl">시냅스면 지금 서버 주소, 다른 모듈은 null(입력칸 없음)</param>
-    /// <param name="registered">시냅스가 등록(🟢)됐는지. 서버 끄기·자동 종료 시간을 쓸 수 있는지 정한다</param>
-    public ModuleSettingsForm(Module module, ModuleSettings current, string? serverUrl, bool registered = false)
+    /// <param name="deviceLinked">받는 쪽이 연결돼 있는지(시냅스는 등록 🟢, 비샤모스는 11 연결). 기기 설정 칸을 쓸 수 있는지 정한다</param>
+    public ModuleSettingsForm(Module module, ModuleSettings current, string? serverUrl, bool deviceLinked = false)
     {
-        _registered = registered;
+        _deviceLinked = deviceLinked;
         _isFolder = module == Module.Synapse;
         Text = $"{module.DisplayName()} 설정";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -93,20 +133,38 @@ public sealed class ModuleSettingsForm : Form
             _url = new TextBox { Text = serverUrl, Dock = DockStyle.Fill };
             layout.Controls.Add(_url);
             layout.SetColumnSpan(_url, 2);
-
-            var minutesLabel = new Label { Text = "컨트롤러가 꺼진 뒤 서버 자동 종료(분, 0 = 끄지 않음)", AutoSize = true, Margin = new Padding(3, 12, 3, 3) };
-            layout.Controls.Add(minutesLabel);
-            layout.SetColumnSpan(minutesLabel, 2);
-            _minutes = new NumericUpDown { Minimum = 0, Maximum = MaxShutdownMinutes, Width = 80, Enabled = false };
-            layout.Controls.Add(_minutes);
-            layout.SetColumnSpan(_minutes, 2);
-
         }
 
-        var autoRunText = module == Module.Synapse ? "컨트롤러가 켜지면 자동 실행" : "시냅스가 연결되면 자동 실행";
-        _autoRun = new CheckBox { Text = autoRunText, Checked = current.AutoRun, AutoSize = true, Margin = new Padding(3, 9, 3, 3) };
-        layout.Controls.Add(_autoRun);
-        layout.SetColumnSpan(_autoRun, 2);
+        // 기기 설정(명세 05 §1.7): 자식이 넘긴 목록으로 숫자 칸을 만든다. 값을 받기 전에는 비활성
+        var fields = FieldsOf(module);
+        if (fields.Length > 0)
+        {
+            var heading = new Label { Text = "기기 설정", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(3, 15, 3, 0) };
+            layout.Controls.Add(heading);
+            layout.SetColumnSpan(heading, 2);
+        }
+        foreach (var field in fields)
+        {
+            var label = new Label { Text = field.Label, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+            layout.Controls.Add(label);
+            layout.SetColumnSpan(label, 2);
+            var box = new NumericUpDown
+            {
+                Minimum = field.Min, Maximum = field.Max, DecimalPlaces = field.Decimals, Increment = field.Increment,
+                Width = 80, Enabled = false,
+            };
+            layout.Controls.Add(box);
+            layout.SetColumnSpan(box, 2);
+            _deviceBoxes[field.Key] = new DeviceBox { Field = field, Box = box };
+        }
+
+        if (module != Module.Vishamos)   // 비샤모스는 자동 실행이 없다(Proc-5 전까지 저장만 하는 경로뿐)
+        {
+            var autoRunText = module == Module.Synapse ? "컨트롤러가 켜지면 자동 실행" : "시냅스가 연결되면 자동 실행";
+            _autoRun = new CheckBox { Text = autoRunText, Checked = current.AutoRun, AutoSize = true, Margin = new Padding(3, 9, 3, 3) };
+            layout.Controls.Add(_autoRun);
+            layout.SetColumnSpan(_autoRun, 2);
+        }
 
         var ok = new Button { Text = "확인", Width = 75, DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "취소", Width = 75, DialogResult = DialogResult.Cancel };
@@ -137,29 +195,33 @@ public sealed class ModuleSettingsForm : Form
         };
     }
 
-    /// <summary>자동 종료 시간 칸의 한도(명세 03 §4.4)</summary>
-    public const int MaxShutdownMinutes = 1440;
-
-    /// <summary>시냅스 등록 여부가 바뀌었을 때. 등록이 풀리면 서버 값을 바꿀 수 없다.</summary>
-    public void SetRegistered(bool registered)
+    /// <summary>
+    /// 받는 쪽 연결 여부가 바뀌었을 때. 연결이 없으면 기기 설정 값을 바꿀 수 없다.
+    /// 연결이 없다가 생겼으면 true(창이 열려 있는 동안 값을 다시 읽어야 한다).
+    /// </summary>
+    public bool SetDeviceLinked(bool linked)
     {
-        _registered = registered;
-        if (_minutes != null) _minutes.Enabled = registered && _loadedMinutes != null;
+        bool gained = linked && !_deviceLinked;
+        _deviceLinked = linked;
+        foreach (var d in _deviceBoxes.Values) d.Box.Enabled = linked && d.Loaded != null;
+        return gained;
     }
 
-    /// <summary>서버가 보낸 자동 종료 시간을 칸에 넣는다. 칸 범위(0∼1440) 밖이면 칸을 비활성으로 둔다.</summary>
-    public void SetShutdownMinutes(int minutes)
+    /// <summary>받은 기기 설정 값을 칸에 넣는다. null이거나 칸 범위 밖이면 그 칸을 비활성으로 둔다. 모르는 키는 무시.</summary>
+    public void SetDeviceValue(string key, double? value)
     {
-        if (_minutes == null) return;
-        if (minutes < 0 || minutes > MaxShutdownMinutes)
+        if (!_deviceBoxes.TryGetValue(key, out var d)) return;
+        if (value is not double v || v < (double)d.Field.Min || v > (double)d.Field.Max)
         {
-            _loadedMinutes = null;
-            _minutes.Enabled = false;
+            d.Loaded = null;
+            d.Box.Enabled = false;
             return;
         }
-        _loadedMinutes = minutes;
-        _minutes.Value = minutes;
-        _minutes.Enabled = _registered;
+        // 칸의 소수 자리로 맞춰 비교한다(받은 값이 자리보다 길어도 바뀐 것으로 보지 않게)
+        var rounded = Math.Round((decimal)v, d.Field.Decimals);
+        d.Loaded = rounded;
+        d.Box.Value = rounded;
+        d.Box.Enabled = _deviceLinked;
     }
 
     void ShowError(string? error)

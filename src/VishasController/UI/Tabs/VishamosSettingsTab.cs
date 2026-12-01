@@ -14,24 +14,19 @@ public enum VishamosLink
 }
 
 /// <summary>
-/// 비샤모스 › 설정 하위 탭(명세 07): 상태와 설정 보기·변경, 보정, Body 수신 통계, 최근 알림.
+/// 비샤모스 › 설정 하위 탭(명세 07): 모듈 줄(⟳ ⏻ ⚙), 보정, Body 수신 통계, 최근 알림.
 /// 연결 상태는 서버가 알려 주는 기기 연결 표로 정한다(§2.3). 보내는 일은 이벤트로 넘기고 TrayContext가 한다.
+/// 재접속 간격·등록 대기 같은 기기 설정 칸은 ⚙ 창에 있다(명세 05 §1.7).
 /// </summary>
 public sealed class VishamosSettingsTab : UserControl
 {
-    const decimal MinSec = 0.1m;
-    const decimal MaxSec = 60m;
     const int GroupMinWidth = 260;  // 보정 그룹(버튼 3개) 폭에 맞춘 그룹 최소 폭
 
-    readonly Label _statusLabel;
-    readonly Button _refresh;
+    readonly ModuleRow _row;
     readonly Button _recenterBody;
     readonly Button _recenterHead;
     readonly Button _recenterRoot;
     readonly CheckBox _rootLocked;
-    readonly NumericUpDown _reconnect;
-    readonly NumericUpDown _registerTimeout;
-    readonly Button _apply;
     readonly CheckBox _bodyStats;
     readonly Label _statsLine;
     readonly Label _alertLine;
@@ -40,25 +35,26 @@ public sealed class VishamosSettingsTab : UserControl
     bool _configLoaded;      // 지금 연결에서 config.get 답을 받았는지. 연결이 없어지면 false(§1.8)
     bool _hasCharacter;      // 답에 root_locked가 있었는지(없으면 캐릭터 없음)
     bool _applying;   // 받은 값으로 칸을 맞추는 중이면 보내지 않는다(명세 07 §1.4)
-    decimal? _reconnectLoaded;       // 받은 값. 못 받았거나 범위 밖이면 null(칸 비활성)
-    decimal? _registerTimeoutLoaded;
     bool _rootLockedValid;
     bool _bodyStatsValid;
 
-    /// <summary>config.get을 보내 달라는 요청(설정 탭이 보일 때, 등록될 때, [새로 고침])</summary>
+    /// <summary>config.get을 보내 달라는 요청(설정 탭이 보일 때, 등록될 때, ⟳)</summary>
     public event Action? GetRequested;
 
     /// <summary>config.set을 보내 달라는 요청. 인자는 바꿀 키만 담은 JSON 객체</summary>
     public event Action<string>? SetRequested;
 
+    /// <summary>모듈 줄의 ⚙를 눌렀을 때</summary>
+    public event Action? SettingsClicked;
+
     public VishamosSettingsTab()
     {
-        _statusLabel = new Label { AutoSize = true, Margin = new Padding(3, 8, 12, 3) };
-        _refresh = new Button { Text = "새로 고침", AutoSize = true };
-        _refresh.Click += (_, _) => Reload();
-        var top = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
-        top.Controls.Add(_statusLabel);
-        top.Controls.Add(_refresh);
+        _row = new ModuleRow(Module.Vishamos, hasToggle: false, TrayIcons.ColorOf(Health.Error), hasRefresh: true, runTip: "Vishamos 실행")
+        {
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        _row.RefreshClicked += Reload;
+        _row.SettingsClicked += () => SettingsClicked?.Invoke();
 
         _recenterBody = RecenterButton("몸 정면", "body");
         _recenterHead = RecenterButton("머리 정면", "head");
@@ -71,18 +67,6 @@ public sealed class VishamosSettingsTab : UserControl
         calibrate.Controls.Add(_recenterRoot);
         var calibrateGroup = Group("보정", Column(calibrate, _rootLocked));
 
-        _reconnect = SecondsBox();
-        _registerTimeout = SecondsBox();
-        _apply = new Button { Text = "적용", AutoSize = true, Margin = new Padding(12, 3, 3, 3) };
-        _apply.Click += (_, _) => Apply();
-        var settingsTable = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3 };
-        settingsTable.Controls.Add(Caption("재접속 간격(초)"), 0, 0);
-        settingsTable.Controls.Add(_reconnect, 1, 0);
-        settingsTable.Controls.Add(Caption("등록 대기(초)"), 0, 1);
-        settingsTable.Controls.Add(_registerTimeout, 1, 1);
-        settingsTable.Controls.Add(_apply, 2, 1);
-        var header = Column(top, settingsTable);   // 연결 설정은 상태 줄과 한 덩어리로 둔다(그룹 상자 없음)
-
         _statsLine = WrapLabel();
         _bodyStats = new CheckBox { Text = "Body 수신 통계", AutoSize = true };
         _bodyStats.CheckedChanged += (_, _) =>
@@ -91,20 +75,21 @@ public sealed class VishamosSettingsTab : UserControl
             if (!_bodyStats.Checked) _statsLine.Text = "";
             Send(MessageParser.BodyStatsKey, _bodyStats.Checked);
         };
-        var diagGroup = Group("진단", Column(_bodyStats, _statsLine));
+        var diagGroup = Group("진단", Column(_bodyStats, _statsLine), _statsLine);
 
         _alertLine = WrapLabel();
-        var alertGroup = Group("최근 알림", _alertLine);
+        var alertGroup = Group("최근 알림", _alertLine, _alertLine);
 
-        var root = new FlowLayoutPanel
+        // 한 칸짜리 표: 줄과 그룹이 탭 폭에 맞춰 양옆으로 늘어난다(명세 07 §1.1)
+        var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
+            ColumnCount = 1,
             AutoScroll = true,
             Padding = new Padding(6),
         };
-        root.Controls.Add(header);
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.Controls.Add(_row);
         root.Controls.Add(calibrateGroup);
         root.Controls.Add(diagGroup);
         root.Controls.Add(alertGroup);
@@ -118,7 +103,7 @@ public sealed class VishamosSettingsTab : UserControl
 
     /// <summary>
     /// 서버가 알려 준 11의 연결 상태(§2.3). 연결이 없다가 생기면 보이는 동안 다시 읽는다(§2.1 ②).
-    /// 연결이 없어지면 받은 답은 잊고(칸·체크는 마지막 값을 둠) 버튼을 막는다(§1.8).
+    /// 연결이 없어지면 받은 답은 잊고(체크는 마지막 값을 둠) 버튼을 막는다(§1.8).
     /// </summary>
     public void SetLink(VishamosLink link)
     {
@@ -133,15 +118,12 @@ public sealed class VishamosSettingsTab : UserControl
     /// <summary>11 연결이 하나라도 있다(연결됨 또는 지연).</summary>
     bool IsConnected => _link is VishamosLink.Connected or VishamosLink.Delay;
 
-    /// <summary>Vishamos의 config.get 답. 칸과 체크를 모두 받은 값으로 맞춘다(§2.2).</summary>
+    /// <summary>Vishamos의 config.get 답. 체크를 받은 값으로 맞춘다(§2.2). 재접속 간격 등은 ⚙ 창이 받는다.</summary>
     public void ApplyConfig(VishamosConfig config)
     {
         _applying = true;
         try
         {
-            _reconnectLoaded = ShowLoaded(_reconnect, config.ReconnectSec);
-            _registerTimeoutLoaded = ShowLoaded(_registerTimeout, config.RegisterTimeoutSec);
-
             _rootLockedValid = config.RootLocked != null;
             if (config.RootLocked is bool locked) _rootLocked.Checked = locked;
 
@@ -175,59 +157,33 @@ public sealed class VishamosSettingsTab : UserControl
         if (IsConnected) GetRequested?.Invoke();
     }
 
-    void Send(string key, object value) => SendData(new Dictionary<string, object> { [key] = value });
-
-    void SendData(Dictionary<string, object> data)
+    void Send(string key, object value)
     {
-        if (IsConnected) SetRequested?.Invoke(JsonSerializer.Serialize(data));
-    }
-
-    void Apply()
-    {
-        var data = new Dictionary<string, object>();
-        if (Changed(_reconnect, _reconnectLoaded)) data[MessageParser.ReconnectSecKey] = _reconnect.Value;
-        if (Changed(_registerTimeout, _registerTimeoutLoaded)) data[MessageParser.RegisterTimeoutSecKey] = _registerTimeout.Value;
-        if (data.Count > 0) SendData(data);
+        if (IsConnected) SetRequested?.Invoke(JsonSerializer.Serialize(new Dictionary<string, object> { [key] = value }));
     }
 
     // ── 화면 ────────────────────────────────────────────────
 
-    static bool Changed(NumericUpDown box, decimal? loaded) => box.Enabled && loaded is decimal l && box.Value != l;
-
-    /// <summary>받은 값이 범위 안이면 칸에 넣고 그 값을 돌려준다. 아니면 null(칸 비활성).</summary>
-    static decimal? ShowLoaded(NumericUpDown box, double? value)
-    {
-        if (value is not double d || d < (double)MinSec || d > (double)MaxSec) return null;
-        var rounded = Math.Round((decimal)d, 1);   // 칸은 소수 한 자리라, 받은 값도 그 자리로 맞춰 비교한다
-        box.Value = rounded;
-        return rounded;
-    }
-
     void UpdateView()
     {
-        _statusLabel.Text = "상태: " + _link switch
+        var (health, text) = _link switch
         {
-            VishamosLink.NotLinked => "시냅스 미연결",
-            VishamosLink.Checking => "확인 중",
-            VishamosLink.Connected => "연결됨",
-            VishamosLink.Delay => "지연",
-            _ => "연결 안 됨",
+            VishamosLink.NotLinked => (Health.Error, "시냅스 미연결"),
+            VishamosLink.Checking => (Health.Warning, "확인 중"),
+            VishamosLink.Connected => (Health.Ok, "연결됨"),
+            VishamosLink.Delay => (Health.Warning, "지연"),
+            _ => (Health.Error, "연결 안 됨"),
         };
+        _row.SetState(health, text);
 
-        // §1.8: 연결이 없으면 모두 비활성, 연결돼도 답을 받기 전이면 ⟳만, 답에 root_locked가 없으면 보정·위치 고정만 비활성
+        // §1.8: 연결이 없으면 모두 비활성, 연결돼도 답을 받기 전이면 ⟳만, 답에 root_locked가 없으면 보정·위치 고정만 비활성. ⚙는 늘 활성, ⏻는 Proc-5 전까지 비활성
         bool linked = IsConnected && _configLoaded;
         bool hasCharacter = linked && _hasCharacter;
-        _refresh.Enabled = IsConnected;
+        _row.SetRefreshEnabled(IsConnected);
         _recenterBody.Enabled = _recenterHead.Enabled = _recenterRoot.Enabled = hasCharacter;
         _rootLocked.Enabled = hasCharacter && _rootLockedValid;
-        _reconnect.Enabled = linked && _reconnectLoaded != null;
-        _registerTimeout.Enabled = linked && _registerTimeoutLoaded != null;
         _bodyStats.Enabled = linked && _bodyStatsValid;
-        UpdateApply();
     }
-
-    void UpdateApply() =>
-        _apply.Enabled = Changed(_reconnect, _reconnectLoaded) || Changed(_registerTimeout, _registerTimeoutLoaded);
 
     Button RecenterButton(string text, string value)
     {
@@ -236,23 +192,14 @@ public sealed class VishamosSettingsTab : UserControl
         return button;
     }
 
-    NumericUpDown SecondsBox()
-    {
-        var box = new NumericUpDown { DecimalPlaces = 1, Increment = 0.5m, Minimum = MinSec, Maximum = MaxSec, Value = 3m, Width = 80 };
-        box.ValueChanged += (_, _) => UpdateApply();
-        return box;
-    }
-
-    static Label Caption(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(3, 6, 12, 3) };
-
-    // 받은 문장을 그대로 보이는 칸이라 &를 단축키 표시로 해석하지 않는다
+    // 받은 문장을 그대로 보이는 칸이라 &를 단축키 표시로 해석하지 않는다. 최대 폭은 그룹 폭에 맞춰 Group이 바꾼다
     static Label WrapLabel() => new() { AutoSize = true, UseMnemonic = false, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 3) };
 
     /// <summary>
-    /// 내용을 제목 아래 영역에 채우는 그룹 상자. 자동 크기는 제목 글자 폭을 계산하지 않아서,
-    /// 내용이 빈 줄이어도 제목이 잘리지 않고 그룹끼리 폭이 맞도록 최소 폭을 둔다.
+    /// 내용을 제목 아래 영역에 채우는 그룹 상자. 폭은 탭 폭에 맞추고(양옆 맞춤), wrap으로 넘긴 긴 글 칸은 그룹 폭에서 줄바꿈한다.
+    /// 자동 크기는 제목 글자 폭을 계산하지 않아서, 내용이 빈 줄이어도 제목이 잘리지 않도록 최소 폭을 둔다.
     /// </summary>
-    static GroupBox Group(string text, Control content)
+    static GroupBox Group(string text, Control content, params Label[] wrap)
     {
         var group = new GroupBox
         {
@@ -262,9 +209,16 @@ public sealed class VishamosSettingsTab : UserControl
             MinimumSize = new Size(GroupMinWidth, 0),
             Padding = new Padding(6, 3, 6, 6),
             Margin = new Padding(3, 6, 3, 3),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
         content.Dock = DockStyle.Fill;   // Dock이 없으면 (0,0), 곧 제목 자리에 놓인다
         group.Controls.Add(content);
+        if (wrap.Length > 0)
+            group.SizeChanged += (_, _) =>
+            {
+                foreach (var label in wrap)
+                    label.MaximumSize = new Size(Math.Max(1, group.ClientSize.Width - group.Padding.Horizontal - label.Margin.Horizontal), 0);
+            };
         return group;
     }
 

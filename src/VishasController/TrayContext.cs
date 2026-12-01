@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Media;
+using System.Text.Json;
 using VishasController.Net;
 using VishasController.UI;
 using VishasController.UI.Tabs;
@@ -40,6 +41,7 @@ public sealed class TrayContext : ApplicationContext
     bool _balloonIsAuth;        // 마지막으로 띄운 풍선이 치지직 연동 알림인지 (클릭하면 인증 URL을 연다)
     bool _exiting;
     ModuleSettingsForm? _synapseDialog;   // 열려 있는 시냅스 ⚙️ 창(서버 설정 답을 넣을 곳)
+    ModuleSettingsForm? _vishamosDialog;  // 열려 있는 비샤모스 ⚙ 창(config.get 답을 넣을 곳)
     bool _shutdownSent;                   // server.shutdown을 보냈고 아직 끊기지 않음
     string? _phaseText;                   // 등록 전 시냅스 줄에 연결 글자 대신 보일 서버 상태(예: "서버 꺼짐", 명세 03 §2.9)
     Health _phaseHealth;
@@ -146,7 +148,13 @@ public sealed class TrayContext : ApplicationContext
             _mainForm.AddLog(Module.Synapse, $"에러 {code} {msg}");   // 등록 뒤 서버 에러는 로그 탭에만(명세 01 §2.9)
         };
         _client.VishamosLogReceived += _mainForm.AddVishamosLog;
-        _client.VishamosConfigReceived += _mainForm.ApplyVishamosConfig;
+        _client.VishamosConfigReceived += config =>
+        {
+            _mainForm.ApplyVishamosConfig(config);
+            if (_vishamosDialog == null) return;
+            _vishamosDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
+            _vishamosDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);
+        };
         _client.ClientListReceived += OnClientList;
         _client.ClientStatusReceived += OnClientStatus;
         _client.Start();
@@ -221,7 +229,7 @@ public sealed class TrayContext : ApplicationContext
         }
         if (_synapseDialog != null && (prev == LinkState.Registered) != (state == LinkState.Registered))
         {
-            _synapseDialog.SetRegistered(state == LinkState.Registered);
+            _synapseDialog.SetDeviceLinked(state == LinkState.Registered);
             if (state == LinkState.Registered) _ = RequestServerConfigAsync();
         }
         Refresh();
@@ -391,7 +399,7 @@ public sealed class TrayContext : ApplicationContext
     void OnServerConfig(int minutes)
     {
         _mainForm.AddLog(Module.Synapse, $"서버 자동 종료 시간: {minutes}분");
-        _synapseDialog?.SetShutdownMinutes(minutes);
+        _synapseDialog?.SetDeviceValue(ModuleSettingsForm.ShutdownKey, minutes);
     }
 
     void OnChzzkState(ChzzkState state, string authUrl)
@@ -541,7 +549,11 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.SetChzzk(chzzkTabHealth);
 
         _mainForm.SetDevices(DeviceHealth(SynapseClient.BodySignature), DeviceHealth(SynapseClient.FaceSignature));
-        _mainForm.SetVishamosLink(VishamosLinkState());
+        var vishamosLink = VishamosLinkState();
+        _mainForm.SetVishamosLink(vishamosLink);
+        // 열려 있는 비샤모스 ⚙ 창: 연결이 생기면 값을 다시 읽고, 없어지면 칸을 막는다(명세 05 §1.7)
+        if (_vishamosDialog != null && _vishamosDialog.SetDeviceLinked(vishamosLink is VishamosLink.Connected or VishamosLink.Delay))
+            _ = SendVishamosAsync(c => c.RequestVishamosConfigAsync());
     }
 
     static Health ChzzkHealth(ChzzkState s) => s switch
@@ -613,7 +625,10 @@ public sealed class TrayContext : ApplicationContext
         {
             var current = _settings.ModuleOf(module);
             bool isSynapse = module == Module.Synapse;
-            using var dlg = new ModuleSettingsForm(module, current, isSynapse ? _settings.ServerUrl : null, _link == LinkState.Registered);
+            bool isVishamos = module == Module.Vishamos;
+            bool vishamosLinked = VishamosLinkState() is VishamosLink.Connected or VishamosLink.Delay;
+            using var dlg = new ModuleSettingsForm(module, current, isSynapse ? _settings.ServerUrl : null,
+                isVishamos ? vishamosLinked : _link == LinkState.Registered);
             DialogResult result;
             if (isSynapse)
             {
@@ -622,16 +637,30 @@ public sealed class TrayContext : ApplicationContext
                 try { result = dlg.ShowDialog(_mainForm); }
                 finally { _synapseDialog = null; }
             }
+            else if (isVishamos)
+            {
+                _vishamosDialog = dlg;
+                _ = SendVishamosAsync(c => c.RequestVishamosConfigAsync());   // 창을 열 때 값을 받는다(명세 07 §2.1 ④). 연결이 없으면 보내지 않는다
+                try { result = dlg.ShowDialog(_mainForm); }
+                finally { _vishamosDialog = null; }
+            }
             else result = dlg.ShowDialog(_mainForm);
             if (result != DialogResult.OK) return;
 
-            // 바뀐 경우만 보낸다. 답(config.get)은 OnServerConfig가 로그에 남긴다
-            if (dlg.ChangedShutdownMinutes is int minutes && _client != null && !await _client.SetShutdownMinutesAsync(minutes))
+            // 바뀐 경우만 보낸다. 답(config.get)은 OnServerConfig·ApplyVishamosConfig가 받는다
+            var changed = dlg.ChangedDeviceValues;
+            if (isSynapse && changed.TryGetValue(ModuleSettingsForm.ShutdownKey, out var minutes)
+                && _client != null && !await _client.SetShutdownMinutesAsync((int)minutes))
                 _mainForm.AddLog(Module.Synapse, "서버 설정을 보내지 못함");
+            if (isVishamos && changed.Count > 0)
+            {
+                var data = JsonSerializer.Serialize(changed);
+                await SendVishamosAsync(c => c.SetVishamosConfigAsync(data));
+            }
 
             current.Path = dlg.ExecutablePath;
-            if (module != Module.Synapse) current.AutoActivate = dlg.AutoActivate;   // 시냅스 창에는 체크박스가 없다
-            current.AutoRun = dlg.AutoRun;   // 저장만 한다. 실제 자동 실행은 Proc-1
+            if (module is Module.Body or Module.Face) current.AutoActivate = dlg.AutoActivate;   // 시냅스·비샤모스 창에는 체크박스가 없다
+            if (!isVishamos) current.AutoRun = dlg.AutoRun;   // 저장만 한다. 실제 자동 실행은 Proc-1. 비샤모스는 자동 실행이 없다
             bool urlChanged = module == Module.Synapse && dlg.ServerUrl != _settings.ServerUrl;
             if (urlChanged) _settings.ServerUrl = dlg.ServerUrl;
             _settings.Save();

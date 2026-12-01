@@ -17,6 +17,7 @@ public sealed class AppSettings
     public ModuleSettings Synapse { get; set; } = new();
     public ModuleSettings Body { get; set; } = new();
     public ModuleSettings Face { get; set; } = new();
+    public ModuleSettings Vishamos { get; set; } = new();   // Path만 쓴다(명세 06 §2)
 
     static readonly string Dir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VishaSTD", "controller");
@@ -47,6 +48,7 @@ public sealed class AppSettings
                 s.Synapse ??= new();
                 s.Body ??= new();
                 s.Face ??= new();
+                s.Vishamos ??= new();
                 return s;
             }
         }
@@ -54,12 +56,13 @@ public sealed class AppSettings
         return new();
     }
 
-    /// <summary>⚙️ 설정이 있는 모듈(시냅스·바디·페이스)의 설정.</summary>
+    /// <summary>⚙️ 설정이 있는 모듈(시냅스·바디·페이스·비샤모스)의 설정.</summary>
     public ModuleSettings ModuleOf(Module module) => module switch
     {
         Module.Synapse => Synapse,
         Module.Body => Body,
         Module.Face => Face,
+        Module.Vishamos => Vishamos,
         _ => throw new ArgumentOutOfRangeException(nameof(module)),
     };
 

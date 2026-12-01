@@ -14,6 +14,8 @@ public sealed class ModuleRow : TableLayoutPanel
     const string ToggleOn = "";
     const string SettingsGlyph = "";
 
+    const string RefreshGlyph = "";   // 새로 고침(명세 07 §1.2a)
+
     // Win11은 Segoe Fluent Icons, Win10은 Segoe MDL2 Assets. 설치 여부는 한 번만 확인한다
     static readonly Lazy<string> IconFontName = new(() =>
     {
@@ -25,6 +27,7 @@ public sealed class ModuleRow : TableLayoutPanel
     readonly Label _status;
     readonly Font _iconFont;
     readonly Button _run;
+    readonly Button? _refresh;
     readonly ToolTip _toolTip = new();
 
     /// <summary>⚙️를 눌렀을 때</summary>
@@ -33,7 +36,12 @@ public sealed class ModuleRow : TableLayoutPanel
     /// <summary>⏻를 눌렀을 때</summary>
     public event Action? RunClicked;
 
-    public ModuleRow(Module module, bool hasToggle, Color dotColor)
+    /// <summary>⟳를 눌렀을 때</summary>
+    public event Action? RefreshClicked;
+
+    /// <param name="hasRefresh">⟳(새로 고침)를 ⏻ 앞에 둘지(비샤모스 줄)</param>
+    /// <param name="runTip">⏻의 툴팁</param>
+    public ModuleRow(Module module, bool hasToggle, Color dotColor, bool hasRefresh = false, string runTip = "실행")
     {
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
@@ -55,11 +63,18 @@ public sealed class ModuleRow : TableLayoutPanel
         var buttons = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false };
         var run = _run = new Button { Text = RunGlyph, Font = _iconFont, Enabled = false };
         run.Click += (_, _) => RunClicked?.Invoke();
-        // 세 버튼은 같은 정사각형(명세 02 §4.5). 한 변은 아이콘 글꼴로 계산한 버튼 높이라 고 DPI에서도 비율이 맞는다
+        // 모든 버튼은 같은 정사각형(명세 02 §4.5). 한 변은 아이콘 글꼴로 계산한 버튼 높이라 고 DPI에서도 비율이 맞는다
         var side = run.GetPreferredSize(Size.Empty).Height;
         var buttonSize = new Size(side, side);
         run.Size = buttonSize;
-        _toolTip.SetToolTip(run, "실행");
+        _toolTip.SetToolTip(run, runTip);
+        if (hasRefresh)
+        {
+            _refresh = new Button { Text = RefreshGlyph, Font = _iconFont, Size = buttonSize, Enabled = false };
+            _toolTip.SetToolTip(_refresh, "새로 고침");
+            _refresh.Click += (_, _) => RefreshClicked?.Invoke();
+            buttons.Controls.Add(_refresh);
+        }
         buttons.Controls.Add(run);
         if (hasToggle)
         {
@@ -95,6 +110,12 @@ public sealed class ModuleRow : TableLayoutPanel
 
     /// <summary>⏻를 누를 수 있게 하거나 막는다.</summary>
     public void SetRunEnabled(bool enabled) => _run.Enabled = enabled;
+
+    /// <summary>⟳를 누를 수 있게 하거나 막는다(⟳가 있는 줄만).</summary>
+    public void SetRefreshEnabled(bool enabled)
+    {
+        if (_refresh != null) _refresh.Enabled = enabled;
+    }
 
     protected override void Dispose(bool disposing)
     {

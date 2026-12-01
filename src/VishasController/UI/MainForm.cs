@@ -59,6 +59,7 @@ public sealed class MainForm : Form
 
         _vishamos.Settings.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Settings.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
+        _vishamos.Settings.SettingsClicked += () => ModuleSettingsRequested?.Invoke(Module.Vishamos);
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
         _synapse.RunClicked += m => ModuleRunRequested?.Invoke(m);
         _chat.AuthClicked += () => ChzzkAuthRequested?.Invoke();
