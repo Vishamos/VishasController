@@ -12,6 +12,7 @@ public sealed class VishamosSettingsTab : UserControl
     const decimal MinSec = 0.1m;
     const decimal MaxSec = 60m;
     const int CheckMillis = 3000;   // 보낸 뒤 답·404를 기다리는 시간(명세 07 §2.3)
+    const int GroupMinWidth = 260;  // 보정 그룹(버튼 3개) 폭에 맞춘 그룹 최소 폭
 
     enum Link { NotLinked, Checking, Connected, NoCharacter, Offline, NoResponse }
 
@@ -61,21 +62,19 @@ public sealed class VishamosSettingsTab : UserControl
         calibrate.Controls.Add(_recenterBody);
         calibrate.Controls.Add(_recenterHead);
         calibrate.Controls.Add(_recenterRoot);
-        var calibrateGroup = Group("보정");
-        calibrateGroup.Controls.Add(Column(calibrate, _rootLocked));
+        var calibrateGroup = Group("보정", Column(calibrate, _rootLocked));
 
         _reconnect = SecondsBox();
         _registerTimeout = SecondsBox();
         _apply = new Button { Text = "적용", AutoSize = true, Margin = new Padding(12, 3, 3, 3) };
         _apply.Click += (_, _) => Apply();
-        var settingsTable = new TableLayoutPanel { AutoSize = true, ColumnCount = 3 };
+        var settingsTable = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3 };
         settingsTable.Controls.Add(Caption("재접속 간격(초)"), 0, 0);
         settingsTable.Controls.Add(_reconnect, 1, 0);
         settingsTable.Controls.Add(Caption("등록 대기(초)"), 0, 1);
         settingsTable.Controls.Add(_registerTimeout, 1, 1);
         settingsTable.Controls.Add(_apply, 2, 1);
-        var settingsGroup = Group("설정");
-        settingsGroup.Controls.Add(settingsTable);
+        var settingsGroup = Group("설정", settingsTable);
 
         _statsLine = WrapLabel();
         _bodyStats = new CheckBox { Text = "Body 수신 통계", AutoSize = true };
@@ -85,12 +84,10 @@ public sealed class VishamosSettingsTab : UserControl
             if (!_bodyStats.Checked) _statsLine.Text = "";
             Send(MessageParser.BodyStatsKey, _bodyStats.Checked);
         };
-        var diagGroup = Group("진단");
-        diagGroup.Controls.Add(Column(_bodyStats, _statsLine));
+        var diagGroup = Group("진단", Column(_bodyStats, _statsLine));
 
         _alertLine = WrapLabel();
-        var alertGroup = Group("최근 알림");
-        alertGroup.Controls.Add(_alertLine);
+        var alertGroup = Group("최근 알림", _alertLine);
 
         var root = new FlowLayoutPanel
         {
@@ -277,12 +274,29 @@ public sealed class VishamosSettingsTab : UserControl
     // 받은 문장을 그대로 보이는 칸이라 &를 단축키 표시로 해석하지 않는다
     static Label WrapLabel() => new() { AutoSize = true, UseMnemonic = false, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 3) };
 
-    static GroupBox Group(string text) =>
-        new() { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 3, 6, 6), Margin = new Padding(3, 6, 3, 3) };
+    /// <summary>
+    /// 내용을 제목 아래 영역에 채우는 그룹 상자. 자동 크기는 제목 글자 폭을 계산하지 않아서,
+    /// 내용이 빈 줄이어도 제목이 잘리지 않고 그룹끼리 폭이 맞도록 최소 폭을 둔다.
+    /// </summary>
+    static GroupBox Group(string text, Control content)
+    {
+        var group = new GroupBox
+        {
+            Text = text,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(GroupMinWidth, 0),
+            Padding = new Padding(6, 3, 6, 6),
+            Margin = new Padding(3, 6, 3, 3),
+        };
+        content.Dock = DockStyle.Fill;   // Dock이 없으면 (0,0), 곧 제목 자리에 놓인다
+        group.Controls.Add(content);
+        return group;
+    }
 
     static FlowLayoutPanel Column(params Control[] controls)
     {
-        var panel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill };
+        var panel = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         panel.Controls.AddRange(controls);
         return panel;
     }
