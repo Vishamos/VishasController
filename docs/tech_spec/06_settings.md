@@ -8,7 +8,7 @@
 | 항목 | 내용 | 구분 | 근거 |
 |---|---|---|---|
 | 1 위치 | `%LOCALAPPDATA%\VishaSTD\controller\settings.json`(VishaSynapse의 `VishaSTD\server\`와 나란히). 새 위치에 파일이 없고 옛 위치(`%AppData%\VishasController\settings.json`)에 있으면 한 번 복사해 읽는다(옛 파일은 지우지 않음). 복사가 실패하면 옛 파일을 읽고, 저장은 새 위치로 한다 | 확정(대화) | `[vc-preference]`, 2026-11-26 |
-| 2 값 | `ServerUrl`(명세 01 §2.1), `ShowBalloon`(빠른 설정 "알림", 기본 켬), `ShowStatusAlerts`("중요 경고", 기본 켬), `PlaySound`("알림 소리", 기본 끔). 모듈 설정은 맨 위 `"Synapse"`·`"Body"`·`"Face"` 객체 `{ "Path", "AutoActivate", "AutoRun" }`(기본 `""`, `false`, `false`). 시냅스의 `Path`는 서버 폴더(명세 05 §2.1), `AutoActivate`는 쓰지 않지만 키가 남는다. 경로는 검사하지 않고 앞뒤 공백만 지운다 | 확정(대화) | 2026-11-26, 2026-11-30 |
+| 2 값 | `ServerUrl`(명세 01 §2.1), `ShowBalloon`(빠른 설정 "알림", 기본 켬), `ShowStatusAlerts`("중요 경고", 기본 켬), `PlaySound`("알림 소리", 기본 끔). 모듈 설정은 맨 위 `"Synapse"`·`"Body"`·`"Face"`·`"Vishamos"` 객체 `{ "Path", "AutoActivate", "AutoRun" }`(기본 `""`, `false`, `false`). 시냅스의 `Path`는 서버 폴더(명세 05 §2.1), 비샤모스의 `Path`는 Vishamos 실행 파일(명세 05 §1.4). 쓰지 않는 키(시냅스·비샤모스의 `AutoActivate`, 비샤모스의 `AutoRun`)도 남는다. 경로는 검사하지 않고 앞뒤 공백만 지운다 | 확정(대화) | 2026-11-26, 2026-11-30, 2026-12-01 |
 | 3 깨진 파일 | 읽지 못하면 기본값으로 시작한다 | 확정(대화) | 2026-11-30 |
 | 4 옛 형식 | 모듈 설정이 없는 옛 파일도 기본값으로 읽는다. 없어진 키가 남아 있어도 읽기에 실패하지 않는다 | 확정(대화) | 2026-11-26 |
 | 5 비밀 값 | 지금은 담을 비밀 값이 없어 `.env`를 만들지 않는다. 비밀 키가 생기면 같은 폴더의 `.env`에 둔다 | 확정(대화) | `[vc-preference]`, 2026-11-26 |
