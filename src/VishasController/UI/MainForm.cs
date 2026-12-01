@@ -12,6 +12,7 @@ public sealed class MainForm : Form
     readonly TabControl _tabs;
     readonly TabPage _chzzkPage;
     readonly TabPage _synapsePage;
+    readonly TabPage _vishamosPage;
     readonly Dictionary<TabPage, Color> _dots = new();   // 없는 탭(로그)은 점을 그리지 않는다
     readonly SynapsePage _synapse = new();
     readonly ChatTab _chat = new();
@@ -53,7 +54,7 @@ public sealed class MainForm : Form
         _synapsePage = AddPage("시냅스", _synapse, dot: TrayIcons.ColorOf(Health.Warning));
         AddPage("OBS", new ObsTab(), dot: TrayIcons.PendingColor);
         _chzzkPage = AddPage("치지직", _chat, dot: TrayIcons.ColorOf(Health.Error));
-        AddPage("비샤모스", _vishamos, dot: TrayIcons.PendingColor);
+        _vishamosPage = AddPage("비샤모스", _vishamos, dot: TrayIcons.PendingColor);
         AddPage("로그", _log, dot: null);
 
         _vishamos.Settings.GetRequested += () => VishamosConfigGetRequested?.Invoke();
@@ -96,11 +97,20 @@ public sealed class MainForm : Form
     public void AddLog(Module module, string text, LogLevel level = LogLevel.Info, DateTime? time = null) =>
         _log.Add(module, text, level, time);
 
-    /// <summary>시냅스 등록 여부를 비샤모스 › 설정에 알린다.</summary>
-    public void SetVishamosRegistered(bool registered) => _vishamos.Settings.SetRegistered(registered);
+    /// <summary>바디·페이스 줄 점을 바꾼다(명세 03 §2.6).</summary>
+    public void SetDevices(Health body, Health face) => _synapse.SetDevices(body, face);
 
-    /// <summary>서버 에러 404를 비샤모스 › 설정의 연결 확인이 쓰면 true(로그 탭에 남기지 않음, 명세 07 §2.4).</summary>
-    public bool HandleVishamosNotFound() => _vishamos.Settings.HandleNotFound();
+    /// <summary>비샤모스 연결 상태를 탭 점과 비샤모스 › 설정에 알린다(명세 03 §2.6, 명세 07 §1.2).</summary>
+    public void SetVishamosLink(VishamosLink link)
+    {
+        SetDot(_vishamosPage, link switch
+        {
+            VishamosLink.Connected => Health.Ok,
+            VishamosLink.Checking or VishamosLink.Delay => Health.Warning,
+            _ => Health.Error,
+        });
+        _vishamos.Settings.SetLink(link);
+    }
 
     /// <summary>Vishamos의 config.get 답을 비샤모스 › 설정에 반영한다.</summary>
     public void ApplyVishamosConfig(VishamosConfig config) => _vishamos.Settings.ApplyConfig(config);

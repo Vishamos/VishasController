@@ -12,6 +12,8 @@ public sealed class SynapseClient
 {
     public const int Signature = 41;
     public const int VishamosSignature = 11;
+    public const int FaceSignature = 22;
+    public const int BodySignature = 31;
     const int MaxMessageBytes = 64 * 1024;                                  // 서버 한도 (protocol §8)
     static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
     static readonly TimeSpan RegisterTimeout = TimeSpan.FromSeconds(10);   // 서버 한도 30초보다 짧게
@@ -27,6 +29,8 @@ public sealed class SynapseClient
     public event Action<int>? ServerConfigReceived;            // 서버 config.get 답의 ControllerShutdownMinutes
     public event Action<DeviceLog>? VishamosLogReceived;       // Vishamos 로그(from 11)
     public event Action<VishamosConfig>? VishamosConfigReceived;   // Vishamos config.get 답(from 11)
+    public event Action<IReadOnlyList<DeviceConn>>? ClientListReceived;   // 등록 직후 기기 연결 목록(규약 §5d)
+    public event Action<DeviceConn>? ClientStatusReceived;                // 기기 연결 하나의 상태 변화(규약 §5d)
 
     readonly SynchronizationContext _ui;
     readonly Uri _uri;
@@ -260,6 +264,19 @@ public sealed class SynapseClient
                     var state = MessageParser.ParseState(MessageParser.GetString(data, "state"));
                     var authUrl = state == ChzzkState.AuthRequired ? MessageParser.GetString(data, "authUrl") : "";
                     Post(() => ChzzkStateChanged?.Invoke(state, authUrl));
+                    break;
+
+                case "client.list":
+                    // 서버(from 0)가 보낸 것만 받는다. 기기가 흉내 내는 것을 막는다
+                    if (root.TryGetProperty("from", out var lf) && lf.TryGetInt32(out var lfrom) && lfrom == 0
+                        && MessageParser.ParseClientList(data) is { } conns)
+                        Post(() => ClientListReceived?.Invoke(conns));
+                    break;
+
+                case "client.status":
+                    if (root.TryGetProperty("from", out var sf) && sf.TryGetInt32(out var sfrom) && sfrom == 0
+                        && MessageParser.ParseDeviceConn(data) is { } conn)
+                        Post(() => ClientStatusReceived?.Invoke(conn));
                     break;
 
                 case "log":

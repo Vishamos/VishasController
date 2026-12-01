@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Media;
 using VishasController.Net;
 using VishasController.UI;
+using VishasController.UI.Tabs;
 using LinkState = VishasController.Net.LinkState;   // WinForms에도 같은 이름이 있다
 
 namespace VishasController;
@@ -44,6 +45,10 @@ public sealed class TrayContext : ApplicationContext
     Health _phaseHealth;
     bool _autoRunPending;                 // "컨트롤러가 켜지면 자동 실행": 첫 접속 결과를 기다리는 중(명세 03 §2.7)
     string? _authUrl;                     // 치지직 인증 URL(명세 03 §6.1). 화면·로그·알림에 쓰지 않는다
+    readonly Dictionary<int, DeviceConn> _devices = new();   // 기기 연결 표: 연결 번호 → 연결(명세 01 §3.6·§3.7). 서버와 끊기면 비운다
+    bool _deviceListReceived;             // 등록 뒤 client.list를 받았는지(전에는 기기 점이 노랑, 명세 03 §2.8)
+    long _lastVishamosSend;               // 마지막으로 11에 보낸 시각(Environment.TickCount64). 직후의 404를 로그에 남기지 않으려는 것(명세 07 §2.4)
+    static readonly long NotFoundWindowMs = 3000;
 
     public TrayContext()
     {
@@ -137,11 +142,13 @@ public sealed class TrayContext : ApplicationContext
         _client.ServerConfigReceived += OnServerConfig;
         _client.ServerError += (code, msg) =>
         {
-            if (code == 404 && _mainForm.HandleVishamosNotFound()) return;   // 비샤모스 연결 확인 중의 404는 남기지 않는다(명세 07 §2.4)
+            if (code == 404 && Environment.TickCount64 - _lastVishamosSend < NotFoundWindowMs) return;   // 11로 보낸 직후의 404는 남기지 않는다(명세 07 §2.4). 연결 상태는 이것으로 판단하지 않는다
             _mainForm.AddLog(Module.Synapse, $"에러 {code} {msg}");   // 등록 뒤 서버 에러는 로그 탭에만(명세 01 §2.9)
         };
         _client.VishamosLogReceived += _mainForm.AddVishamosLog;
         _client.VishamosConfigReceived += _mainForm.ApplyVishamosConfig;
+        _client.ClientListReceived += OnClientList;
+        _client.ClientStatusReceived += OnClientStatus;
         _client.Start();
     }
 
@@ -154,8 +161,11 @@ public sealed class TrayContext : ApplicationContext
             old.LinkStateChanged -= OnLinkStateChanged;
             old.ChatReceived -= OnChat;
             old.ChzzkStateChanged -= OnChzzkState;
+            old.ClientListReceived -= OnClientList;
+            old.ClientStatusReceived -= OnClientStatus;
             await old.StopAsync();
         }
+        ClearDevices();
         _everRegistered = false;
         _settledLink = LinkState.Stopped;
         _chzzk = ChzzkState.Unknown;
@@ -174,6 +184,7 @@ public sealed class TrayContext : ApplicationContext
         {
             _chzzk = ChzzkState.Unknown;   // 서버와 끊기면 치지직 상태도 알 수 없다
             _authUrl = null;               // 인증 URL도 버린다(명세 03 §6.1)
+            ClearDevices();                // 기기 연결 표도 비운다. 다시 등록하면 client.list로 받는다(명세 01 §3.4)
         }
 
         bool shutDown = prev == LinkState.Registered && state != LinkState.Registered && _shutdownSent;
@@ -202,7 +213,6 @@ public sealed class TrayContext : ApplicationContext
             _shutdownSent = false;
         }
         _mainForm.AddLog(Module.Synapse, LinkText());
-        _mainForm.SetVishamosRegistered(state == LinkState.Registered);
         // 자동 실행: 먼저 접속해 보고 첫 접속이 실패했을 때만 서버를 띄운다(명세 03 §2.7). 거부(403·409·404)는 실패로 보지 않는다
         if (_autoRunPending && state is not (LinkState.Connecting or LinkState.Registering))
         {
@@ -310,10 +320,70 @@ public sealed class TrayContext : ApplicationContext
         if (!await _client.RequestConfigAsync()) _mainForm.AddLog(Module.Synapse, "서버 설정 요청을 보내지 못함");
     }
 
-    /// <summary>Vishamos에 config.get·config.set을 보낸다. 못 보내면 로그만 남기고, 화면은 3초 뒤 "응답 없음"이 된다(명세 07 §2.3).</summary>
+    // ── 기기 연결 상태 (명세 01 §3.6∼§3.8, 명세 03 §2.6∼§2.8) ──
+
+    void ClearDevices()
+    {
+        _devices.Clear();
+        _deviceListReceived = false;
+    }
+
+    /// <summary>client.list: 표를 통째로 바꾼다.</summary>
+    void OnClientList(IReadOnlyList<DeviceConn> conns)
+    {
+        _devices.Clear();
+        foreach (var c in conns) _devices[c.Index] = c;
+        _deviceListReceived = true;
+        Refresh();
+    }
+
+    /// <summary>client.status: connected·delay면 넣거나 바꾸고, disconnected면 뺀다. reason은 쓰지 않는다.</summary>
+    void OnClientStatus(DeviceConn conn)
+    {
+        if (conn.State == DeviceLinkState.Disconnected) _devices.Remove(conn.Index);
+        else _devices[conn.Index] = conn;
+        Refresh();
+    }
+
+    /// <summary>한 시그니처의 연결을 합친다: 하나라도 connected면 Connected, 아니고 delay가 있으면 Delay, 없으면 null(명세 03 §2.7).</summary>
+    DeviceLinkState? DeviceState(int signature)
+    {
+        DeviceLinkState? result = null;
+        foreach (var d in _devices.Values)
+        {
+            if (d.Signature != signature) continue;
+            if (d.State == DeviceLinkState.Connected) return DeviceLinkState.Connected;
+            result = DeviceLinkState.Delay;
+        }
+        return result;
+    }
+
+    /// <summary>기기 점 색(명세 03 §2.8): 시냅스 미등록 🔴, 등록 뒤 client.list 전 🟡, 그 뒤 연결됨 🟢 / 지연 🟡 / 없음 🔴.</summary>
+    Health DeviceHealth(int signature) =>
+        _link != LinkState.Registered ? Health.Error
+        : !_deviceListReceived ? Health.Warning
+        : DeviceState(signature) switch
+        {
+            DeviceLinkState.Connected => Health.Ok,
+            DeviceLinkState.Delay => Health.Warning,
+            _ => Health.Error,
+        };
+
+    VishamosLink VishamosLinkState() =>
+        _link != LinkState.Registered ? VishamosLink.NotLinked
+        : !_deviceListReceived ? VishamosLink.Checking
+        : DeviceState(SynapseClient.VishamosSignature) switch
+        {
+            DeviceLinkState.Connected => VishamosLink.Connected,
+            DeviceLinkState.Delay => VishamosLink.Delay,
+            _ => VishamosLink.Offline,
+        };
+
+    /// <summary>Vishamos에 config.get·config.set을 보낸다. 11 연결이 없으면 보내지 않는다(명세 07 §2.5).</summary>
     async Task SendVishamosAsync(Func<SynapseClient, Task<bool>> send)
     {
-        if (_client == null || _link != LinkState.Registered) return;
+        if (_client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
+        _lastVishamosSend = Environment.TickCount64;
         if (!await send(_client)) _mainForm.AddLog(Module.Vishamos, "비샤모스 설정 요청을 보내지 못함");
     }
 
@@ -469,6 +539,9 @@ public sealed class TrayContext : ApplicationContext
             : _chzzk == ChzzkState.Unknown ? Health.Warning   // 상태 대기
             : ChzzkHealth(_chzzk);
         _mainForm.SetChzzk(chzzkTabHealth);
+
+        _mainForm.SetDevices(DeviceHealth(SynapseClient.BodySignature), DeviceHealth(SynapseClient.FaceSignature));
+        _mainForm.SetVishamosLink(VishamosLinkState());
     }
 
     static Health ChzzkHealth(ChzzkState s) => s switch

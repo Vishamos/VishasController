@@ -3,18 +3,25 @@ using VishasController.Net;
 
 namespace VishasController.UI.Tabs;
 
+/// <summary>비샤모스(11)의 연결 상태(명세 07 §1.2). 서버가 알려 주는 기기 연결 표로 정한다.</summary>
+public enum VishamosLink
+{
+    NotLinked,  // 시냅스 미연결
+    Checking,   // 등록 뒤 client.list를 받기 전(확인 중)
+    Connected,  // 연결됨
+    Delay,      // 지연
+    Offline,    // 연결 안 됨
+}
+
 /// <summary>
 /// 비샤모스 › 설정 하위 탭(명세 07): 상태와 설정 보기·변경, 보정, Body 수신 통계, 최근 알림.
-/// 연결 상태는 Vishamos에 보낸 뒤의 반응으로 판단한다(§2.3). 보내는 일은 이벤트로 넘기고 TrayContext가 한다.
+/// 연결 상태는 서버가 알려 주는 기기 연결 표로 정한다(§2.3). 보내는 일은 이벤트로 넘기고 TrayContext가 한다.
 /// </summary>
 public sealed class VishamosSettingsTab : UserControl
 {
     const decimal MinSec = 0.1m;
     const decimal MaxSec = 60m;
-    const int CheckMillis = 3000;   // 보낸 뒤 답·404를 기다리는 시간(명세 07 §2.3)
     const int GroupMinWidth = 260;  // 보정 그룹(버튼 3개) 폭에 맞춘 그룹 최소 폭
-
-    enum Link { NotLinked, Checking, Connected, NoCharacter, Offline, NoResponse }
 
     readonly Label _statusLabel;
     readonly Button _refresh;
@@ -28,10 +35,10 @@ public sealed class VishamosSettingsTab : UserControl
     readonly CheckBox _bodyStats;
     readonly Label _statsLine;
     readonly Label _alertLine;
-    readonly System.Windows.Forms.Timer _checkTimer = new() { Interval = CheckMillis };
 
-    Link _link = Link.NotLinked;
-    bool _registered;
+    VishamosLink _link = VishamosLink.NotLinked;
+    bool _configLoaded;      // 지금 연결에서 config.get 답을 받았는지. 연결이 없어지면 false(§1.8)
+    bool _hasCharacter;      // 답에 root_locked가 있었는지(없으면 캐릭터 없음)
     bool _applying;   // 받은 값으로 칸을 맞추는 중이면 보내지 않는다(명세 07 §1.4)
     decimal? _reconnectLoaded;       // 받은 값. 못 받았거나 범위 밖이면 null(칸 비활성)
     decimal? _registerTimeoutLoaded;
@@ -103,45 +110,32 @@ public sealed class VishamosSettingsTab : UserControl
         root.Controls.Add(alertGroup);
         Controls.Add(root);
 
-        _checkTimer.Tick += (_, _) =>
-        {
-            _checkTimer.Stop();
-            if (_link is Link.Checking or Link.Connected or Link.NoCharacter) SetLink(Link.NoResponse);
-        };
         VisibleChanged += (_, _) => { if (Visible) Reload(); };   // 설정 하위 탭이 보이게 될 때(명세 07 §2.1 ①)
         UpdateView();
     }
 
     // ── 바깥에서 부르는 것 ──────────────────────────────────
 
-    /// <summary>시냅스 등록 여부. 풀리면 "시냅스 미연결", 보이는 동안 등록되면 다시 읽는다(§2.1 ②).</summary>
-    public void SetRegistered(bool registered)
+    /// <summary>
+    /// 서버가 알려 준 11의 연결 상태(§2.3). 연결이 없다가 생기면 보이는 동안 다시 읽는다(§2.1 ②).
+    /// 연결이 없어지면 받은 답은 잊고(칸·체크는 마지막 값을 둠) 버튼을 막는다(§1.8).
+    /// </summary>
+    public void SetLink(VishamosLink link)
     {
-        bool was = _registered;
-        _registered = registered;
-        if (!registered)
-        {
-            _checkTimer.Stop();
-            SetLink(Link.NotLinked);
-        }
-        else if (!was && Visible) Reload();
+        if (link == _link) return;
+        bool wasConnected = IsConnected;
+        _link = link;
+        if (!IsConnected) _configLoaded = false;
+        UpdateView();
+        if (!wasConnected && IsConnected && Visible) Reload();
     }
 
-    /// <summary>
-    /// 서버 에러 404를 받았을 때. 확인 중(3초 안)이면 "연결 안 됨"으로 정하고 true(로그 탭에 남기지 않음, §2.4).
-    /// </summary>
-    public bool HandleNotFound()
-    {
-        if (!_checkTimer.Enabled) return false;
-        _checkTimer.Stop();
-        SetLink(Link.Offline);
-        return true;
-    }
+    /// <summary>11 연결이 하나라도 있다(연결됨 또는 지연).</summary>
+    bool IsConnected => _link is VishamosLink.Connected or VishamosLink.Delay;
 
     /// <summary>Vishamos의 config.get 답. 칸과 체크를 모두 받은 값으로 맞춘다(§2.2).</summary>
     public void ApplyConfig(VishamosConfig config)
     {
-        _checkTimer.Stop();
         _applying = true;
         try
         {
@@ -159,7 +153,9 @@ public sealed class VishamosSettingsTab : UserControl
             }
         }
         finally { _applying = false; }
-        SetLink(config.RootLockedPresent ? Link.Connected : Link.NoCharacter);
+        _configLoaded = true;
+        _hasCharacter = config.RootLockedPresent;
+        UpdateView();
     }
 
     /// <summary>Body 통계 줄을 덮어쓴다. 체크가 꺼져 있으면 버린다(§3.2). text는 "[Body 통계]"를 뺀 나머지.</summary>
@@ -173,32 +169,17 @@ public sealed class VishamosSettingsTab : UserControl
 
     // ── 보내기 ──────────────────────────────────────────────
 
+    /// <summary>11 연결이 없으면 보내지 않는다(§2.5).</summary>
     void Reload()
     {
-        if (!_registered)
-        {
-            SetLink(Link.NotLinked);
-            return;
-        }
-        BeginCheck();
-        GetRequested?.Invoke();
+        if (IsConnected) GetRequested?.Invoke();
     }
 
     void Send(string key, object value) => SendData(new Dictionary<string, object> { [key] = value });
 
     void SendData(Dictionary<string, object> data)
     {
-        if (!_registered) return;
-        BeginCheck();
-        SetRequested?.Invoke(JsonSerializer.Serialize(data));
-    }
-
-    /// <summary>보내기 직전에 부른다. 이미 연결됨이면 글자는 그대로 두고 3초 판단만 다시 시작한다(§2.3).</summary>
-    void BeginCheck()
-    {
-        _checkTimer.Stop();
-        _checkTimer.Start();
-        if (_link is not (Link.Connected or Link.NoCharacter)) SetLink(Link.Checking);
+        if (IsConnected) SetRequested?.Invoke(JsonSerializer.Serialize(data));
     }
 
     void Apply()
@@ -210,12 +191,6 @@ public sealed class VishamosSettingsTab : UserControl
     }
 
     // ── 화면 ────────────────────────────────────────────────
-
-    void SetLink(Link link)
-    {
-        _link = link;
-        UpdateView();
-    }
 
     static bool Changed(NumericUpDown box, decimal? loaded) => box.Enabled && loaded is decimal l && box.Value != l;
 
@@ -232,17 +207,17 @@ public sealed class VishamosSettingsTab : UserControl
     {
         _statusLabel.Text = "상태: " + _link switch
         {
-            Link.NotLinked => "시냅스 미연결",
-            Link.Checking => "확인 중…",
-            Link.Connected => "연결됨",
-            Link.NoCharacter => "캐릭터 없음",
-            Link.Offline => "연결 안 됨",
-            _ => "응답 없음",
+            VishamosLink.NotLinked => "시냅스 미연결",
+            VishamosLink.Checking => "확인 중",
+            VishamosLink.Connected => "연결됨",
+            VishamosLink.Delay => "지연",
+            _ => "연결 안 됨",
         };
 
-        bool linked = _link is Link.Connected or Link.NoCharacter;   // §1.8
-        bool hasCharacter = _link == Link.Connected;
-        _refresh.Enabled = _link != Link.NotLinked;
+        // §1.8: 연결이 없으면 모두 비활성, 연결돼도 답을 받기 전이면 ⟳만, 답에 root_locked가 없으면 보정·위치 고정만 비활성
+        bool linked = IsConnected && _configLoaded;
+        bool hasCharacter = linked && _hasCharacter;
+        _refresh.Enabled = IsConnected;
         _recenterBody.Enabled = _recenterHead.Enabled = _recenterRoot.Enabled = hasCharacter;
         _rootLocked.Enabled = hasCharacter && _rootLockedValid;
         _reconnect.Enabled = linked && _reconnectLoaded != null;
@@ -298,11 +273,5 @@ public sealed class VishamosSettingsTab : UserControl
         var panel = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         panel.Controls.AddRange(controls);
         return panel;
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) _checkTimer.Dispose();
-        base.Dispose(disposing);
     }
 }

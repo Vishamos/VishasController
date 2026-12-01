@@ -33,6 +33,9 @@ public sealed class SynapsePage : UserControl
         tabs.TabPages.Add(page);
     }
 
+    /// <summary>상태 하위 탭의 바디·페이스 줄 점을 바꾼다.</summary>
+    public void SetDevices(Health body, Health face) => _status.SetDevices(body, face);
+
     /// <summary>상태 하위 탭의 시냅스 줄과 바디·페이스 줄 표시를 바꾼다.</summary>
     public void SetSynapse(Health health, string text, bool registered, bool runEnabled) =>
         _status.SetSynapse(health, text, registered, runEnabled);

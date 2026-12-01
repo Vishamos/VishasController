@@ -2,7 +2,7 @@ namespace VishasController.UI.Tabs;
 
 /// <summary>
 /// 시냅스 › 상태 하위 탭: 모듈 줄 3개(시냅스 ⏻ ⚙️ / 바디·페이스 ⏻ ▶️ ⚙️).
-/// 바디·페이스는 연결 상태를 받을 방법이 생길 때까지 준비 중(⚫)이고,
+/// 바디·페이스 점은 서버가 알려 주는 기기 연결 상태로 칠하고(명세 03 §2.6) 상태 글자는 비운다(§2.10).
 /// 시냅스가 등록됐을 때만 시냅스 줄 아래에 들여 써서 보인다(명세 02 §3.1).
 /// </summary>
 public sealed class ModuleStatusTab : UserControl
@@ -41,6 +41,13 @@ public sealed class ModuleStatusTab : UserControl
         Controls.Add(row);
         row.BringToFront();   // Dock=Top은 나중에 넣은 것이 위로 가므로 순서를 맞춘다
         return row;
+    }
+
+    /// <summary>바디·페이스 줄 점을 바꾼다(상태 글자는 비움, 명세 03 §2.10).</summary>
+    public void SetDevices(Health body, Health face)
+    {
+        _body.SetState(body, "");
+        _face.SetState(face, "");
     }
 
     /// <summary>시냅스 줄의 점·상태 글자·⏻를 바꾸고, 등록 여부에 따라 바디·페이스 줄을 보이거나 숨긴다.</summary>

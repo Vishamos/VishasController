@@ -34,6 +34,17 @@ public enum LogLevel
     Error,
 }
 
+/// <summary>기기 연결 하나의 상태(규약 §5d). Disconnected는 client.status에만 온다.</summary>
+public enum DeviceLinkState
+{
+    Connected,
+    Delay,
+    Disconnected,
+}
+
+/// <summary>기기 연결 하나(규약 §5d). Index는 연결 번호이며 다시 쓰이지 않는다.</summary>
+public sealed record DeviceConn(int Signature, int Index, DeviceLinkState State);
+
 /// <summary>서버 로그(type log, from 0)의 표시용 값. Text는 이미 가리고 자른 "[등급] code message".</summary>
 public sealed record ServerLog(LogLevel Level, string Text, DateTimeOffset Time);
 
@@ -124,6 +135,34 @@ public static class MessageParser
             data.TryGetProperty(RootLockedKey, out _),
             Flag(RootLockedKey),
             Flag(BodyStatsKey));
+    }
+
+    /// <summary>
+    /// client.list·client.status의 연결 하나(규약 §5d). signature·index가 정수가 아니거나 state가 세 값 밖이면 null(그 항목만 버림, 명세 01 §3.8).
+    /// </summary>
+    public static DeviceConn? ParseDeviceConn(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object) return null;
+        if (!item.TryGetProperty("signature", out var s) || s.ValueKind != JsonValueKind.Number || !s.TryGetInt32(out var signature)) return null;
+        if (!item.TryGetProperty("index", out var i) || i.ValueKind != JsonValueKind.Number || !i.TryGetInt32(out var index)) return null;
+        var state = GetString(item, "state") switch
+        {
+            "connected" => DeviceLinkState.Connected,
+            "delay" => DeviceLinkState.Delay,
+            "disconnected" => DeviceLinkState.Disconnected,
+            _ => (DeviceLinkState?)null,
+        };
+        return state is DeviceLinkState st ? new DeviceConn(signature, index, st) : null;
+    }
+
+    /// <summary>client.list의 data. clients가 배열이 아니면 null(메시지를 버림). 항목 하나가 잘못됐거나 disconnected면 그 항목만 뺀다.</summary>
+    public static List<DeviceConn>? ParseClientList(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("clients", out var clients) || clients.ValueKind != JsonValueKind.Array) return null;
+        var list = new List<DeviceConn>();
+        foreach (var item in clients.EnumerateArray())
+            if (ParseDeviceConn(item) is { State: not DeviceLinkState.Disconnected } conn) list.Add(conn);
+        return list;
     }
 
     public static ChzzkState ParseState(string? value) => value switch
