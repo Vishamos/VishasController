@@ -22,8 +22,8 @@ public sealed class ModuleStatusTab : UserControl
     public ModuleStatusTab()
     {
         Padding = new Padding(6);
-        _synapse = AddRow(Module.Synapse, hasToggle: false, TrayIcons.ColorOf(Health.Idle));
-        _synapse.SetState(Health.Idle, "-");
+        _synapse = AddRow(Module.Synapse, hasToggle: false, TrayIcons.ColorOf(Health.Warning));
+        _synapse.SetState(Health.Warning, "-");
         _body = AddRow(Module.Body, hasToggle: true, TrayIcons.PendingColor);
         _face = AddRow(Module.Face, hasToggle: true, TrayIcons.PendingColor);
         foreach (var row in new[] { _body, _face })

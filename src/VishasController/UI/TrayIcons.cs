@@ -9,7 +9,7 @@ public enum Health
     Ok,       // 초록: 연결 정상
     Warning,  // 주황: 연결 중·자동 복구 중
     Error,    // 빨강: 사람이 조치해야 함 (서버가 41 미지원, 주소 오류 등)
-    Idle,     // 회색: 시작 전·상태 모름
+    Idle,     // 회색: 미구현·준비 중
 }
 
 /// <summary>상태 색 원 아이콘을 그려 캐시한다.</summary>
@@ -34,7 +34,7 @@ public sealed class TrayIcons : IDisposable
     };
 
     /// <summary>준비 중(아직 연결 기능이 없음) 점 색. 탭·모듈 줄에만 쓰고 트레이 아이콘에는 쓰지 않는다.</summary>
-    public static readonly Color PendingColor = Color.Black;
+    public static readonly Color PendingColor = ColorOf(Health.Idle);
 
     static Icon Draw(Health health)
     {

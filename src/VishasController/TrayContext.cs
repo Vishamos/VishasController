@@ -78,7 +78,7 @@ public sealed class TrayContext : ApplicationContext
 
         _tray = new NotifyIcon
         {
-            Icon = _icons.Get(Health.Idle),
+            Icon = _icons.Get(Health.Warning),
             Text = "VishasController",
             ContextMenuStrip = menu,
             Visible = true,
@@ -181,7 +181,7 @@ public sealed class TrayContext : ApplicationContext
         {
             // 서버 끄기를 보낸 뒤 끊긴 것은 의도한 종료라 끊김 풍선을 띄우지 않는다(명세 03 §4.2).
             // _shutdownSent는 남겨 두어, 띄운 서버가 끝나도 다시 켜지 않게 한다(다음 등록·실행 때 지움)
-            SetPhase("서버 꺼짐", Health.Idle);
+            SetPhase("서버 꺼짐", Health.Error);
         }
         else if (prev == LinkState.Registered && state != LinkState.Registered && state != LinkState.Stopped)
             ShowBalloon("서버 연결 끊김", "다시 접속하는 동안 채팅을 받지 못합니다.", ToolTipIcon.Warning, status: true);
@@ -246,7 +246,7 @@ public sealed class TrayContext : ApplicationContext
         // 0, 또는 서버 끄기를 보낸 뒤: 다시 켜지 않는다(명세 03 §3.1·§4.2)
         if (code == 0 || _shutdownSent)
         {
-            SetPhase("서버 꺼짐", Health.Idle);
+            SetPhase("서버 꺼짐", Health.Error);
         }
         else if (code is >= 2 and <= 5)
         {
@@ -449,7 +449,8 @@ public sealed class TrayContext : ApplicationContext
         {
             LinkState.Registered => Health.Ok,
             LinkState.Unsupported or LinkState.Forbidden or LinkState.Conflict => Health.Error,
-            LinkState.Stopped => _client == null ? Health.Error : Health.Idle,   // 클라이언트 없음 = 주소 형식 오류
+            LinkState.Stopped => _client == null ? Health.Error : Health.Warning,   // 클라이언트 없음 = 주소 형식 오류, 있으면 시작 전
+            LinkState.Waiting => Health.Error,   // 재접속 대기
             _ => Health.Warning,
         };
         _tray.Icon = _icons.Get(synapseHealth);
@@ -464,7 +465,7 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.SetSynapse(synapseHealth, SynapseText(), _link == LinkState.Registered, runEnabled);
         _mainForm.SetChzzkAuth(_authUrl != null);
 
-        var chzzkTabHealth = _link != LinkState.Registered ? Health.Idle
+        var chzzkTabHealth = _link != LinkState.Registered ? Health.Error
             : _chzzk == ChzzkState.Unknown ? Health.Warning   // 상태 대기
             : ChzzkHealth(_chzzk);
         _mainForm.SetChzzk(chzzkTabHealth);
@@ -473,9 +474,8 @@ public sealed class TrayContext : ApplicationContext
     static Health ChzzkHealth(ChzzkState s) => s switch
     {
         ChzzkState.Connected => Health.Ok,
-        ChzzkState.Disconnected => Health.Warning,
-        ChzzkState.AuthRequired or ChzzkState.Disabled => Health.Error,
-        _ => Health.Idle,
+        ChzzkState.Disconnected or ChzzkState.AuthRequired or ChzzkState.Disabled => Health.Error,
+        _ => Health.Warning,
     };
 
     (string server, string chzzk) Describe()

@@ -50,9 +50,9 @@ public sealed class MainForm : Form
         };
         _tabs.DrawItem += DrawTab;
 
-        _synapsePage = AddPage("시냅스", _synapse, dot: TrayIcons.ColorOf(Health.Idle));
+        _synapsePage = AddPage("시냅스", _synapse, dot: TrayIcons.ColorOf(Health.Warning));
         AddPage("OBS", new ObsTab(), dot: TrayIcons.PendingColor);
-        _chzzkPage = AddPage("치지직", _chat, dot: TrayIcons.ColorOf(Health.Idle));
+        _chzzkPage = AddPage("치지직", _chat, dot: TrayIcons.ColorOf(Health.Error));
         AddPage("비샤모스", _vishamos, dot: TrayIcons.PendingColor);
         AddPage("로그", _log, dot: null);
 
