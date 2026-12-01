@@ -4,7 +4,7 @@ using VishasController.Net;
 namespace VishasController.UI.Tabs;
 
 /// <summary>
-/// 비샤모스 › 설정 하위 탭(명세 07): 보정, 설정 보기·변경, Body 수신 통계, 최근 알림.
+/// 비샤모스 › 설정 하위 탭(명세 07): 상태와 설정 보기·변경, 보정, Body 수신 통계, 최근 알림.
 /// 연결 상태는 Vishamos에 보낸 뒤의 반응으로 판단한다(§2.3). 보내는 일은 이벤트로 넘기고 TrayContext가 한다.
 /// </summary>
 public sealed class VishamosSettingsTab : UserControl
@@ -49,7 +49,7 @@ public sealed class VishamosSettingsTab : UserControl
         _statusLabel = new Label { AutoSize = true, Margin = new Padding(3, 8, 12, 3) };
         _refresh = new Button { Text = "새로 고침", AutoSize = true };
         _refresh.Click += (_, _) => Reload();
-        var top = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        var top = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
         top.Controls.Add(_statusLabel);
         top.Controls.Add(_refresh);
 
@@ -58,7 +58,7 @@ public sealed class VishamosSettingsTab : UserControl
         _recenterRoot = RecenterButton("위치 원점", "root");
         _rootLocked = new CheckBox { Text = "위치 고정", AutoSize = true };
         _rootLocked.CheckedChanged += (_, _) => { if (!_applying) Send(MessageParser.RootLockedKey, _rootLocked.Checked); };
-        var calibrate = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        var calibrate = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
         calibrate.Controls.Add(_recenterBody);
         calibrate.Controls.Add(_recenterHead);
         calibrate.Controls.Add(_recenterRoot);
@@ -74,7 +74,7 @@ public sealed class VishamosSettingsTab : UserControl
         settingsTable.Controls.Add(Caption("등록 대기(초)"), 0, 1);
         settingsTable.Controls.Add(_registerTimeout, 1, 1);
         settingsTable.Controls.Add(_apply, 2, 1);
-        var settingsGroup = Group("설정", settingsTable);
+        var header = Column(top, settingsTable);   // 연결 설정은 상태 줄과 한 덩어리로 둔다(그룹 상자 없음)
 
         _statsLine = WrapLabel();
         _bodyStats = new CheckBox { Text = "Body 수신 통계", AutoSize = true };
@@ -97,9 +97,8 @@ public sealed class VishamosSettingsTab : UserControl
             AutoScroll = true,
             Padding = new Padding(6),
         };
-        root.Controls.Add(top);
+        root.Controls.Add(header);
         root.Controls.Add(calibrateGroup);
-        root.Controls.Add(settingsGroup);
         root.Controls.Add(diagGroup);
         root.Controls.Add(alertGroup);
         Controls.Add(root);
