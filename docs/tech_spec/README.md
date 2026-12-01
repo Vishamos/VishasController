@@ -2,6 +2,8 @@
 
 형식은 `visha-common:design-work` 3절. 파일 이름은 `NN_<주제>.md`. 2026-11-30에 시점별 3개(채팅 수신, 컨트롤 창, 서버 제어)를 주제별 6개로 다시 묶었다. 옛 판은 커밋 d1e492a.
 
+`근거` 열의 날짜는 사용자와 대화로 정한 날이다. 2026-12-01 전 결정의 원문은 git 이력의 `docs/work/plan_review.md` "결정됨" 절(예: 커밋 aa9fb92, 3e1dca7)에 있다.
+
 옛 명세 → 새 명세 (이력을 볼 때 `git log --follow`가 끊기므로 이 표로 옛 파일을 찾는다. 예: `git log -- docs/tech_spec/01_chat_receive.md`)
 
 | 옛 파일 | 옛 절 | 새 위치 |
