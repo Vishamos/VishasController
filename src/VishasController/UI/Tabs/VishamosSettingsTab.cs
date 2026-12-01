@@ -47,6 +47,9 @@ public sealed class VishamosSettingsTab : UserControl
     /// <summary>모듈 줄의 ⚙를 눌렀을 때</summary>
     public event Action? SettingsClicked;
 
+    /// <summary>모듈 줄의 ⏻를 눌렀을 때(Vishamos 실행)</summary>
+    public event Action? RunClicked;
+
     public VishamosSettingsTab()
     {
         _row = new ModuleRow(Module.Vishamos, hasToggle: false, TrayIcons.ColorOf(Health.Error), hasRefresh: true, runTip: "Vishamos 실행")
@@ -55,6 +58,7 @@ public sealed class VishamosSettingsTab : UserControl
         };
         _row.RefreshClicked += Reload;
         _row.SettingsClicked += () => SettingsClicked?.Invoke();
+        _row.RunClicked += () => RunClicked?.Invoke();
 
         _recenterBody = RecenterButton("몸 정면", "body");
         _recenterHead = RecenterButton("머리 정면", "head");
@@ -114,6 +118,9 @@ public sealed class VishamosSettingsTab : UserControl
         UpdateView();
         if (!wasConnected && IsConnected && Visible) Reload();
     }
+
+    /// <summary>⏻(Vishamos 실행)를 누를 수 있게 하거나 막는다(명세 05 §1.10). 조건은 TrayContext가 정한다.</summary>
+    public void SetRunEnabled(bool enabled) => _row.SetRunEnabled(enabled);
 
     /// <summary>11 연결이 하나라도 있다(연결됨 또는 지연).</summary>
     bool IsConnected => _link is VishamosLink.Connected or VishamosLink.Delay;
@@ -176,7 +183,7 @@ public sealed class VishamosSettingsTab : UserControl
         };
         _row.SetState(health, text);
 
-        // §1.8: 연결이 없으면 모두 비활성, 연결돼도 답을 받기 전이면 ⟳만, 답에 root_locked가 없으면 보정·위치 고정만 비활성. ⚙는 늘 활성, ⏻는 Proc-5 전까지 비활성
+        // §1.8: 연결이 없으면 모두 비활성, 연결돼도 답을 받기 전이면 ⟳만, 답에 root_locked가 없으면 보정·위치 고정만 비활성. ⚙는 늘 활성, ⏻는 SetRunEnabled가 정한다
         bool linked = IsConnected && _configLoaded;
         bool hasCharacter = linked && _hasCharacter;
         _row.SetRefreshEnabled(IsConnected);

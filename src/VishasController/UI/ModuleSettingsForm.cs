@@ -158,7 +158,7 @@ public sealed class ModuleSettingsForm : Form
             _deviceBoxes[field.Key] = new DeviceBox { Field = field, Box = box };
         }
 
-        if (module != Module.Vishamos)   // 비샤모스는 자동 실행이 없다(Proc-5 전까지 저장만 하는 경로뿐)
+        if (module != Module.Vishamos)   // 비샤모스는 자동 실행이 없다(경로뿐)
         {
             var autoRunText = module == Module.Synapse ? "컨트롤러가 켜지면 자동 실행" : "시냅스가 연결되면 자동 실행";
             _autoRun = new CheckBox { Text = autoRunText, Checked = current.AutoRun, AutoSize = true, Margin = new Padding(3, 9, 3, 3) };

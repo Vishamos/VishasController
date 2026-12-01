@@ -49,6 +49,7 @@ public sealed class AppSettings
                 s.Body ??= new();
                 s.Face ??= new();
                 s.Vishamos ??= new();
+                s.Vishamos.Path ??= "";   // "Path": null이면 Refresh마다 예외가 나지 않게
                 return s;
             }
         }

@@ -28,6 +28,7 @@ public sealed class TrayContext : ApplicationContext
     readonly ToolStripMenuItem _soundItem;
     readonly System.Windows.Forms.Timer _balloonTimer;
     readonly ServerProcess _server;
+    readonly ServerProcess _vishamosProcess;   // 컨트롤러가 띄운 Vishamos(명세 05 §1.10). 끄는 기능은 없다
     readonly Queue<DateTime> _crashTimes = new();   // 다시 켜는 종료 코드(1 등)로 끝난 시각
 
     SynapseClient? _client;
@@ -62,6 +63,9 @@ public sealed class TrayContext : ApplicationContext
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _server = new ServerProcess(_ui);
         _server.Exited += OnServerExited;
+        _vishamosProcess = new ServerProcess(_ui);
+        _vishamosProcess.Exited += _ => Refresh();   // 프로세스가 끝나면 ⏻를 다시 켠다
+        _mainForm.VishamosRunRequested += OnVishamosRun;
         _autoRunPending = _settings.Synapse.AutoRun;
         _mainForm.ModuleRunRequested += m => { if (m == Module.Synapse) OnSynapseRun(); };   // 바디·페이스 ⏻는 Proc-1
         _mainForm.ChzzkAuthRequested += OpenAuthUrl;
@@ -254,6 +258,20 @@ public sealed class TrayContext : ApplicationContext
         var failure = _server.Start(folder);
         if (failure == null) SetPhase("서버 시작 중", Health.Warning);
         else SetPhase(failure, Health.Error);
+        Refresh();
+    }
+
+    /// <summary>비샤모스 ⏻: 설정의 실행 경로로 Vishamos를 실행한다. 실패하면 로그와 메시지 상자(명세 05 §1.10).</summary>
+    void OnVishamosRun()
+    {
+        var path = _settings.Vishamos.Path;
+        if (path.Length == 0) return;
+        var failure = _vishamosProcess.StartExecutable(path);   // 사유에는 경로를 넣지 않는다
+        if (failure != null)
+        {
+            _mainForm.AddLog(Module.Vishamos, $"Vishamos 실행 실패: {failure}", LogLevel.Error);
+            MessageBox.Show(_mainForm, failure, "Vishamos 실행", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
         Refresh();
     }
 
@@ -551,6 +569,9 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.SetDevices(DeviceHealth(SynapseClient.BodySignature), DeviceHealth(SynapseClient.FaceSignature));
         var vishamosLink = VishamosLinkState();
         _mainForm.SetVishamosLink(vishamosLink);
+        // ⏻ 실행: 경로가 쓸 수 있고, 11이 연결돼 있지 않고, 띄운 프로세스가 살아 있지 않을 때만(명세 05 §1.10)
+        _mainForm.SetVishamosRunEnabled(vishamosLink is not (VishamosLink.Connected or VishamosLink.Delay)
+            && !_vishamosProcess.IsRunning && ServerProcess.IsUsableExecutable(_settings.Vishamos.Path));
         // 열려 있는 비샤모스 ⚙ 창: 연결이 생기면 값을 다시 읽고, 없어지면 칸을 막는다(명세 05 §1.7)
         if (_vishamosDialog != null && _vishamosDialog.SetDeviceLinked(vishamosLink is VishamosLink.Connected or VishamosLink.Delay))
             _ = SendVishamosAsync(c => c.RequestVishamosConfigAsync());
@@ -664,6 +685,7 @@ public sealed class TrayContext : ApplicationContext
             bool urlChanged = module == Module.Synapse && dlg.ServerUrl != _settings.ServerUrl;
             if (urlChanged) _settings.ServerUrl = dlg.ServerUrl;
             _settings.Save();
+            if (isVishamos) Refresh();   // 실행 경로가 바뀌면 ⏻ 활성 여부가 달라진다
             // 등록 거부 상태에서 확인을 누르면 주소가 같아도 60초를 기다리지 않고 바로 다시 접속한다(명세 03 §1.7)
             bool retryNow = module == Module.Synapse && _link is LinkState.Forbidden or LinkState.Conflict;
             if (urlChanged || retryNow) await RestartClientAsync();
@@ -683,6 +705,7 @@ public sealed class TrayContext : ApplicationContext
         _balloonTimer.Stop();
         if (_client != null) await _client.StopAsync();
         _server.Detach();   // 서버는 끄지 않는다(명세 03 §4.3)
+        _vishamosProcess.Detach();   // Vishamos도 끄지 않는다(명세 05 §1.9)
         _tray.Visible = false;
         _tray.Dispose();
         _icons.Dispose();

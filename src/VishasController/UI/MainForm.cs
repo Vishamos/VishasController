@@ -34,6 +34,9 @@ public sealed class MainForm : Form
     /// <summary>비샤모스 › 설정이 Vishamos에 config.set을 보내 달라고 할 때(바꿀 키만 담은 JSON)</summary>
     public event Action<string>? VishamosConfigSetRequested;
 
+    /// <summary>비샤모스 › 설정의 ⏻(Vishamos 실행)를 눌렀을 때</summary>
+    public event Action? VishamosRunRequested;
+
     public MainForm()
     {
         Text = "VishasController";
@@ -60,6 +63,7 @@ public sealed class MainForm : Form
         _vishamos.Settings.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Settings.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
         _vishamos.Settings.SettingsClicked += () => ModuleSettingsRequested?.Invoke(Module.Vishamos);
+        _vishamos.Settings.RunClicked += () => VishamosRunRequested?.Invoke();
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
         _synapse.RunClicked += m => ModuleRunRequested?.Invoke(m);
         _chat.AuthClicked += () => ChzzkAuthRequested?.Invoke();
@@ -112,6 +116,9 @@ public sealed class MainForm : Form
         });
         _vishamos.Settings.SetLink(link);
     }
+
+    /// <summary>비샤모스 › 설정의 ⏻를 누를 수 있게 하거나 막는다(명세 05 §1.10).</summary>
+    public void SetVishamosRunEnabled(bool enabled) => _vishamos.Settings.SetRunEnabled(enabled);
 
     /// <summary>Vishamos의 config.get 답을 비샤모스 › 설정에 반영한다.</summary>
     public void ApplyVishamosConfig(VishamosConfig config) => _vishamos.Settings.ApplyConfig(config);

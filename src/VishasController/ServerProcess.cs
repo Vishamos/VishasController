@@ -34,19 +34,44 @@ public sealed class ServerProcess
         var node = FindNode();
         if (node == null) return "node를 찾을 수 없음";
 
-        var process = new Process
+        return Launch(new ProcessStartInfo
         {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = node,
-                Arguments = ScriptName,
-                WorkingDirectory = folder,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                // 출력은 넘겨받지 않는다. 넘겨받으면 계속 읽어야 서버가 멈추지 않는다(명세 03 §2.4)
-            },
-            EnableRaisingEvents = true,
-        };
+            FileName = node,
+            Arguments = ScriptName,
+            WorkingDirectory = folder,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            // 출력은 넘겨받지 않는다. 넘겨받으면 계속 읽어야 서버가 멈추지 않는다(명세 03 §2.4)
+        }, "node를 찾을 수 없음", "서버 시작 실패: ");
+    }
+
+    /// <summary>
+    /// 사용자가 고른 .exe를 그 폴더를 작업 폴더로 창을 보이게 실행한다(Vishamos 실행, 명세 05 §1.9·§1.10).
+    /// 같은 인스턴스로 살아 있음·종료를 추적한다. 시작하면 null, 못 하면 사유.
+    /// </summary>
+    public string? StartExecutable(string exePath)
+    {
+        if (_process != null) return null;
+        if (!IsUsableExecutable(exePath)) return "실행 경로가 올바르지 않음(.exe 파일의 전체 경로)";
+        return Launch(new ProcessStartInfo
+        {
+            FileName = exePath,
+            WorkingDirectory = Path.GetDirectoryName(exePath),
+            UseShellExecute = false,   // 인자 없음. 셸 실행을 쓰지 않아 .exe 외의 것이 열리지 않는다
+            CreateNoWindow = false,
+        }, "실행 파일을 찾을 수 없음", "");
+    }
+
+    /// <summary>.exe 확장자의 드라이브 전체 경로이고 파일이 있을 때(명세 05 §1.10, §4.5와 같은 경로 조건).</summary>
+    public static bool IsUsableExecutable(string path) =>
+        !string.IsNullOrEmpty(path) && IsDrivePath(path) && path.IndexOf(':', 2) < 0   // 대체 스트림(C:\a:b.exe) 거부
+        && string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)
+        && File.Exists(path);
+
+    /// <summary>프로세스를 시작하고 종료를 추적한다. 못 하면 사유(failurePrefix + 실행 오류).</summary>
+    string? Launch(ProcessStartInfo info, string notFoundText, string failurePrefix)
+    {
+        var process = new Process { StartInfo = info, EnableRaisingEvents = true };
         process.Exited += OnExited;
         try
         {
@@ -55,12 +80,12 @@ public sealed class ServerProcess
         catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorFileNotFound)
         {
             process.Dispose();
-            return "node를 찾을 수 없음";
+            return notFoundText;
         }
         catch (Exception ex)
         {
             process.Dispose();
-            return $"서버 시작 실패: 실행 오류({ex.GetType().Name})";
+            return $"{failurePrefix}실행 오류({ex.GetType().Name})";
         }
         _process = process;
         return null;
