@@ -263,6 +263,7 @@ public sealed class DetectSettingsForm : Form
                 frame = await Task.Run(() => DetectEngine.Decode(bytes), ct);
                 if (ct.IsCancellationRequested) break;
                 if (frame != null) UpdateScores(frame);
+                if (frame != null && _status.Text.StartsWith("실시간 점수 멈춤")) SetStatus("");   // 다시 성공하면 멈춤 표시만 지운다(다른 문구는 둔다)
             }
             catch (OperationCanceledException) { break; }
             catch (Exception e)

@@ -20,7 +20,11 @@ public sealed class DetectRunner
     readonly Func<string, string?, Task<bool>> _send;   // (묶음 이름, 보낼 값 또는 null) → 보냈는가
     readonly Action<string> _log;
 
+    /// <summary>설정 창을 열 때 감지하던 묶음(감시 장면, 확정 값을 보낸 묶음 이름들). 창을 닫을 때 이어지지 않는 묶음에 null을 보낸다(§5.6)</summary>
+    sealed record Remembered(string Watch, IReadOnlyList<string> Names);
+
     Session? _session;
+    Remembered? _remembered;
     bool _suspended;
     string? _programUuid;
     IReadOnlyDictionary<string, ObsSceneSetting> _scenes = new Dictionary<string, ObsSceneSetting>();
@@ -44,6 +48,8 @@ public sealed class DetectRunner
     public void Suspend()
     {
         _suspended = true;
+        // 이미 쉬는 중이면(세션 없음) 처음 기억한 것을 그대로 둔다
+        if (_session != null) _remembered = _session.Snapshot();
         StopSession(idle: false);
     }
 
@@ -51,7 +57,9 @@ public sealed class DetectRunner
     public void Resume()
     {
         _suspended = false;
-        Evaluate();
+        var prev = _remembered;
+        _remembered = null;
+        Evaluate(prev);
     }
 
     /// <summary>Synapse에 다시 연결됐을 때 지금 확정 값을 한 번 보낸다(§6.3)</summary>
@@ -62,12 +70,28 @@ public sealed class DetectRunner
     {
         var s = _session;
         _session = null;
-        if (s == null) return;
+        if (s == null)
+        {
+            // 설정 창이 열린 채 종료: 기억한 묶음에 null(§5.6)
+            var prev = _remembered;
+            _remembered = null;
+            if (prev != null) await Task.WhenAny(SendNullsAsync(prev.Names), Task.Delay(2000));
+            return;
+        }
         s.Cancel(idle: true);
         await Task.WhenAny(s.Loop, Task.Delay(2000));
     }
 
-    void Evaluate()
+    async Task SendNullsAsync(IEnumerable<string> names)
+    {
+        foreach (var n in names)
+        {
+            try { await _send(n, null); }
+            catch (Exception) { /* 보내기 실패는 무시 */ }
+        }
+    }
+
+    void Evaluate(Remembered? prev = null)
     {
         if (_suspended) return;
         string? watch = null;
@@ -75,9 +99,14 @@ public sealed class DetectRunner
             && set.Kind == ObsSceneKind.Game && !string.IsNullOrEmpty(set.Watch))
             watch = set.Watch;
 
-        if (watch == _session?.WatchUuid) return;   // 같은 감시 장면을 쓰는 게임 장면끼리는 이어 간다
+        if (watch == _session?.WatchUuid)   // 같은 감시 장면을 쓰는 게임 장면끼리는 이어 간다
+        {
+            if (watch == null && prev != null) _ = SendNullsAsync(prev.Names);   // 재개했는데 감지할 것이 없음
+            return;
+        }
         StopSession(idle: true);
-        if (watch != null) _session = new Session(this, watch);
+        if (watch != null) _session = new Session(this, watch, prev);
+        else if (prev != null) _ = SendNullsAsync(prev.Names);
     }
 
     void StopSession(bool idle)
@@ -111,10 +140,18 @@ public sealed class DetectRunner
         public string WatchUuid { get; }
         public Task Loop { get; }
 
-        public Session(DetectRunner owner, string watchUuid)
+        readonly Remembered? _otherWatch;   // 다른 감시 장면에서 넘어온 묶음: 시작하며 null
+        readonly List<string> _carried = new();   // 같은 감시 장면에서 이어받은 묶음 이름. 불러온 뒤 없어진 것은 null
+
+        public Session(DetectRunner owner, string watchUuid, Remembered? prev = null)
         {
             _owner = owner;
             WatchUuid = watchUuid;
+            if (prev != null)
+            {
+                if (prev.Watch == watchUuid) _carried.AddRange(prev.Names);
+                else _otherWatch = prev;
+            }
             var ct = _cts.Token;
             Loop = Task.Run(() => RunAsync(ct));
         }
@@ -125,6 +162,17 @@ public sealed class DetectRunner
             _stopped = true;
             try { _cts.Cancel(); }
             catch (ObjectDisposedException) { /* 루프가 이미 끝남(설정 읽기 실패 등) */ }
+        }
+
+        /// <summary>설정 창을 열 때 기억할 묶음: 확정 값을 보낸 묶음과 아직 이어받은 묶음</summary>
+        public Remembered Snapshot()
+        {
+            lock (_gate)
+            {
+                var names = _active.Where(a => !a.Dropped && a.Judge.HasConfirmed).Select(a => a.Group.Name)
+                    .Concat(_carried).Distinct().ToList();
+                return new Remembered(WatchUuid, names);
+            }
         }
 
         /// <summary>현재 확정 값을 다시 보낸다. 확정된 적이 없는 묶음은 보내지 않는다</summary>
@@ -167,7 +215,17 @@ public sealed class DetectRunner
         {
             try
             {
-                if (!Load()) return;
+                if (_otherWatch != null) await SendAllAsync(_otherWatch.Names.Select(n => (n, (string?)null)).ToList());
+                var loaded = Load();
+                List<(string, string?)> gone;
+                lock (_gate)
+                {
+                    // 이어받았지만 새 설정에 없는(또는 감지할 묶음이 없는) 묶음은 null을 보내고 기억에서 뺀다
+                    gone = _carried.Where(n => !loaded || !_active.Any(x => x.Group.Name == n)).Select(n => (n, (string?)null)).ToList();
+                    _carried.RemoveAll(n => gone.Any(g => g.Item1 == n));
+                }
+                if (gone.Count > 0) await SendAllAsync(gone);
+                if (!loaded) return;
                 var failures = 0;
                 var stalled = false;
                 while (!ct.IsCancellationRequested)
