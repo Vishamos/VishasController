@@ -3,12 +3,11 @@ using System.Drawing.Drawing2D;
 namespace VishasController.UI;
 
 /// <summary>
-/// 감시 장면 스냅샷 보기(명세 08 §7.2). 휠로 확대·축소(100∼800%), 가운데 버튼 드래그로 이동,
+/// 감시 장면 스냅샷 보기(명세 08 §7.2). 휠로 확대·축소(화면 맞춤∼800%), 가운데 버튼 드래그로 이동,
 /// 왼쪽 버튼 드래그로 영역 선택. 좌표는 모두 캔버스 픽셀 기준이다.
 /// </summary>
 public sealed class SnapshotView : Control
 {
-    public const float MinZoom = 1f;
     public const float MaxZoom = 8f;
     const float WheelStep = 1.25f;
 
@@ -47,11 +46,28 @@ public sealed class SnapshotView : Control
 
     public void SetImage(Bitmap? image)
     {
-        var first = _image == null;
+        var refit = _image == null || image == null || _image.Size != image.Size;
         _image?.Dispose();
         _image = image;
-        if (first) _offset = PointF.Empty;
+        if (refit) Fit();
         Invalidate();
+    }
+
+    /// <summary>창에 전체가 들어오는 배율(100%보다 작을 수 있음). 이미지가 없거나 창이 아직 0이면 1</summary>
+    float FitZoom()
+    {
+        if (_image == null || Width <= 0 || Height <= 0) return 1f;
+        return Math.Min(Math.Min((float)Width / _image.Width, (float)Height / _image.Height), MaxZoom);
+    }
+
+    /// <summary>전체가 보이도록 맞추고 가운데에 놓는다(§7.2)</summary>
+    public void Fit()
+    {
+        if (_image == null) return;
+        _zoom = FitZoom();
+        _offset = new PointF((Width - _image.Width * _zoom) / 2f, (Height - _image.Height * _zoom) / 2f);
+        Invalidate();
+        ZoomChanged?.Invoke();
     }
 
     public void SetSelection(Rectangle? selection)
@@ -65,7 +81,7 @@ public sealed class SnapshotView : Control
 
     void ZoomAt(float factor, PointF anchor)
     {
-        var next = Math.Clamp(_zoom * factor, MinZoom, MaxZoom);
+        var next = Math.Clamp(_zoom * factor, Math.Min(FitZoom(), 1f), MaxZoom);
         if (Math.Abs(next - _zoom) < 0.0001f) return;
         // 가리키는 캔버스 점이 그대로 같은 화면 위치에 남게 한다
         var cx = (anchor.X - _offset.X) / _zoom;

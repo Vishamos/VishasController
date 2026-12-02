@@ -25,6 +25,7 @@ public sealed class DetectSettingsForm : Form
     readonly bool _loadFailed;
     readonly Dictionary<DetectItem, Mat> _images = new();   // 기준 이미지(저장 때 파일로 씀)
     readonly Dictionary<DetectItem, Label> _scoreLabels = new();
+    readonly Dictionary<DetectItem, (DetectGroup Group, PictureBox Pic, Label Text)> _previews = new();
     readonly Dictionary<DetectGroup, Label> _judgeLabels = new();
     readonly Dictionary<DetectGroup, GroupJudge> _judges = new();
     readonly CancellationTokenSource _cts = new();
@@ -68,9 +69,11 @@ public sealed class DetectSettingsForm : Form
         _refresh.Click += async (_, _) => await RefreshSnapshotAsync();
         var zoomOut = new Button { Text = "−", AutoSize = true };
         var zoomIn = new Button { Text = "+", AutoSize = true };
+        var fit = new Button { Text = "맞춤", AutoSize = true };
         zoomOut.Click += (_, _) => _view.ZoomBy(1f / 1.25f);
         zoomIn.Click += (_, _) => _view.ZoomBy(1.25f);
-        tools.Controls.AddRange([_refresh, zoomOut, _zoomText, zoomIn, _coords]);
+        fit.Click += (_, _) => _view.Fit();
+        tools.Controls.AddRange([_refresh, zoomOut, _zoomText, zoomIn, fit, _coords]);
         _view.ZoomChanged += UpdateZoomText;
         _view.CanvasPointChanged += p => UpdateCoords(p);
         _view.RegionSelected += OnRegionSelected;
@@ -137,6 +140,7 @@ public sealed class DetectSettingsForm : Form
         FormClosed += (_, _) =>
         {
             _cts.Cancel();
+            ClearPreviews();
             foreach (var m in _images.Values) m.Dispose();
             _images.Clear();
             _boldFont?.Dispose();
@@ -218,6 +222,7 @@ public sealed class DetectSettingsForm : Form
             if (_images.Remove(item, out var old)) old.Dispose();
             _images[item] = crop.Clone();
             if (_judges.TryGetValue(g, out var jg)) jg.Reset();
+            UpdatePreview(item);
             Touch();
             SetStatus("기준 이미지를 캡처했습니다(저장 전)");
         }
@@ -394,6 +399,7 @@ public sealed class DetectSettingsForm : Form
         _armed = null;
         _armedButton = null;
         _groupsPanel.SuspendLayout();
+        ClearPreviews();
         foreach (var c in _groupsPanel.Controls.Cast<Control>().ToList())
         {
             _groupsPanel.Controls.Remove(c);
@@ -484,14 +490,63 @@ public sealed class DetectSettingsForm : Form
                 row.Controls.Add(Lbl(RegionText(item.Region)));
             }
             row.Controls.Add(Btn("캡처", () => _ = CaptureItemAsync(g, item)));
+            var pic = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, Height = PreviewHeight, Width = PreviewHeight, Margin = new Padding(3) };
+            var previewText = new Label { AutoSize = true, Margin = new Padding(0, 7, 3, 3) };
+            _previews[item] = (g, pic, previewText);
+            UpdatePreview(item);
+            row.Controls.Add(pic);
+            row.Controls.Add(previewText);
             var score = new Label { Text = "-", Width = 60, Margin = new Padding(6, 7, 3, 3) };
             _scoreLabels[item] = score;
             row.Controls.Add(score);
-            row.Controls.Add(Btn("−", () => RemoveItem(g, item)));
+            var side = LogicalToDeviceUnits(26);   // §7.5a 정사각형
+            var remove = new Button { Text = "−", AutoSize = false, Size = new Size(side, side) };
+            remove.Click += (_, _) => RemoveItem(g, item);
+            row.Controls.Add(remove);
             col.Controls.Add(row);
         }
         col.Controls.Add(Btn("+ 항목", () => AddItem(g)));
         return box;
+    }
+
+    const int PreviewHeight = 32;
+
+    /// <summary>항목 줄의 기준 이미지 미리보기와 `미캡처`·`다시 캡처` 표시를 메모리 이미지 기준으로 갱신한다(§7.5)</summary>
+    void UpdatePreview(DetectItem item)
+    {
+        if (!_previews.TryGetValue(item, out var p)) return;
+        var old = p.Pic.Image;
+        p.Pic.Image = null;
+        old?.Dispose();
+        if (!_images.TryGetValue(item, out var mat))
+        {
+            p.Pic.Width = PreviewHeight;
+            p.Text.Text = "미캡처";
+            p.Text.ForeColor = ForeColor;
+            return;
+        }
+        try
+        {
+            OpenCvSharp.Cv2.ImEncode(".png", mat, out var bytes);
+            using var ms = new MemoryStream(bytes);
+            using var tmp = new Bitmap(ms);
+            p.Pic.Image = new Bitmap(tmp);   // 스트림에서 떼어 낸 사본
+            p.Pic.Width = Math.Clamp(PreviewHeight * mat.Width / Math.Max(1, mat.Height), 8, 120);
+        }
+        catch (Exception e)
+        {
+            SetStatus($"미리보기 실패 ({Describe(e)})");
+        }
+        var r = p.Group.RegionOf(p.Group.Items.IndexOf(item));
+        var stale = r != null && (r[2] != mat.Width || r[3] != mat.Height);
+        p.Text.Text = stale ? "다시 캡처" : "";
+        p.Text.ForeColor = Color.Firebrick;
+    }
+
+    void ClearPreviews()
+    {
+        foreach (var p in _previews.Values) p.Pic.Image?.Dispose();
+        _previews.Clear();
     }
 
     TextBox NameBox(string text, Action<string> set, int width)
