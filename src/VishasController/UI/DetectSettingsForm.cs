@@ -64,8 +64,8 @@ public sealed class DetectSettingsForm : Form
         AutoScaleMode = AutoScaleMode.Font;
         ShowInTaskbar = false;
 
-        // 왼쪽: 스냅샷
-        var tools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false };
+        // 맨 위 한 줄(§7.0): 왼쪽 스냅샷 도구, 오른쪽 쓰는 게임 장면·저장·닫기
+        var tools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(0) };
         _refresh.Click += async (_, _) => await RefreshSnapshotAsync();
         var zoomOut = new Button { Text = "−", AutoSize = true };
         var zoomIn = new Button { Text = "+", AutoSize = true };
@@ -80,9 +80,36 @@ public sealed class DetectSettingsForm : Form
         UpdateZoomText();
         UpdateCoords(null);
 
-        var left = new Panel { Dock = DockStyle.Left, Width = 700 };
-        left.Controls.Add(_view);
-        left.Controls.Add(tools);
+        var save = new Button { Text = "저장", AutoSize = true };
+        var close = new Button { Text = "닫기", AutoSize = true };
+        save.Click += (_, _) => Save();
+        close.Click += (_, _) => Close();
+        var usedText = "쓰는 게임 장면: " + (usedBy.Count > 0 ? string.Join(", ", usedBy) : "(없음)");
+        var used = new Label
+        {
+            Text = usedText, Dock = DockStyle.Fill, AutoSize = false, AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleRight, Margin = new Padding(12, 0, 6, 0),
+        };
+        new ToolTip().SetToolTip(used, usedText);   // 말줄임일 때 전체 이름(폼과 함께 해제됨)
+        var top = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, RowCount = 1, Padding = new Padding(3),
+        };
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        top.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        top.Controls.Add(tools, 0, 0);
+        top.Controls.Add(used, 1, 0);
+        top.Controls.Add(save, 2, 0);
+        top.Controls.Add(close, 3, 0);
+
+        // 왼쪽: 스냅샷(오른쪽 묶음 목록과 같은 비율로 늘어남)
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         // 오른쪽: 묶음 목록
         var add = new Button { Text = "+ 묶음 추가 ▼", AutoSize = true };
@@ -97,23 +124,17 @@ public sealed class DetectSettingsForm : Form
         right.Controls.Add(addBar);
         _groupsPanel.SizeChanged += (_, _) => ResizeGroups();
 
-        // 아래: 쓰는 장면, 상태, 저장·닫기
-        var save = new Button { Text = "저장", AutoSize = true };
-        var close = new Button { Text = "닫기", AutoSize = true };
-        save.Click += (_, _) => Save();
-        close.Click += (_, _) => Close();
-        var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = false };
-        bottom.Controls.Add(new Label
-        {
-            Text = "쓰는 게임 장면: " + (usedBy.Count > 0 ? string.Join(", ", usedBy) : "(없음)"),
-            AutoSize = true, Margin = new Padding(6, 7, 12, 3),
-        });
-        bottom.Controls.Add(_status);
-        bottom.Controls.Add(save);
-        bottom.Controls.Add(close);
+        right.Dock = DockStyle.Fill;
+        _view.Dock = DockStyle.Fill;
+        body.Controls.Add(_view, 0, 0);
+        body.Controls.Add(right, 1, 0);
 
-        Controls.Add(right);
-        Controls.Add(left);
+        // 맨 아래: 상태 줄
+        var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = false };
+        bottom.Controls.Add(_status);
+
+        Controls.Add(body);
+        Controls.Add(top);
         Controls.Add(bottom);
         CancelButton = close;
 
