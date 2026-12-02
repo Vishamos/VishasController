@@ -77,7 +77,7 @@
 
 | 항목 | 내용 | 구분 | 근거 |
 |---|---|---|---|
-| 6.1 메시지 | 컨트롤러 → Synapse → Vishamos로 가는 감지 결과 메시지(묶음 이름, 항목 보낼 값 또는 `null`). 형식은 이 명세에서 정하지 않고 VishaSynapse 규약에 제안했다(VishaSynapse-#20, `detect.state` 안) | 확정 | CLAUDE.md 안전 규칙 2, controller-design "서버 쪽 결정 필요 여부" |
+| 6.1 메시지 | 컨트롤러 → Synapse → Vishamos로 가는 감지 결과 메시지(묶음 이름, 항목 보낼 값 또는 `null`). 형식은 이 명세에서 정하지 않고 VishaSynapse 규약에 제안했다(VishaSynapse-#20, `detect.state` 안). Vishamos 받는 쪽은 Vishamos-#10 | 확정 | CLAUDE.md 안전 규칙 2, controller-design "서버 쪽 결정 필요 여부" |
 | 6.2 Vishamos 준비 | Vishamos는 감지 결과보다 먼저 캐릭터 모드와 애니메이터 종류를 받는다(프리셋 적용) | 확정(대화) | 2026-12-02 시나리오. 순서 보장은 프리셋 명세 몫 |
 | 6.3 Synapse 끊김 | Synapse에 연결돼 있지 않으면 보내지 않고 버린다. 다시 연결되면 현재 확정 값을 한 번 보낸다 | AI 제안 | 2026-12-02 승인 |
 | 6.4 Vishamos 없음 | Vishamos(11)가 접속해 있지 않아 서버가 404를 돌려주면 로그에 남기지 않고 무시한다 | AI 제안 | 규약 §5b(`log`의 404 무시와 같음). 2026-12-02 승인 |
