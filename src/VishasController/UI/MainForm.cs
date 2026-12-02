@@ -13,6 +13,8 @@ public sealed class MainForm : Form
     readonly TabPage _chzzkPage;
     readonly TabPage _synapsePage;
     readonly TabPage _vishamosPage;
+    readonly TabPage _obsPage;
+    readonly ObsTab _obs = new();
     readonly Dictionary<TabPage, Color> _dots = new();   // 없는 탭(로그)은 점을 그리지 않는다
     readonly SynapsePage _synapse = new();
     readonly ChatTab _chat = new();
@@ -24,6 +26,9 @@ public sealed class MainForm : Form
 
     /// <summary>모듈 줄의 ⏻를 눌렀을 때</summary>
     public event Action<Module>? ModuleRunRequested;
+
+    /// <summary>OBS 탭의 "⚙ 연결 설정"을 눌렀을 때</summary>
+    public event Action? ObsSettingsRequested;
 
     /// <summary>치지직 탭의 "치지직 연동"을 눌렀을 때</summary>
     public event Action? ChzzkAuthRequested;
@@ -55,7 +60,7 @@ public sealed class MainForm : Form
         _tabs.DrawItem += DrawTab;
 
         _synapsePage = AddPage("시냅스", _synapse, dot: TrayIcons.ColorOf(Health.Warning));
-        AddPage("OBS", new ObsTab(), dot: TrayIcons.PendingColor);
+        _obsPage = AddPage("OBS", _obs, dot: TrayIcons.ColorOf(Health.Error));
         _chzzkPage = AddPage("치지직", _chat, dot: TrayIcons.ColorOf(Health.Error));
         _vishamosPage = AddPage("비샤모스", _vishamos, dot: TrayIcons.PendingColor);
         AddPage("로그", _log, dot: null);
@@ -67,6 +72,7 @@ public sealed class MainForm : Form
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
         _synapse.RunClicked += m => ModuleRunRequested?.Invoke(m);
         _chat.AuthClicked += () => ChzzkAuthRequested?.Invoke();
+        _obs.SettingsClicked += () => ObsSettingsRequested?.Invoke();
 
         Controls.Add(_tabs);
     }
@@ -94,6 +100,13 @@ public sealed class MainForm : Form
 
     /// <summary>치지직 탭 "치지직 연동" 버튼을 켜거나 끈다(인증 URL이 있을 때만 켬).</summary>
     public void SetChzzkAuth(bool available) => _chat.SetAuthAvailable(available);
+
+    /// <summary>OBS 탭 점과 상태 글자를 바꾼다(명세 08 §2.5).</summary>
+    public void SetObs(ObsLink link)
+    {
+        SetDot(_obsPage, link switch { ObsLink.Connected => Health.Ok, ObsLink.Connecting => Health.Warning, _ => Health.Error });
+        _obs.SetLink(link);
+    }
 
     /// <summary>치지직 탭 점을 바꾼다.</summary>
     public void SetChzzk(Health health) => SetDot(_chzzkPage, health);

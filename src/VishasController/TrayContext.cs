@@ -32,6 +32,7 @@ public sealed class TrayContext : ApplicationContext
     readonly Queue<DateTime> _crashTimes = new();   // 다시 켜는 종료 코드(1 등)로 끝난 시각
 
     SynapseClient? _client;
+    readonly ObsConnection _obs = new();   // OBS 직접 연결(명세 08 §2)
     LinkState _link = LinkState.Stopped;
     string _linkDetail = "";
     ChzzkState _chzzk = ChzzkState.Unknown;
@@ -69,6 +70,9 @@ public sealed class TrayContext : ApplicationContext
         _autoRunPending = _settings.Synapse.AutoRun;
         _mainForm.ModuleRunRequested += m => { if (m == Module.Synapse) OnSynapseRun(); };   // 바디·페이스 ⏻는 Proc-1
         _mainForm.ChzzkAuthRequested += OpenAuthUrl;
+        _mainForm.ObsSettingsRequested += OpenObsSettings;
+        _obs.LinkChanged += link => _ui.Post(_ => _mainForm.SetObs(link), null);
+        _obs.LogEmitted += text => _ui.Post(_ => _mainForm.AddLog(Module.Obs, text), null);
         _mainForm.VishamosConfigGetRequested += () => _ = SendVishamosAsync(c => c.RequestVishamosConfigAsync());
         _mainForm.VishamosConfigSetRequested += data => _ = SendVishamosAsync(c => c.SetVishamosConfigAsync(data));
 
@@ -105,7 +109,27 @@ public sealed class TrayContext : ApplicationContext
         _balloonTimer.Tick += (_, _) => FlushPendingBalloon();
 
         StartClient();
+        _obs.Start(_settings.Obs.Url, () => EnvFile.Get(EnvFile.ObsPasswordKey));
         Refresh();
+    }
+
+    /// <summary>OBS 탭 "⚙ 연결 설정": 저장하면 끊고 바로 다시 연결한다(명세 08 §2.1·§2.4a).</summary>
+    async void OpenObsSettings()
+    {
+        using var dialog = new ObsSettingsForm(_settings.Obs.Url);
+        if (dialog.ShowDialog(_mainForm) != DialogResult.OK) return;
+        try
+        {
+            _settings.Obs.Url = dialog.Url;
+            _settings.Save();
+            await _obs.RestartAsync(dialog.Url, () => EnvFile.Get(EnvFile.ObsPasswordKey));
+        }
+        catch (Exception ex)
+        {
+            // 파일 쓰기 실패 등. 경로·비밀번호가 섞일 수 있어 예외 종류만 보여 준다.
+            MessageBox.Show(_mainForm, $"설정을 저장하지 못했습니다. ({ex.GetType().Name})", "OBS 연결 설정",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     void ToggleBalloon()
@@ -704,6 +728,7 @@ public sealed class TrayContext : ApplicationContext
         _exiting = true;
         _balloonTimer.Stop();
         if (_client != null) await _client.StopAsync();
+        await _obs.StopAsync();
         _server.Detach();   // 서버는 끄지 않는다(명세 03 §4.3)
         _vishamosProcess.Detach();   // Vishamos도 끄지 않는다(명세 05 §1.9)
         _tray.Visible = false;

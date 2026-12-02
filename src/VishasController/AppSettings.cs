@@ -18,9 +18,13 @@ public sealed class AppSettings
     public ModuleSettings Body { get; set; } = new();
     public ModuleSettings Face { get; set; } = new();
     public ModuleSettings Vishamos { get; set; } = new();   // Path만 쓴다(명세 06 §2)
+    public ObsSettings Obs { get; set; } = new();           // OBS 직접 연결(명세 08 §2). 비밀번호는 .env
 
     static readonly string Dir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VishaSTD", "controller");
+    /// <summary>settings.json·.env가 있는 폴더</summary>
+    public static string DirPath => Dir;
+
     static readonly string FilePath = Path.Combine(Dir, "settings.json");
     // 옛 위치(UI-5까지). 새 위치에 파일이 없을 때 한 번 복사해 온다. 옛 파일은 지우지 않는다.
     static readonly string OldFilePath = Path.Combine(
@@ -49,6 +53,8 @@ public sealed class AppSettings
                 s.Body ??= new();
                 s.Face ??= new();
                 s.Vishamos ??= new();
+                s.Obs ??= new();
+                if (string.IsNullOrWhiteSpace(s.Obs.Url) || !TryParseServerUrl(s.Obs.Url, out _)) s.Obs.Url = ObsSettings.DefaultUrl;
                 s.Vishamos.Path ??= "";   // "Path": null이면 Refresh마다 예외가 나지 않게
                 return s;
             }
@@ -84,6 +90,13 @@ public sealed class AppSettings
         uri = null!;
         return false;
     }
+}
+
+/// <summary>OBS 직접 연결 설정(명세 08 §2.2). 비밀번호는 여기 두지 않고 .env의 OBS_PASSWORD에 둔다.</summary>
+public sealed class ObsSettings
+{
+    public const string DefaultUrl = "ws://127.0.0.1:4455";   // obs-websocket 기본 포트
+    public string Url { get; set; } = DefaultUrl;
 }
 
 /// <summary>모듈 하나의 ⚙️ 설정.</summary>
