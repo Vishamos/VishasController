@@ -6,6 +6,9 @@ namespace VishasController.Net;
 /// <summary>OBS 소켓 연결 상태(명세 08 §2.5). 화면의 "연결됨 / 연결 중 / 연결 안 됨".</summary>
 public enum ObsLink { Connecting, Connected, Disconnected }
 
+/// <summary>OBS 장면 하나(sceneUuid와 이름)</summary>
+public sealed record ObsSceneInfo(string Uuid, string Name);
+
 /// <summary>
 /// OBS 직접 연결 관리(명세 08 §2). 연결이 끊기거나 실패하면 다시 연결한다:
 /// 1초부터 2배씩 최대 30초(명세 01 §2.5와 같음, 연결에 성공한 뒤 끊기면 1초부터), 인증 실패는 60초마다(명세 01 §2.7 방식).
@@ -39,6 +42,28 @@ public sealed class ObsConnection
     {
         var c = _client ?? throw new InvalidOperationException("OBS에 연결돼 있지 않음");
         return c.RequestAsync(type, data, ct);
+    }
+
+    /// <summary>장면 목록(OBS 목록 순서)과 방송 중인 장면의 sceneUuid(명세 08 §3.1). sceneUuid가 없는 장면은 뺀다.</summary>
+    public async Task<(IReadOnlyList<ObsSceneInfo> Scenes, string? ProgramUuid)> GetSceneListAsync(CancellationToken ct)
+    {
+        var d = await RequestAsync("GetSceneList", null, ct);
+        var list = new List<(int Index, ObsSceneInfo Scene)>();
+        if (d.ValueKind == JsonValueKind.Object && d.TryGetProperty("scenes", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var s in arr.EnumerateArray())
+            {
+                var uuid = s.TryGetProperty("sceneUuid", out var u) && u.ValueKind == JsonValueKind.String ? u.GetString() : null;
+                var name = s.TryGetProperty("sceneName", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+                if (string.IsNullOrEmpty(uuid)) continue;
+                var index = s.TryGetProperty("sceneIndex", out var i) && i.TryGetInt32(out var iv) ? iv : 0;
+                list.Add((index, new ObsSceneInfo(uuid, name ?? "")));
+            }
+        }
+        var program = d.ValueKind == JsonValueKind.Object && d.TryGetProperty("currentProgramSceneUuid", out var p)
+            && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
+        // obs-websocket은 sceneIndex 0이 OBS 화면의 맨 아래 장면이라 내림차순으로 OBS 화면과 맞춘다
+        return (list.OrderByDescending(x => x.Index).Select(x => x.Scene).ToList(), program);
     }
 
     /// <param name="getPassword">연결을 시도할 때마다 불러 비밀번호를 새로 얻는다(명세 08 §2.3)</param>

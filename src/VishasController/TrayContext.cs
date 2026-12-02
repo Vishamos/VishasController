@@ -71,7 +71,24 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.ModuleRunRequested += m => { if (m == Module.Synapse) OnSynapseRun(); };   // 바디·페이스 ⏻는 Proc-1
         _mainForm.ChzzkAuthRequested += OpenAuthUrl;
         _mainForm.ObsSettingsRequested += OpenObsSettings;
-        _obs.LinkChanged += link => _ui.Post(_ => _mainForm.SetObs(link), null);
+        _obs.LinkChanged += link =>
+        {
+            _ui.Post(_ => _mainForm.SetObs(link), null);
+            if (link == ObsLink.Connected) _ = RefreshObsScenesAsync();
+            else
+            {
+                Interlocked.Increment(ref _obsSceneSeq);   // 늦게 온 목록이 끊긴 뒤 화면을 덮지 않게
+                _ui.Post(_ => ApplyObsScenes([], null), null);
+            }
+        };
+        _obs.EventReceived += (type, data) =>
+        {
+            // 장면 바뀜·이름 변경·추가·삭제는 목록을 다시 받아 반영한다(명세 08 §3.1, §3.7)
+            if (type is "CurrentProgramSceneChanged" or "SceneNameChanged" or "SceneListChanged" or "SceneCreated" or "SceneRemoved")
+                _ = RefreshObsScenesAsync();
+        };
+        _mainForm.ObsSceneKindChosen += OnObsSceneKindChosen;
+        _mainForm.ObsSceneWatchChosen += OnObsSceneWatchChosen;
         _obs.LogEmitted += text => _ui.Post(_ => _mainForm.AddLog(Module.Obs, text), null);
         _mainForm.VishamosConfigGetRequested += () => _ = SendVishamosAsync(c => c.RequestVishamosConfigAsync());
         _mainForm.VishamosConfigSetRequested += data => _ = SendVishamosAsync(c => c.SetVishamosConfigAsync(data));
@@ -111,6 +128,66 @@ public sealed class TrayContext : ApplicationContext
         StartClient();
         _obs.Start(_settings.Obs.Url, () => EnvFile.Get(EnvFile.ObsPasswordKey));
         Refresh();
+    }
+
+    int _obsSceneSeq;                                   // 가장 최근 목록 요청만 반영하려는 번호
+    IReadOnlyList<ObsSceneInfo> _obsScenes = [];        // UI 스레드에서만 접근
+    string? _obsProgramUuid;
+
+    /// <summary>OBS 장면 목록을 받아 화면에 반영한다. 끊김 등으로 실패하면 다음 이벤트·연결 때 다시 한다.</summary>
+    async Task RefreshObsScenesAsync()
+    {
+        var seq = Interlocked.Increment(ref _obsSceneSeq);
+        try
+        {
+            var (scenes, program) = await _obs.GetSceneListAsync(CancellationToken.None);
+            _ui.Post(_ => { if (seq == Volatile.Read(ref _obsSceneSeq)) ApplyObsScenes(scenes, program); }, null);
+        }
+        catch (Exception) { /* 연결 끊김·응답 없음 */ }
+    }
+
+    void ApplyObsScenes(IReadOnlyList<ObsSceneInfo> scenes, string? programUuid)
+    {
+        _obsScenes = scenes;
+        _obsProgramUuid = programUuid;
+        // 이름이 바뀐 장면은 저장된 표시 이름만 고친다(명세 08 §3.7)
+        var renamed = false;
+        foreach (var s in scenes)
+            if (_settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Name != s.Name) { set.Name = s.Name; renamed = true; }
+        if (renamed) SaveObsScenes();
+        _mainForm.SetObsScenes(_obsScenes, _obsProgramUuid, _settings.Obs.Scenes);
+    }
+
+    void OnObsSceneKindChosen(string uuid, ObsSceneKind kind)
+    {
+        var scenes = _settings.Obs.Scenes;
+        if (!scenes.TryGetValue(uuid, out var set))
+            scenes[uuid] = set = new ObsSceneSetting { Name = _obsScenes.FirstOrDefault(s => s.Uuid == uuid)?.Name ?? "" };
+        set.Kind = kind;
+        if (kind != ObsSceneKind.Game) set.Watch = null;
+        if (kind != ObsSceneKind.Watcher)
+            foreach (var other in scenes.Values.Where(o => o.Watch == uuid)) other.Watch = null;   // 감시용이 아니게 된 장면을 가리키던 연결을 푼다
+        SaveObsScenes();
+        _mainForm.SetObsScenes(_obsScenes, _obsProgramUuid, scenes);
+    }
+
+    void OnObsSceneWatchChosen(string uuid, string? watchUuid)
+    {
+        if (!_settings.Obs.Scenes.TryGetValue(uuid, out var set) || set.Kind != ObsSceneKind.Game) return;
+        set.Watch = watchUuid;
+        SaveObsScenes();
+        _mainForm.SetObsScenes(_obsScenes, _obsProgramUuid, _settings.Obs.Scenes);
+    }
+
+    void SaveObsScenes()
+    {
+        try { _settings.Save(); }
+        catch (Exception ex)
+        {
+            // 경로가 섞일 수 있어 예외 종류만 보여 준다.
+            MessageBox.Show(_mainForm, $"설정을 저장하지 못했습니다. ({ex.GetType().Name})", "OBS 장면",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     /// <summary>OBS 탭 "⚙ 연결 설정": 저장하면 끊고 바로 다시 연결한다(명세 08 §2.1·§2.4a).</summary>

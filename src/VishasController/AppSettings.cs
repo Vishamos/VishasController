@@ -54,6 +54,7 @@ public sealed class AppSettings
                 s.Face ??= new();
                 s.Vishamos ??= new();
                 s.Obs ??= new();
+                s.Obs.Scenes = s.Obs.Scenes?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value) ?? new();
                 if (string.IsNullOrWhiteSpace(s.Obs.Url) || !TryParseServerUrl(s.Obs.Url, out _)) s.Obs.Url = ObsSettings.DefaultUrl;
                 s.Vishamos.Path ??= "";   // "Path": null이면 Refresh마다 예외가 나지 않게
                 return s;
@@ -97,6 +98,21 @@ public sealed class ObsSettings
 {
     public const string DefaultUrl = "ws://127.0.0.1:4455";   // obs-websocket 기본 포트
     public string Url { get; set; } = DefaultUrl;
+
+    /// <summary>장면 종류·감시 장면 연결. 키는 OBS 장면의 sceneUuid(명세 08 §3.6)</summary>
+    public Dictionary<string, ObsSceneSetting> Scenes { get; set; } = new();
+}
+
+/// <summary>장면 종류(명세 08 §3.2). 순서는 화면 콤보 상자 순서와 같다.</summary>
+public enum ObsSceneKind { General, Game, Watcher }
+
+/// <summary>장면 하나의 설정(명세 08 §3.6).</summary>
+public sealed class ObsSceneSetting
+{
+    public string Name { get; set; } = "";   // 표시용. 이름이 바뀌면 고친다(§3.7)
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+    public ObsSceneKind Kind { get; set; } = ObsSceneKind.General;
+    public string? Watch { get; set; }       // 종류가 게임일 때 고른 감시 장면의 sceneUuid
 }
 
 /// <summary>모듈 하나의 ⚙️ 설정.</summary>

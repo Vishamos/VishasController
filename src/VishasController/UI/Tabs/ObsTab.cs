@@ -11,13 +11,58 @@ public sealed class ObsTab : UserControl
     readonly Label _dot = new() { Text = "●", AutoSize = true, Margin = new Padding(3, 6, 0, 3) };
     readonly Label _status = new() { AutoSize = true, Margin = new Padding(3, 6, 12, 3) };
 
+    // 장면 목록(명세 08 §3.1). 종류·감시 장면은 목록에서 고른 줄을 아래 칸에서 바꾼다.
+    readonly ListView _list = new()
+    {
+        Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false,
+    };
+    readonly ComboBox _kind = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90 };
+    readonly ComboBox _watch = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
+    readonly FlowLayoutPanel _editor = new() { Dock = DockStyle.Bottom, AutoSize = true, Enabled = false };
+    IReadOnlyList<ObsSceneInfo> _scenes = [];
+    IReadOnlyDictionary<string, ObsSceneSetting> _settings = new Dictionary<string, ObsSceneSetting>();
+    bool _updating;   // 코드가 목록·콤보 상자를 채우는 동안 선택 이벤트를 무시한다
+
+    sealed record Choice(string? Uuid, string Text)
+    {
+        public override string ToString() => Text;
+    }
+
     /// <summary>"⚙ 연결 설정"을 눌렀을 때</summary>
     public event Action? SettingsClicked;
+
+    /// <summary>장면 종류를 골랐을 때(sceneUuid, 종류)</summary>
+    public event Action<string, ObsSceneKind>? SceneKindChosen;
+
+    /// <summary>게임 장면의 감시 장면을 골랐을 때(sceneUuid, 감시 장면 sceneUuid 또는 null)</summary>
+    public event Action<string, string?>? SceneWatchChosen;
 
     public ObsTab()
     {
         var scenes = new GroupBox { Text = "장면", Dock = DockStyle.Fill };
-        scenes.Controls.Add(new ListBox { Dock = DockStyle.Fill, Enabled = false });
+        _list.Columns.Add("장면", 220);
+        _list.Columns.Add("종류", 70);
+        _list.Columns.Add("감시 장면", 180);
+        _list.SelectedIndexChanged += (_, _) => { if (!_updating) LoadEditor(); };
+        scenes.Controls.Add(_list);
+
+        _kind.Items.AddRange(["일반", "게임", "감시용"]);   // ObsSceneKind 순서
+        _kind.SelectedIndexChanged += (_, _) =>
+        {
+            if (_updating || SelectedUuid is not { } uuid || _kind.SelectedIndex < 0) return;
+            SceneKindChosen?.Invoke(uuid, (ObsSceneKind)_kind.SelectedIndex);
+        };
+        _watch.SelectedIndexChanged += (_, _) =>
+        {
+            if (_updating || SelectedUuid is not { } uuid || _watch.SelectedItem is not Choice c) return;
+            SceneWatchChosen?.Invoke(uuid, c.Uuid);
+        };
+        _editor.Controls.Add(new Label { Text = "종류", AutoSize = true, Margin = new Padding(3, 7, 0, 3) });
+        _editor.Controls.Add(_kind);
+        _editor.Controls.Add(new Label { Text = "감시 장면", AutoSize = true, Margin = new Padding(12, 7, 0, 3) });
+        _editor.Controls.Add(_watch);
+        scenes.Controls.Add(_editor);
+
         var sceneButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
         sceneButtons.Controls.Add(new Button { Text = "전환", AutoSize = true, Enabled = false });
         scenes.Controls.Add(sceneButtons);
@@ -39,6 +84,69 @@ public sealed class ObsTab : UserControl
         Controls.Add(top);   // 나중에 넣은 것이 먼저 배치되어 맨 위에 온다
 
         SetLink(ObsLink.Disconnected);
+    }
+
+    string? SelectedUuid => _list.SelectedItems.Count > 0 ? _list.SelectedItems[0].Tag as string : null;
+
+    static string KindText(ObsSceneKind kind) => kind switch { ObsSceneKind.Game => "게임", ObsSceneKind.Watcher => "감시용", _ => "일반" };
+
+    ObsSceneSetting? SettingOf(string uuid) => _settings.TryGetValue(uuid, out var s) ? s : null;
+
+    /// <summary>장면 목록을 다시 그린다. 방송 중인 장면에는 표시를 붙이고, 같은 장면이 선택돼 있었으면 유지한다(명세 08 §3.1).</summary>
+    public void SetScenes(IReadOnlyList<ObsSceneInfo> scenes, string? programUuid, IReadOnlyDictionary<string, ObsSceneSetting> settings)
+    {
+        _scenes = scenes;
+        _settings = settings;
+        var selected = SelectedUuid;
+        _updating = true;
+        try
+        {
+            _list.BeginUpdate();
+            _list.Items.Clear();
+            foreach (var s in scenes)
+            {
+                var set = SettingOf(s.Uuid);
+                var kind = set?.Kind ?? ObsSceneKind.General;
+                var watch = "";
+                if (kind == ObsSceneKind.Game && !string.IsNullOrEmpty(set?.Watch))
+                    watch = scenes.FirstOrDefault(x => x.Uuid == set.Watch)?.Name ?? "(없음)";
+                var name = s.Uuid == programUuid ? $"▶ {s.Name} (방송 중)" : s.Name;
+                _list.Items.Add(new ListViewItem([name, KindText(kind), watch]) { Tag = s.Uuid, Selected = s.Uuid == selected });
+            }
+            _list.EndUpdate();
+        }
+        finally { _updating = false; }
+        LoadEditor();
+    }
+
+    // 선택한 장면의 종류·감시 장면을 아래 칸에 채운다. 감시 장면 칸은 종류가 게임일 때만 켠다(§3.3).
+    void LoadEditor()
+    {
+        var uuid = SelectedUuid;
+        _editor.Enabled = uuid != null;
+        _updating = true;
+        try
+        {
+            _watch.Items.Clear();
+            if (uuid == null)
+            {
+                _kind.SelectedIndex = -1;
+                _watch.Enabled = false;
+                return;
+            }
+            var set = SettingOf(uuid);
+            var kind = set?.Kind ?? ObsSceneKind.General;
+            _kind.SelectedIndex = (int)kind;
+            _watch.Items.Add(new Choice(null, "(없음)"));
+            foreach (var s in _scenes)
+                if (SettingOf(s.Uuid)?.Kind == ObsSceneKind.Watcher) _watch.Items.Add(new Choice(s.Uuid, s.Name));
+            var index = 0;
+            for (var i = 1; i < _watch.Items.Count; i++)
+                if (((Choice)_watch.Items[i]!).Uuid == set?.Watch) index = i;
+            _watch.SelectedIndex = index;
+            _watch.Enabled = kind == ObsSceneKind.Game;
+        }
+        finally { _updating = false; }
     }
 
     /// <summary>연결 상태를 점과 글자로 보인다.</summary>

@@ -30,6 +30,12 @@ public sealed class MainForm : Form
     /// <summary>OBS 탭의 "⚙ 연결 설정"을 눌렀을 때</summary>
     public event Action? ObsSettingsRequested;
 
+    /// <summary>OBS 탭에서 장면 종류를 골랐을 때(sceneUuid, 종류)</summary>
+    public event Action<string, ObsSceneKind>? ObsSceneKindChosen;
+
+    /// <summary>OBS 탭에서 게임 장면의 감시 장면을 골랐을 때(sceneUuid, 감시 장면 sceneUuid 또는 null)</summary>
+    public event Action<string, string?>? ObsSceneWatchChosen;
+
     /// <summary>치지직 탭의 "치지직 연동"을 눌렀을 때</summary>
     public event Action? ChzzkAuthRequested;
 
@@ -73,6 +79,8 @@ public sealed class MainForm : Form
         _synapse.RunClicked += m => ModuleRunRequested?.Invoke(m);
         _chat.AuthClicked += () => ChzzkAuthRequested?.Invoke();
         _obs.SettingsClicked += () => ObsSettingsRequested?.Invoke();
+        _obs.SceneKindChosen += (uuid, kind) => ObsSceneKindChosen?.Invoke(uuid, kind);
+        _obs.SceneWatchChosen += (uuid, watch) => ObsSceneWatchChosen?.Invoke(uuid, watch);
 
         Controls.Add(_tabs);
     }
@@ -107,6 +115,10 @@ public sealed class MainForm : Form
         SetDot(_obsPage, link switch { ObsLink.Connected => Health.Ok, ObsLink.Connecting => Health.Warning, _ => Health.Error });
         _obs.SetLink(link);
     }
+
+    /// <summary>OBS 탭 장면 목록을 바꾼다(명세 08 §3.1).</summary>
+    public void SetObsScenes(IReadOnlyList<ObsSceneInfo> scenes, string? programUuid, IReadOnlyDictionary<string, ObsSceneSetting> settings) =>
+        _obs.SetScenes(scenes, programUuid, settings);
 
     /// <summary>치지직 탭 점을 바꾼다.</summary>
     public void SetChzzk(Health health) => SetDot(_chzzkPage, health);
