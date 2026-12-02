@@ -2,8 +2,8 @@
 
 ## 현재 진행 (갱신: 2026-12-02)
 - 진행 중: 화면 감지 — 다음 Mod-7 (새 세션에서 Developer)
-- 마지막 완료: Mod-6 OBS 탭 장면 목록(72885ee, 화면 확인 완료). `AppSettings.cs` 변경이라 push 전 security 필요
-- 대기: Mod-9 ← VishaSynapse-#20(`detect.state` 규약 등록)
+- 마지막 완료: Mod-6 OBS 탭 장면 목록(72885ee, 화면 확인 완료). push 전 security 통과(.private/security/2026-12-02_1540.md), push는 사용자
+- 대기: 없음. VishaSynapse-#20(`detect.state` 규약 등록)은 기다리지 않고 따라 맞춘다(기기 사이 중계는 서버가 `type`을 보지 않음)
 - 다음: Mod-7 → Mod-8 → Mod-9, Net-1
 
 ## 영역
@@ -23,7 +23,7 @@ Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(�
 ## Mod. 모듈 기능
 - [ ] Mod-7 [P1] OpenCvSharp 추가, 비교·판정 엔진, `detect.json`·PNG 읽고 쓰기 — 기획: 없음(사용자 요청) / 명세: 08 §1.5, §4, §5.3∼5.4
 - [ ] Mod-8 [P1] 감지 설정 창(스냅샷·영역·캡처·판정 값·보낼 값·실시간 점수) — 기획: 없음(사용자 요청) / 명세: 08 §7
-- [ ] Mod-9 [P1] 감지 실행(시작·멈춤·캡처 반복·`detect.state` 보내기) — 기획: 없음(사용자 요청) / 명세: 08 §5, §6 / 이슈: VishaSynapse-#20, Vishamos-#10 (보류 대기: 규약 등록)
+- [ ] Mod-9 [P1] 감지 실행(시작·멈춤·캡처 반복·`detect.state` 보내기) — 기획: 없음(사용자 요청) / 명세: 08 §5, §6 / 이슈: VishaSynapse-#20, Vishamos-#10 (규약 등록 전 선구현, 등록 판과 다르면 맞춘다)
 - [ ] Mod-1 [P2] ▶️/⏹️ 기능 켜기·끄기(예: 페이스 검사) — 기획: `[vc-module]` / 명세: 05 §1.2 (보류 대기: 서버 제어 메시지)
 - [ ] Mod-3 [P2] 보정을 전역 단축키에 연결 #4 — 기획: 없음(사용자 요청 2026-11-30) / 명세: 작성 전 (UI-6과 함께, 보류 대기: 프리셋 적용이 먼저)
 - [ ] Mod-4 [P2] Vishamos `away` 토글, 게임 프리셋(`character`·`action_keys`·`set_keys`를 한 `config.set`으로) #4 — 기획: 없음(Vishamos 요청, #4 댓글) / 명세: 작성 전 (보류 대기: 프리셋 적용 03 §3.2가 먼저)
