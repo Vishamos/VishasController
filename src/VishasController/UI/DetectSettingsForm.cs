@@ -105,11 +105,8 @@ public sealed class DetectSettingsForm : Form
         top.Controls.Add(save, 2, 0);
         top.Controls.Add(close, 3, 0);
 
-        // 왼쪽: 스냅샷(오른쪽 묶음 목록과 같은 비율로 늘어남)
-        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
-        body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        // 왼쪽 스냅샷 | 조절 막대(§7.0a) | 오른쪽 묶음. 창 크기가 바뀌면 스냅샷 쪽만 늘고 줄어든다
+        var body = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel2 };
 
         // 오른쪽: 묶음 목록
         var add = new Button { Text = "+ 묶음 추가 ▼", AutoSize = true };
@@ -126,8 +123,16 @@ public sealed class DetectSettingsForm : Form
 
         right.Dock = DockStyle.Fill;
         _view.Dock = DockStyle.Fill;
-        body.Controls.Add(_view, 0, 0);
-        body.Controls.Add(right, 1, 0);
+        body.Panel1.Controls.Add(_view);
+        body.Panel2.Controls.Add(right);
+        // 최소 폭·막대 위치는 컨트롤 크기가 정해진 뒤에 넣어야 예외가 나지 않는다. 막대 위치는 저장하지 않고 매번 55%
+        Load += (_, _) =>
+        {
+            body.Panel2MinSize = LogicalToDeviceUnits(Panel2MinWidth);
+            body.Panel1MinSize = LogicalToDeviceUnits(300);
+            var max = body.Width - body.Panel2MinSize - body.SplitterWidth;
+            body.SplitterDistance = Math.Clamp(body.Width * 55 / 100, body.Panel1MinSize, Math.Max(body.Panel1MinSize, max));
+        };
 
         // 맨 아래: 상태 줄
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = false };
@@ -531,6 +536,7 @@ public sealed class DetectSettingsForm : Form
     }
 
     const int PreviewHeight = 32;
+    const int Panel2MinWidth = 480;   // 판정 줄 한 줄(연속·최소 점수·최소 차이·판정 글자)이 들어가는 폭 + 스크롤바 여유
 
     /// <summary>항목 줄의 기준 이미지 미리보기와 `미캡처`·`다시 캡처` 표시를 메모리 이미지 기준으로 갱신한다(§7.5)</summary>
     void UpdatePreview(DetectItem item)
