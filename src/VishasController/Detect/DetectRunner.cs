@@ -102,7 +102,11 @@ public sealed class DetectRunner
         readonly CancellationTokenSource _cts = new();
         readonly object _gate = new();
         readonly List<Active> _active = new();
+        // 보내기를 한 줄로 세운다. 다시 보내기(Resend)와 루프의 새 값이 겹쳐 예전 값이 늦게 도착하지 않게 한다.
+        // 대기 핸들을 쓰지 않아 Dispose하지 않는다(정리할 관리되지 않는 자원 없음).
+        readonly SemaphoreSlim _sendLock = new(1, 1);
         volatile bool _idleOnExit;
+        volatile bool _stopped;
 
         public string WatchUuid { get; }
         public Task Loop { get; }
@@ -118,21 +122,39 @@ public sealed class DetectRunner
         public void Cancel(bool idle)
         {
             _idleOnExit = idle;
-            _cts.Cancel();
+            _stopped = true;
+            try { _cts.Cancel(); }
+            catch (ObjectDisposedException) { /* 루프가 이미 끝남(설정 읽기 실패 등) */ }
         }
 
         /// <summary>현재 확정 값을 다시 보낸다. 확정된 적이 없는 묶음은 보내지 않는다</summary>
-        public void Resend()
+        public void Resend() => _ = Task.Run(ResendAsync);
+
+        async Task ResendAsync()
         {
-            List<(string, string?)> list;
-            lock (_gate)
-                list = _active.Where(a => !a.Dropped && a.Judge.HasConfirmed).Select(a => (a.Group.Name, ValueOf(a))).ToList();
-            if (list.Count > 0) _ = Task.Run(() => SendAllAsync(list));
+            await _sendLock.WaitAsync();
+            try
+            {
+                if (_stopped) return;   // 멈춘 뒤에는 보내지 않는다(대기 상태 뒤에 예전 값이 가지 않게)
+                // 값은 차례가 온 뒤에 읽는다. 그사이 루프가 새 값을 확정했으면 새 값을 보낸다.
+                List<(string, string?)> list;
+                lock (_gate)
+                    list = _active.Where(a => !a.Dropped && a.Judge.HasConfirmed).Select(a => (a.Group.Name, ValueOf(a))).ToList();
+                await SendListAsync(list);
+            }
+            finally { _sendLock.Release(); }
         }
 
         static string? ValueOf(Active a) => a.Judge.Confirmed is { } c ? a.Group.Items[c].SendValue : null;
 
         async Task SendAllAsync(List<(string Group, string? Value)> list)
+        {
+            await _sendLock.WaitAsync();
+            try { await SendListAsync(list); }
+            finally { _sendLock.Release(); }
+        }
+
+        async Task SendListAsync(List<(string Group, string? Value)> list)
         {
             foreach (var (g, v) in list)
             {
@@ -189,6 +211,7 @@ public sealed class DetectRunner
             {
                 lock (_gate)
                     foreach (var a in _active) foreach (var m in a.Templates) m.Dispose();
+                _cts.Dispose();   // Cancel이 늦게 불려도 ObjectDisposedException을 받아 넘긴다
             }
         }
 
