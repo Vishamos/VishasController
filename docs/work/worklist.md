@@ -1,10 +1,10 @@
 # 작업 목록
 
 ## 현재 진행 (갱신: 2026-12-02)
-- 진행 중: 화면 감지 — 다음 Mod-6 (새 세션에서 Developer)
-- 마지막 완료: Mod-5 OBS 직접 연결(커밋 전 security 통과, 보고서 .private/security/2026-12-02_Mod5.md)
+- 진행 중: 화면 감지 — 다음 Mod-7 (새 세션에서 Developer)
+- 마지막 완료: Mod-6 OBS 탭 장면 목록(72885ee, 화면 확인 완료). `AppSettings.cs` 변경이라 push 전 security 필요
 - 대기: Mod-9 ← VishaSynapse-#20(`detect.state` 규약 등록)
-- 다음: Mod-6 → Mod-7 → Mod-8 → Mod-9, Net-1
+- 다음: Mod-7 → Mod-8 → Mod-9, Net-1
 
 ## 영역
 Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-4, Net-11, UI-14, Mod-10, Admin-5, Proc-6, Test-2
@@ -21,7 +21,6 @@ Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(�
 - [ ] UI-2 [P2] 이모지 이미지 표시(지금은 `:코드:` 글자). security 대상 — 기획: 시작자료 §6 / 명세: 04 §1.6 (보류 대기: 04 §1.6, 03 §1.6)
 
 ## Mod. 모듈 기능
-- [ ] Mod-6 [P1] OBS 탭 장면 목록(종류·감시 장면 고르기, `sceneUuid` 저장, 방송 장면 표시) — 기획: 없음(사용자 요청) / 명세: 08 §3
 - [ ] Mod-7 [P1] OpenCvSharp 추가, 비교·판정 엔진, `detect.json`·PNG 읽고 쓰기 — 기획: 없음(사용자 요청) / 명세: 08 §1.5, §4, §5.3∼5.4
 - [ ] Mod-8 [P1] 감지 설정 창(스냅샷·영역·캡처·판정 값·보낼 값·실시간 점수) — 기획: 없음(사용자 요청) / 명세: 08 §7
 - [ ] Mod-9 [P1] 감지 실행(시작·멈춤·캡처 반복·`detect.state` 보내기) — 기획: 없음(사용자 요청) / 명세: 08 §5, §6 / 이슈: VishaSynapse-#20, Vishamos-#10 (보류 대기: 규약 등록)
