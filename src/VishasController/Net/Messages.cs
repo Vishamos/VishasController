@@ -103,6 +103,14 @@ public static class MessageParser
     public static string ConfigSetJson(int signature, int minutes) =>
         $$$"""{"to":0,"from":{{{signature}}},"type":"config.set","data":{"{{{ShutdownMinutesKey}}}":{{{minutes}}}}}""";
 
+    /// <summary>화면 감지 상태(규약 §5f, 41 → 11). value가 null이면 선택 없음(명세 08 §5.7)</summary>
+    public static string DetectStateJson(int signature, int to, string group, string? value)
+    {
+        var data = new System.Text.Json.Nodes.JsonObject { ["group"] = group, ["value"] = value };
+        var msg = new System.Text.Json.Nodes.JsonObject { ["to"] = to, ["from"] = signature, ["type"] = "detect.state", ["data"] = data };
+        return msg.ToJsonString();
+    }
+
     /// <summary>기기에 설정 요청(규약 §5b, 41 → 기기).</summary>
     public static string DeviceConfigGetJson(int signature, int to) =>
         $$"""{"to":{{to}},"from":{{signature}},"type":"config.get","data":""}""";

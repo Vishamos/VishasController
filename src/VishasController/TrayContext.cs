@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Media;
 using System.Text.Json;
+using VishasController.Detect;
 using VishasController.Net;
 using VishasController.UI;
 using VishasController.UI.Tabs;
@@ -33,6 +34,7 @@ public sealed class TrayContext : ApplicationContext
 
     SynapseClient? _client;
     readonly ObsConnection _obs = new();   // OBS 직접 연결(명세 08 §2)
+    readonly DetectRunner _detect;         // 화면 감지 실행(명세 08 §5·§6)
     LinkState _link = LinkState.Stopped;
     string _linkDetail = "";
     ChzzkState _chzzk = ChzzkState.Unknown;
@@ -92,6 +94,7 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.ObsSceneKindChosen += OnObsSceneKindChosen;
         _mainForm.ObsSceneWatchChosen += OnObsSceneWatchChosen;
         _obs.LogEmitted += text => _ui.Post(_ => _mainForm.AddLog(Module.Obs, text), null);
+        _detect = new DetectRunner(_obs, SendDetectAsync, text => _ui.Post(_ => _mainForm.AddLog(Module.Obs, text), null));
         _mainForm.VishamosConfigGetRequested += () => _ = SendVishamosAsync(c => c.RequestVishamosConfigAsync());
         _mainForm.VishamosConfigSetRequested += data => _ = SendVishamosAsync(c => c.SetVishamosConfigAsync(data));
 
@@ -158,6 +161,16 @@ public sealed class TrayContext : ApplicationContext
             if (_settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Name != s.Name) { set.Name = s.Name; renamed = true; }
         if (renamed) SaveObsScenes();
         _mainForm.SetObsScenes(_obsScenes, _obsProgramUuid, _settings.Obs.Scenes);
+        _detect.Update(_obsProgramUuid, _settings.Obs.Scenes);
+    }
+
+    /// <summary>감지 결과를 Vishamos로 보낸다(백그라운드 스레드에서 불림). Synapse에 등록돼 있지 않으면 버린다(명세 08 §6.3)</summary>
+    async Task<bool> SendDetectAsync(string group, string? value)
+    {
+        var c = _client;
+        if (c == null || _link != LinkState.Registered) return false;
+        _lastVishamosSend = Environment.TickCount64;   // 11이 없어 오는 404는 로그에 남기지 않는다(명세 08 §6.4)
+        return await c.SendDetectStateAsync(group, value);
     }
 
     void OnObsSceneKindChosen(string uuid, ObsSceneKind kind)
@@ -171,6 +184,7 @@ public sealed class TrayContext : ApplicationContext
             foreach (var other in scenes.Values.Where(o => o.Watch == uuid)) other.Watch = null;   // 감시용이 아니게 된 장면을 가리키던 연결을 푼다
         SaveObsScenes();
         _mainForm.SetObsScenes(_obsScenes, _obsProgramUuid, scenes);
+        _detect.Update(_obsProgramUuid, scenes);
     }
 
     void OnObsSceneWatchChosen(string uuid, string? watchUuid)
@@ -179,6 +193,7 @@ public sealed class TrayContext : ApplicationContext
         set.Watch = watchUuid;
         SaveObsScenes();
         _mainForm.SetObsScenes(_obsScenes, _obsProgramUuid, _settings.Obs.Scenes);
+        _detect.Update(_obsProgramUuid, _settings.Obs.Scenes);
     }
 
     bool _makingWatch;   // 감시 장면 만드는 중이면 다시 누른 것을 무시
@@ -243,8 +258,14 @@ public sealed class TrayContext : ApplicationContext
         var usedBy = scenes.Where(kv => kv.Value.Kind == ObsSceneKind.Game && kv.Value.Watch == sceneUuid)
             .Select(kv => _obsScenes.FirstOrDefault(s => s.Uuid == kv.Key)?.Name ?? kv.Value.Name)
             .ToList();
-        using var form = new DetectSettingsForm(sceneUuid, name, usedBy, _obs);
-        form.ShowDialog(_mainForm);
+        // 창이 열려 있는 동안 감지를 멈춘다(동시 캡처 부담·편집 중 전송 방지). 닫으면 저장된 설정으로 이어 간다
+        _detect.Suspend();
+        try
+        {
+            using var form = new DetectSettingsForm(sceneUuid, name, usedBy, _obs);
+            form.ShowDialog(_mainForm);
+        }
+        finally { _detect.Resume(); }
     }
 
     /// <summary>OBS 탭 "⚙ 연결 설정":저장하면 끊고 바로 다시 연결한다(명세 08 §2.1·§2.4a).</summary>
@@ -381,6 +402,7 @@ public sealed class TrayContext : ApplicationContext
             _everRegistered = true;
             _phaseText = null;
             _shutdownSent = false;
+            _detect.ResendCurrent();   // 다시 연결되면 현재 확정 값을 한 번 보낸다(명세 08 §6.3)
         }
         _mainForm.AddLog(Module.Synapse, LinkText());
         // 자동 실행: 먼저 접속해 보고 첫 접속이 실패했을 때만 서버를 띄운다(명세 03 §2.7). 거부(403·409·404)는 실패로 보지 않는다
@@ -861,6 +883,7 @@ public sealed class TrayContext : ApplicationContext
         if (_exiting) return;
         _exiting = true;
         _balloonTimer.Stop();
+        await _detect.StopAsync();   // 대기 상태를 보낼 수 있게 서버 연결보다 먼저 멈춘다
         if (_client != null) await _client.StopAsync();
         await _obs.StopAsync();
         _server.Detach();   // 서버는 끄지 않는다(명세 03 §4.3)

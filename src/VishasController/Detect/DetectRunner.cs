@@ -1,0 +1,245 @@
+using System.Diagnostics;
+using OpenCvSharp;
+using VishasController.Net;
+
+namespace VishasController.Detect;
+
+/// <summary>
+/// 감지 실행(명세 08 §5.1∼5.2, §5.5∼5.8, §6). 방송 장면이 게임 장면이고 감시 장면에 묶음이 있으면
+/// 감시 장면을 100ms마다 캡처해 묶음별로 판정하고, 확정 값이 바뀔 때 Send로 보낸다.
+/// 캡처·판정은 백그라운드 작업에서 돌고, Update·Suspend·Resume은 UI 스레드에서 부른다.
+/// Send·Log는 백그라운드 스레드에서 불린다(받는 쪽이 필요하면 UI로 넘긴다).
+/// </summary>
+public sealed class DetectRunner
+{
+    static readonly TimeSpan Period = TimeSpan.FromMilliseconds(100);   // §4.8
+    static readonly TimeSpan StalledPeriod = TimeSpan.FromSeconds(1);
+    const int StallFailures = 5;   // 캡처 실패가 이만큼 이어지면 감지가 멈춘 것으로 본다(§5.6, §5.8)
+
+    readonly ObsConnection _obs;
+    readonly Func<string, string?, Task<bool>> _send;   // (묶음 이름, 보낼 값 또는 null) → 보냈는가
+    readonly Action<string> _log;
+
+    Session? _session;
+    bool _suspended;
+    string? _programUuid;
+    IReadOnlyDictionary<string, ObsSceneSetting> _scenes = new Dictionary<string, ObsSceneSetting>();
+
+    public DetectRunner(ObsConnection obs, Func<string, string?, Task<bool>> send, Action<string> log)
+    {
+        _obs = obs;
+        _send = send;
+        _log = log;
+    }
+
+    /// <summary>방송 장면이나 장면 설정이 바뀌었을 때(UI 스레드). 감시 장면이 같으면 이어 간다(§5.1)</summary>
+    public void Update(string? programUuid, IReadOnlyDictionary<string, ObsSceneSetting> scenes)
+    {
+        _programUuid = programUuid;
+        _scenes = scenes;
+        Evaluate();
+    }
+
+    /// <summary>설정 창이 열려 있는 동안 감지를 멈춘다(동시 캡처 부담·편집 중 전송 방지). 대기 상태는 보내지 않는다</summary>
+    public void Suspend()
+    {
+        _suspended = true;
+        StopSession(idle: false);
+    }
+
+    /// <summary>설정 창이 닫힌 뒤 저장된 설정을 다시 읽어 이어 간다</summary>
+    public void Resume()
+    {
+        _suspended = false;
+        Evaluate();
+    }
+
+    /// <summary>Synapse에 다시 연결됐을 때 지금 확정 값을 한 번 보낸다(§6.3)</summary>
+    public void ResendCurrent() => _session?.Resend();
+
+    /// <summary>앱 종료: 감지를 멈추고 대기 상태를 보낸 뒤 끝나기를 기다린다(최대 2초)</summary>
+    public async Task StopAsync()
+    {
+        var s = _session;
+        _session = null;
+        if (s == null) return;
+        s.Cancel(idle: true);
+        await Task.WhenAny(s.Loop, Task.Delay(2000));
+    }
+
+    void Evaluate()
+    {
+        if (_suspended) return;
+        string? watch = null;
+        if (_programUuid != null && _scenes.TryGetValue(_programUuid, out var set)
+            && set.Kind == ObsSceneKind.Game && !string.IsNullOrEmpty(set.Watch))
+            watch = set.Watch;
+
+        if (watch == _session?.WatchUuid) return;   // 같은 감시 장면을 쓰는 게임 장면끼리는 이어 간다
+        StopSession(idle: true);
+        if (watch != null) _session = new Session(this, watch);
+    }
+
+    void StopSession(bool idle)
+    {
+        var s = _session;
+        _session = null;
+        s?.Cancel(idle);
+    }
+
+    /// <summary>감시 장면 하나의 감지 한 번(시작부터 멈춤까지). 멈춘 세션은 다시 쓰지 않는다</summary>
+    sealed class Session
+    {
+        sealed class Active
+        {
+            public required DetectGroup Group;
+            public required Mat[] Templates;
+            public required GroupJudge Judge;
+            public bool Dropped;   // 영역이 캔버스 밖 등으로 뺀 묶음(§5.8)
+        }
+
+        readonly DetectRunner _owner;
+        readonly CancellationTokenSource _cts = new();
+        readonly object _gate = new();
+        readonly List<Active> _active = new();
+        volatile bool _idleOnExit;
+
+        public string WatchUuid { get; }
+        public Task Loop { get; }
+
+        public Session(DetectRunner owner, string watchUuid)
+        {
+            _owner = owner;
+            WatchUuid = watchUuid;
+            var ct = _cts.Token;
+            Loop = Task.Run(() => RunAsync(ct));
+        }
+
+        public void Cancel(bool idle)
+        {
+            _idleOnExit = idle;
+            _cts.Cancel();
+        }
+
+        /// <summary>현재 확정 값을 다시 보낸다. 확정된 적이 없는 묶음은 보내지 않는다</summary>
+        public void Resend()
+        {
+            List<(string, string?)> list;
+            lock (_gate)
+                list = _active.Where(a => !a.Dropped && a.Judge.HasConfirmed).Select(a => (a.Group.Name, ValueOf(a))).ToList();
+            if (list.Count > 0) _ = Task.Run(() => SendAllAsync(list));
+        }
+
+        static string? ValueOf(Active a) => a.Judge.Confirmed is { } c ? a.Group.Items[c].SendValue : null;
+
+        async Task SendAllAsync(List<(string Group, string? Value)> list)
+        {
+            foreach (var (g, v) in list)
+            {
+                try { await _owner._send(g, v); }
+                catch (Exception) { /* 보내기 실패는 다음 확정 때 다시 */ }
+            }
+        }
+
+        async Task RunAsync(CancellationToken ct)
+        {
+            try
+            {
+                if (!Load()) return;
+                var failures = 0;
+                var stalled = false;
+                while (!ct.IsCancellationRequested)
+                {
+                    var sw = Stopwatch.StartNew();
+                    Mat? frame = null;
+                    try
+                    {
+                        var bytes = await DetectEngine.CaptureAsync(_owner._obs, WatchUuid, ct);
+                        frame = await Task.Run(() => DetectEngine.Decode(bytes), ct);
+                        if (frame == null) throw new InvalidDataException("프레임을 읽지 못함");
+                        failures = 0;
+                        if (stalled) { stalled = false; _owner._log("화면 감지 다시 시작"); }
+                        var changes = Judge(frame);
+                        if (changes.Count > 0) await SendAllAsync(changes);
+                    }
+                    catch (OperationCanceledException) { break; }
+                    catch (Exception e)
+                    {
+                        // 한 번 실패는 건너뛴다. 이어지면 멈춘 것으로 보고 대기 상태를 보낸다(§5.6, §5.8)
+                        if (++failures == StallFailures)
+                        {
+                            stalled = true;
+                            _owner._log($"화면 감지 멈춤: 감시 장면 캡처 실패({e.GetType().Name})");
+                            await SendIdleAsync();
+                            ResetJudges();
+                        }
+                    }
+                    finally { frame?.Dispose(); }
+
+                    var rest = (stalled ? StalledPeriod : Period) - sw.Elapsed;
+                    if (rest > TimeSpan.Zero)
+                    {
+                        try { await Task.Delay(rest, ct); }
+                        catch (OperationCanceledException) { break; }
+                    }
+                }
+                if (_idleOnExit && !stalled) await SendIdleAsync();
+            }
+            finally
+            {
+                lock (_gate)
+                    foreach (var a in _active) foreach (var m in a.Templates) m.Dispose();
+            }
+        }
+
+        /// <summary>설정과 기준 이미지를 읽어 감지할 묶음을 정한다. 감지할 묶음이 없으면 false</summary>
+        bool Load()
+        {
+            var cfg = DetectStore.Load(WatchUuid);
+            if (cfg == null) { _owner._log("화면 감지 안 함: 감지 설정을 읽지 못함"); return false; }
+            var skipped = new List<string>();
+            foreach (var g in cfg.Groups)
+            {
+                var imgs = g.Items.Count == 0 ? null : DetectStore.ReadGroupImages(WatchUuid, g);
+                if (imgs == null) { skipped.Add(g.Name); continue; }   // 기준 이미지 없음(§5.8)
+                lock (_gate) _active.Add(new Active { Group = g, Templates = imgs, Judge = new GroupJudge(g) });
+            }
+            if (skipped.Count > 0) _owner._log($"화면 감지에서 뺀 묶음(기준 이미지 없음): {string.Join(", ", skipped)}");
+            if (_active.Count == 0) return false;
+            _owner._log("화면 감지 시작");
+            return true;
+        }
+
+        /// <summary>프레임으로 묶음마다 판정하고, 보낼 변경(묶음 이름, 값)을 돌려준다</summary>
+        List<(string, string?)> Judge(Mat frame)
+        {
+            var changes = new List<(string, string?)>();
+            List<string>? dropped = null;
+            lock (_gate)
+            {
+                foreach (var a in _active)
+                {
+                    if (a.Dropped) continue;
+                    var scores = DetectEngine.Score(frame, a.Group, a.Templates);
+                    if (scores == null) { a.Dropped = true; (dropped ??= new()).Add(a.Group.Name); continue; }   // 영역이 캔버스 밖 등
+                    if (a.Judge.Feed(scores)) changes.Add((a.Group.Name, ValueOf(a)));
+                }
+            }
+            if (dropped != null) _owner._log($"화면 감지에서 뺀 묶음(영역 문제): {string.Join(", ", dropped)}");
+            return changes;
+        }
+
+        void ResetJudges()
+        {
+            lock (_gate) foreach (var a in _active) a.Judge.Reset();
+        }
+
+        /// <summary>감지하던 묶음마다 "선택 없음"(null)을 보낸다(§5.6, §5.7)</summary>
+        async Task SendIdleAsync()
+        {
+            List<(string, string?)> list;
+            lock (_gate) list = _active.Where(a => !a.Dropped).Select(a => (a.Group.Name, (string?)null)).ToList();
+            await SendAllAsync(list);
+        }
+    }
+}

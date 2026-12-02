@@ -200,16 +200,7 @@ public sealed class DetectSettingsForm : Form
     // ───────── 스냅샷·캡처 ─────────
 
     /// <summary>감시 장면을 JPG로 받는다(명세 08 §5.2). 실패는 예외</summary>
-    async Task<byte[]> CaptureBytesAsync(CancellationToken ct)
-    {
-        var req = new JsonObject { ["sourceUuid"] = _sceneUuid, ["imageFormat"] = "jpg", ["imageCompressionQuality"] = 90 };
-        var d = await _obs.RequestAsync("GetSourceScreenshot", req, ct);
-        var data = d.ValueKind == JsonValueKind.Object && d.TryGetProperty("imageData", out var v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString() : null;
-        var comma = data?.IndexOf(',') ?? -1;
-        if (data == null || comma < 0) throw new InvalidDataException("imageData 없음");
-        return Convert.FromBase64String(data[(comma + 1)..]);
-    }
+    Task<byte[]> CaptureBytesAsync(CancellationToken ct) => DetectEngine.CaptureAsync(_obs, _sceneUuid, ct);
 
     async Task RefreshSnapshotAsync()
     {

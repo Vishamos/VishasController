@@ -197,6 +197,10 @@ public sealed class SynapseClient
     /// <summary>Vishamos 설정을 바꾼다(config.set). dataJson은 바꿀 키만 담은 JSON 객체. 답은 config.get 형식으로 온다.</summary>
     public Task<bool> SetVishamosConfigAsync(string dataJson) => SendAsync(MessageParser.DeviceConfigSetJson(Signature, VishamosSignature, dataJson));
 
+    /// <summary>화면 감지 상태를 Vishamos(11)로 보낸다(명세 08 §6.1). 등록돼 있지 않으면 false(버림, §6.3)</summary>
+    public Task<bool> SendDetectStateAsync(string group, string? value) =>
+        SendAsync(MessageParser.DetectStateJson(Signature, VishamosSignature, group, value));
+
     async Task<bool> SendAsync(string json)
     {
         var ws = Volatile.Read(ref _ws);

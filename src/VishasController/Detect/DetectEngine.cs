@@ -5,6 +5,18 @@ namespace VishasController.Detect;
 /// <summary>점수 계산(명세 08 §5.3). 묶음 하나의 항목별 점수를 구한다.</summary>
 public static class DetectEngine
 {
+    /// <summary>감시 장면을 JPG로 받는다(명세 08 §5.2). 실패는 예외. 설정 창과 감지 실행이 함께 쓴다</summary>
+    public static async Task<byte[]> CaptureAsync(Net.ObsConnection obs, string sceneUuid, CancellationToken ct)
+    {
+        var req = new System.Text.Json.Nodes.JsonObject { ["sourceUuid"] = sceneUuid, ["imageFormat"] = "jpg", ["imageCompressionQuality"] = 90 };
+        var d = await obs.RequestAsync("GetSourceScreenshot", req, ct);
+        var data = d.ValueKind == System.Text.Json.JsonValueKind.Object && d.TryGetProperty("imageData", out var v)
+            && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+        var comma = data?.IndexOf(',') ?? -1;
+        if (data == null || comma < 0) throw new InvalidDataException("imageData 없음");
+        return Convert.FromBase64String(data[(comma + 1)..]);
+    }
+
     /// <summary>JPG/PNG 바이트를 BGR 이미지로 읽는다. 읽지 못하면 null</summary>
     public static Mat? Decode(byte[] bytes)
     {
