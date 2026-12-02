@@ -21,6 +21,22 @@ public static class ObsSceneBuilder
         "boundsType", "boundsAlignment", "boundsWidth", "boundsHeight",
     ];
 
+    // 새 장면 이름에 쓰는 게임 장면 이름의 최대 글자 수(명세 08 §3.5a)
+    const int MaxGameNameLength = 64;
+
+    /// <summary>OBS에서 받은 장면 이름에서 제어 문자를 빼고 앞뒤 공백을 떼고 길이를 자른다.</summary>
+    internal static string CleanSceneName(string name)
+    {
+        var s = new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        if (s.Length > MaxGameNameLength)
+        {
+            var cut = MaxGameNameLength;
+            if (char.IsHighSurrogate(s[cut - 1])) cut--;   // 이모지 등 두 칸 글자를 반으로 자르지 않는다
+            s = s[..cut].TrimEnd();
+        }
+        return s.Length > 0 ? s : "장면";
+    }
+
     /// <summary>게임 장면의 소스 목록(읽기만)</summary>
     public static async Task<IReadOnlyList<ObsSourceItem>> GetSourcesAsync(ObsConnection obs, string sceneUuid, CancellationToken ct)
     {
@@ -48,7 +64,7 @@ public static class ObsSceneBuilder
     {
         var (scenes, _) = await obs.GetSceneListAsync(ct);
         var taken = scenes.Select(s => s.Name).ToHashSet();
-        var baseName = $"감시_{gameSceneName}";
+        var baseName = $"감시_{CleanSceneName(gameSceneName)}";
         var name = baseName;
         for (var i = 1; taken.Contains(name); i++) name = $"{baseName}_{i}";
 
