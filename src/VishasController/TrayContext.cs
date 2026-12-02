@@ -87,6 +87,7 @@ public sealed class TrayContext : ApplicationContext
             if (type is "CurrentProgramSceneChanged" or "SceneNameChanged" or "SceneListChanged" or "SceneCreated" or "SceneRemoved")
                 _ = RefreshObsScenesAsync();
         };
+        _mainForm.ObsDetectSettingsRequested += OpenDetectSettings;
         _mainForm.ObsSceneKindChosen += OnObsSceneKindChosen;
         _mainForm.ObsSceneWatchChosen += OnObsSceneWatchChosen;
         _obs.LogEmitted += text => _ui.Post(_ => _mainForm.AddLog(Module.Obs, text), null);
@@ -190,7 +191,19 @@ public sealed class TrayContext : ApplicationContext
         }
     }
 
-    /// <summary>OBS 탭 "⚙ 연결 설정": 저장하면 끊고 바로 다시 연결한다(명세 08 §2.1·§2.4a).</summary>
+    /// <summary>OBS 탭 감시용 장면의 "⚙ 감지 설정": 모달 창(명세 08 §7). 창이 열려 있는 동안만 실시간 점수를 낸다.</summary>
+    void OpenDetectSettings(string sceneUuid)
+    {
+        var scenes = _settings.Obs.Scenes;
+        var name = _obsScenes.FirstOrDefault(s => s.Uuid == sceneUuid)?.Name ?? "";
+        var usedBy = scenes.Where(kv => kv.Value.Kind == ObsSceneKind.Game && kv.Value.Watch == sceneUuid)
+            .Select(kv => _obsScenes.FirstOrDefault(s => s.Uuid == kv.Key)?.Name ?? kv.Value.Name)
+            .ToList();
+        using var form = new DetectSettingsForm(sceneUuid, name, usedBy, _obs);
+        form.ShowDialog(_mainForm);
+    }
+
+    /// <summary>OBS 탭 "⚙ 연결 설정":저장하면 끊고 바로 다시 연결한다(명세 08 §2.1·§2.4a).</summary>
     async void OpenObsSettings()
     {
         using var dialog = new ObsSettingsForm(_settings.Obs.Url);

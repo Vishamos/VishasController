@@ -19,6 +19,7 @@ public sealed class ObsTab : UserControl
     readonly ComboBox _kind = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90 };
     readonly ComboBox _watch = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
     readonly FlowLayoutPanel _editor = new() { Dock = DockStyle.Bottom, AutoSize = true, Enabled = false };
+    readonly Button _detect = new() { Text = "⚙ 감지 설정", AutoSize = true, Enabled = false, Margin = new Padding(12, 3, 3, 3) };
     IReadOnlyList<ObsSceneInfo> _scenes = [];
     IReadOnlyDictionary<string, ObsSceneSetting> _settings = new Dictionary<string, ObsSceneSetting>();
     bool _updating;   // 코드가 목록·콤보 상자를 채우는 동안 선택 이벤트를 무시한다
@@ -36,6 +37,9 @@ public sealed class ObsTab : UserControl
 
     /// <summary>게임 장면의 감시 장면을 골랐을 때(sceneUuid, 감시 장면 sceneUuid 또는 null)</summary>
     public event Action<string, string?>? SceneWatchChosen;
+
+    /// <summary>감시용 장면의 "⚙ 감지 설정"을 눌렀을 때(sceneUuid, 명세 08 §7.1)</summary>
+    public event Action<string>? DetectSettingsClicked;
 
     public ObsTab()
     {
@@ -61,6 +65,8 @@ public sealed class ObsTab : UserControl
         _editor.Controls.Add(_kind);
         _editor.Controls.Add(new Label { Text = "감시 장면", AutoSize = true, Margin = new Padding(12, 7, 0, 3) });
         _editor.Controls.Add(_watch);
+        _detect.Click += (_, _) => { if (SelectedUuid is { } uuid) DetectSettingsClicked?.Invoke(uuid); };
+        _editor.Controls.Add(_detect);
         scenes.Controls.Add(_editor);
 
         var sceneButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
@@ -132,6 +138,7 @@ public sealed class ObsTab : UserControl
             {
                 _kind.SelectedIndex = -1;
                 _watch.Enabled = false;
+                _detect.Enabled = false;
                 return;
             }
             var set = SettingOf(uuid);
@@ -145,6 +152,7 @@ public sealed class ObsTab : UserControl
                 if (((Choice)_watch.Items[i]!).Uuid == set?.Watch) index = i;
             _watch.SelectedIndex = index;
             _watch.Enabled = kind == ObsSceneKind.Game;
+            _detect.Enabled = kind == ObsSceneKind.Watcher;
         }
         finally { _updating = false; }
     }
