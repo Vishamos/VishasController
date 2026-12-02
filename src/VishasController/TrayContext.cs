@@ -537,17 +537,27 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>client.list: 표를 통째로 바꾼다.</summary>
     void OnClientList(IReadOnlyList<DeviceConn> conns)
     {
+        var had = DeviceState(SynapseClient.VishamosSignature) != null;
         _devices.Clear();
         foreach (var c in conns) _devices[c.Index] = c;
         _deviceListReceived = true;
+        ResendDetectIfVishamosAppeared(had);
         Refresh();
+    }
+
+    /// <summary>11 연결이 없다가 생겼을 때만 감지 확정 값을 한 번 다시 보낸다(명세 08 §6.3a). index가 여럿이어도 "하나라도 있음"으로만 본다</summary>
+    void ResendDetectIfVishamosAppeared(bool had)
+    {
+        if (!had && DeviceState(SynapseClient.VishamosSignature) != null) _detect.ResendCurrent();
     }
 
     /// <summary>client.status: connected·delay면 넣거나 바꾸고, disconnected면 뺀다. reason은 쓰지 않는다.</summary>
     void OnClientStatus(DeviceConn conn)
     {
+        var had = DeviceState(SynapseClient.VishamosSignature) != null;
         if (conn.State == DeviceLinkState.Disconnected) _devices.Remove(conn.Index);
         else _devices[conn.Index] = conn;
+        ResendDetectIfVishamosAppeared(had);
         Refresh();
     }
 
