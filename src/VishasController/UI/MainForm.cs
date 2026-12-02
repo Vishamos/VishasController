@@ -39,6 +39,9 @@ public sealed class MainForm : Form
     /// <summary>OBS 탭에서 감시용 장면의 "⚙ 감지 설정"을 눌렀을 때(sceneUuid)</summary>
     public event Action<string>? ObsDetectSettingsRequested;
 
+    /// <summary>OBS 탭에서 게임 장면의 "감시 장면 만들기"를 눌렀을 때(sceneUuid)</summary>
+    public event Action<string>? ObsMakeWatchRequested;
+
     /// <summary>치지직 탭의 "치지직 연동"을 눌렀을 때</summary>
     public event Action? ChzzkAuthRequested;
 
@@ -83,6 +86,7 @@ public sealed class MainForm : Form
         _chat.AuthClicked += () => ChzzkAuthRequested?.Invoke();
         _obs.SettingsClicked += () => ObsSettingsRequested?.Invoke();
         _obs.DetectSettingsClicked += uuid => ObsDetectSettingsRequested?.Invoke(uuid);
+        _obs.MakeWatchClicked += uuid => ObsMakeWatchRequested?.Invoke(uuid);
         _obs.SceneKindChosen +=(uuid, kind) => ObsSceneKindChosen?.Invoke(uuid, kind);
         _obs.SceneWatchChosen += (uuid, watch) => ObsSceneWatchChosen?.Invoke(uuid, watch);
 

@@ -88,6 +88,7 @@ public sealed class TrayContext : ApplicationContext
                 _ = RefreshObsScenesAsync();
         };
         _mainForm.ObsDetectSettingsRequested += OpenDetectSettings;
+        _mainForm.ObsMakeWatchRequested += OnObsMakeWatch;
         _mainForm.ObsSceneKindChosen += OnObsSceneKindChosen;
         _mainForm.ObsSceneWatchChosen += OnObsSceneWatchChosen;
         _obs.LogEmitted += text => _ui.Post(_ => _mainForm.AddLog(Module.Obs, text), null);
@@ -178,6 +179,49 @@ public sealed class TrayContext : ApplicationContext
         set.Watch = watchUuid;
         SaveObsScenes();
         _mainForm.SetObsScenes(_obsScenes, _obsProgramUuid, _settings.Obs.Scenes);
+    }
+
+    bool _makingWatch;   // 감시 장면 만드는 중이면 다시 누른 것을 무시
+
+    /// <summary>게임 장면의 "감시 장면 만들기"(명세 08 §3.5a): 소스 고르기 → OBS에 새 장면 만들기 → 종류·연결 설정.</summary>
+    async void OnObsMakeWatch(string gameUuid)
+    {
+        if (_makingWatch) return;
+        if (!_settings.Obs.Scenes.TryGetValue(gameUuid, out var gameSet) || gameSet.Kind != ObsSceneKind.Game) return;
+        var gameName = _obsScenes.FirstOrDefault(s => s.Uuid == gameUuid)?.Name ?? gameSet.Name;
+        _makingWatch = true;
+        try
+        {
+            IReadOnlyList<ObsSourceItem> sources;
+            try { sources = await ObsSceneBuilder.GetSourcesAsync(_obs, gameUuid, CancellationToken.None); }
+            catch (Exception ex) { ShowWatchError(ex); return; }
+            if (sources.Count == 0)
+            {
+                MessageBox.Show(_mainForm, "이 장면에 소스가 없습니다.", "감시 장면 만들기", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using var form = new WatchSourceForm(gameName, sources);
+            if (form.ShowDialog(_mainForm) != DialogResult.OK) return;
+
+            ObsSceneInfo created;
+            try { created = await ObsSceneBuilder.CreateWatchSceneAsync(_obs, gameUuid, gameName, form.Chosen, CancellationToken.None); }
+            catch (Exception ex) { ShowWatchError(ex); return; }   // 만들다 만 장면은 빌더가 지웠다
+
+            _settings.Obs.Scenes[created.Uuid] = new ObsSceneSetting { Name = created.Name, Kind = ObsSceneKind.Watcher };
+            gameSet.Watch = created.Uuid;
+            SaveObsScenes();
+            _ = RefreshObsScenesAsync();   // OBS 장면 목록에 새 장면을 반영
+            _mainForm.AddLog(Module.Obs, "감시 장면을 만들었습니다.");
+        }
+        finally { _makingWatch = false; }
+    }
+
+    void ShowWatchError(Exception ex)
+    {
+        // OBS 응답 글자·이름이 섞일 수 있어 예외 종류만 보여 준다(명세 08 §8).
+        MessageBox.Show(_mainForm, $"감시 장면을 만들지 못했습니다. ({ex.GetType().Name})", "감시 장면 만들기",
+            MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     void SaveObsScenes()
