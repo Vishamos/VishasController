@@ -1,13 +1,13 @@
 # 작업 목록
 
 ## 현재 진행 (갱신: 2026-12-02)
-- 진행 중: 화면 감지 — 다음 Mod-8 (Mod-7 엔진·저장 완료)
-- 마지막 완료: Mod-6 OBS 탭 장면 목록(72885ee, 화면 확인 완료). push 전 security 통과(.private/security/2026-12-02_1540.md), push는 사용자
+- 진행 중: 화면 감지 — Mod-10(Mod-7 security 조치) 뒤 다시 security, 그다음 push(사용자)
+- 마지막 완료: Mod-7 엔진·저장(65cb4a0). security 조건부 통과(.private/security/2026-12-02_1620.md)
 - 대기: 없음(VishaSynapse-#20 `detect.state` 규약 등록 완료, 947ef73)
-- 다음: Mod-8 → Mod-9, Net-1
+- 다음: Mod-10 → Mod-8 → Mod-9, Net-1
 
 ## 영역
-Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-4, Net-11, UI-14, Mod-10, Admin-5, Proc-6, Test-2
+Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-4, Net-11, UI-14, Mod-11, Admin-5, Proc-6, Test-2
 
 ## Net. 서버 접속
 - [ ] Net-1 [P2] 서버 에러 `message`·로그 `code`도 IP 가림·길이 제한(가림 함수 재사용, code 64자), 등록 `index`는 정수만 — 기획: 없음(security 점검) / 명세: 01 §2.13, 03 §4 / 보안: .private/security/2026-11-30_1211.md, UI-5 점검(보고서 파일 없음), 2026-11-30_security.md 3번(IPv6·제어 문자)
@@ -22,6 +22,7 @@ Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(�
 
 ## Mod. 모듈 기능
 - [x] Mod-7 [P1] OpenCvSharp 추가, 비교·판정 엔진, `detect.json`·PNG 읽고 쓰기 — 기획: 없음(사용자 요청) / 명세: 08 §1.5, §4, §5.3∼5.4
+- [ ] Mod-10 [P0] 감지 이름 검사 보강(끝 점·`.`·`..`·Windows 예약 이름 거부, 삭제·이동 전 장면 폴더 안 경로 확인), `detect.json`·PNG 임시 파일 저장 — 기획: 없음(security 점검) / 명세: 08 §4.5, §4.5a / 보안: .private/security/2026-12-02_1620.md 1·2번
 - [ ] Mod-8 [P1] 감지 설정 창(스냅샷·영역·캡처·판정 값·보낼 값·실시간 점수) — 기획: 없음(사용자 요청) / 명세: 08 §7
 - [ ] Mod-9 [P1] 감지 실행(시작·멈춤·캡처 반복·`detect.state` 보내기) — 기획: 없음(사용자 요청) / 명세: 08 §5, §6 / 이슈: Vishamos-#10(받는 쪽). 규약 §5f 등록됨, `data`는 명세 08이 기준
 - [ ] Mod-1 [P2] ▶️/⏹️ 기능 켜기·끄기(예: 페이스 검사) — 기획: `[vc-module]` / 명세: 05 §1.2 (보류 대기: 서버 제어 메시지)
