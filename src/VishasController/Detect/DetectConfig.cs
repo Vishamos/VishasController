@@ -44,11 +44,23 @@ public sealed class DetectConfig
 {
     public List<DetectGroup> Groups { get; set; } = new();
 
-    /// <summary>이름 글자 규칙(§4.5): 1∼32자, 파일 이름에 못 쓰는 글자와 앞뒤 공백 불가</summary>
+    static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    /// <summary>
+    /// 이름 글자 규칙(§4.5): 1∼32자, 파일 이름에 못 쓰는 글자·제어 문자·앞뒤 공백·끝 점 불가,
+    /// Windows 예약 이름 불가(첫 점 앞부분 기준이라 CON.png도 예약)
+    /// </summary>
     public static bool IsValidName(string? name) =>
         !string.IsNullOrEmpty(name) && name.Length <= 32 && name == name.Trim()
         && name.IndexOfAny(new[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' }) < 0
-        && !name.Any(char.IsControl);
+        && !name.Any(char.IsControl)
+        && !name.EndsWith('.')
+        && !ReservedNames.Contains(name.Split('.')[0].TrimEnd());
 
     /// <summary>읽은 값을 범위 안으로 고치고 못 쓰는 항목을 뺀다. 파일은 사용자 입력으로 취급한다</summary>
     public void Sanitize()

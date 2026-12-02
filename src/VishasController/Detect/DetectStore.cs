@@ -52,16 +52,41 @@ public static class DetectStore
         config.Sanitize();
         config.DedupeNames();
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "detect.json"), JsonSerializer.Serialize(config, Json));
+        WriteAtomic(Path.Combine(dir, "detect.json"), System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(config, Json)));
         return config;
     }
 
-    /// <summary>기준 이미지 파일 경로. 이름이 규칙에 맞지 않으면 null</summary>
+    /// <summary>같은 폴더의 임시 파일에 쓴 뒤 바꿔 넣는다(쓰는 중 종료돼도 이전 파일이 남음, §4.5a). 실패하면 임시 파일을 지운다</summary>
+    static void WriteAtomic(string path, byte[] bytes)
+    {
+        var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(tmp, bytes);
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch (IOException) { /* 정리 실패는 원래 예외를 우선 */ } catch (UnauthorizedAccessException) { /* 위와 같음 */ }
+            throw;
+        }
+    }
+
+    /// <summary>실제 경로가 장면 폴더 아래인지 확인한다(§4.5 이중 방어)</summary>
+    static bool IsInsideScene(string sceneDir, string path)
+    {
+        var root = Path.GetFullPath(sceneDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(path);
+        return full.Length > root.Length && full.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>기준 이미지 파일 경로. 이름이 규칙에 맞지 않거나 장면 폴더 밖이면 null</summary>
     static string? ImagePath(string sceneUuid, string group, string item)
     {
         var dir = SceneDir(sceneUuid);
         if (dir == null || !DetectConfig.IsValidName(group) || !DetectConfig.IsValidName(item)) return null;
-        return Path.Combine(dir, group, item + ".png");
+        var path = Path.Combine(dir, group, item + ".png");
+        return IsInsideScene(dir, path) ? path : null;
     }
 
     /// <summary>기준 이미지를 읽는다. 파일이 없거나 읽지 못하면 null</summary>
@@ -93,7 +118,7 @@ public static class DetectStore
         var path = ImagePath(sceneUuid, group, item) ?? throw new ArgumentException("이름이 규칙에 맞지 않음");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         Cv2.ImEncode(".png", image, out var bytes);
-        File.WriteAllBytes(path, bytes);
+        WriteAtomic(path, bytes);
     }
 
     /// <summary>묶음 이름을 바꿀 때 폴더 이름을 따라 바꾼다(§4.9). 옮길 폴더가 없으면 아무것도 하지 않는다</summary>
@@ -103,6 +128,7 @@ public static class DetectStore
         if (dir == null || !DetectConfig.IsValidName(oldName) || !DetectConfig.IsValidName(newName)) return;
         var from = Path.Combine(dir, oldName);
         var to = Path.Combine(dir, newName);
+        if (!IsInsideScene(dir, from) || !IsInsideScene(dir, to)) return;
         if (!string.Equals(from, to, StringComparison.Ordinal) && Directory.Exists(from) && !Directory.Exists(to))
             Directory.Move(from, to);
     }
@@ -123,6 +149,7 @@ public static class DetectStore
         var dir = SceneDir(sceneUuid);
         if (dir == null || !DetectConfig.IsValidName(group)) return;
         var path = Path.Combine(dir, group);
+        if (!IsInsideScene(dir, path)) return;
         if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
     }
 
