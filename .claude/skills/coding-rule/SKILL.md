@@ -18,7 +18,7 @@ description: VishasController C# 코딩 표준. 코드를 작성·수정·리뷰
 ## 2. 런타임과 의존성
 - .NET 10(`net10.0-windows`, WinForms), `Nullable`·`ImplicitUsings` 켬. 표준 라이브러리를 우선한다(`System.Net.WebSockets.ClientWebSocket`, `System.Text.Json`).
 - NuGet 패키지 추가는 사용자 승인이 필요하다.
-- **의존성 점검 명령** (security가 사용): `dotnet list VishasController.sln package --vulnerable` (조회만). 지금은 패키지 참조가 없다.
+- **의존성 점검 명령** (security가 사용): `dotnet list VishasController.sln package --vulnerable` (조회만). 지금 쓰는 패키지는 OpenCvSharp4·OpenCvSharp4.runtime.win(화면 감지, 명세 08 §1.5)뿐이다.
 
 ## 3. 스레드
 - 화면(컨트롤, `NotifyIcon`)은 UI 스레드에서만 만진다. 백그라운드 → UI는 `SynchronizationContext.Post`(기존 `SynapseClient.Post`)로 넘긴다. `Control.Invoke`로 UI 스레드를 막지 않는다.
