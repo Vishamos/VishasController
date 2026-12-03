@@ -76,7 +76,11 @@ public sealed class TrayContext : ApplicationContext
         _obs.LinkChanged += link =>
         {
             _ui.Post(_ => _mainForm.SetObs(link), null);
-            if (link == ObsLink.Connected) _ = RefreshObsScenesAsync();
+            if (link == ObsLink.Connected)
+            {
+                _ = RefreshObsScenesAsync();
+                _ui.Post(_ => _ = SendObsSelectionAsync(), null);   // 연결되면 사용자 선택 값을 보낸다(명세 10 §2.3)
+            }
             else
             {
                 Interlocked.Increment(ref _obsSceneSeq);   // 늦게 온 목록이 끊긴 뒤 화면을 덮지 않게
@@ -91,6 +95,13 @@ public sealed class TrayContext : ApplicationContext
         };
         _mainForm.PresetAddRequested += () => EditPreset(null);
         _mainForm.PresetEditRequested += EditPreset;
+        _mainForm.PresetApplyRequested += ApplyPreset;
+        // 켤 때 사용자 선택 값을 시작 프리셋 값으로 채운다(명세 10 §2.2)
+        if (_settings.Presets.FirstOrDefault(p => p.Start) is { } startPreset)
+        {
+            _selection = CopyValues(startPreset);
+            _lastAppliedPreset = startPreset;
+        }
         _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
         _mainForm.ObsDetectSettingsRequested += OpenDetectSettings;
         _mainForm.ObsMakeWatchRequested += OnObsMakeWatch;
@@ -188,10 +199,59 @@ public sealed class TrayContext : ApplicationContext
 
     PresetSetting? _lastAppliedPreset;   // 마지막으로 적용한 프리셋(Mod-19가 채운다, 명세 10 §3.3)
 
+    PresetSetting? _selection;   // 사용자 선택 값(명세 10 §2.1). 저장하지 않는다. UI 스레드에서만 접근
+
+    static PresetSetting CopyValues(PresetSetting p) => new()
+    {
+        SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Game = p.Game, Outfit = p.Outfit,
+    };
+
+    /// <summary>▶: 사용자 선택 값을 프리셋 값으로 바꾸고 연결된 모듈에 보낸다(명세 10 §2.4·§2.5).</summary>
+    void ApplyPreset(PresetSetting preset)
+    {
+        _selection = CopyValues(preset);
+        _lastAppliedPreset = preset;
+        _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
+        _ = SendObsSelectionAsync();
+        _ = SendVishamosSelectionAsync();
+    }
+
+    /// <summary>OBS가 연결돼 있으면 선택한 장면으로 전환한다. 실패는 로그 탭에만 남긴다(명세 10 §2.9).</summary>
+    async Task SendObsSelectionAsync()
+    {
+        var uuid = _selection?.SceneUuid;
+        if (string.IsNullOrEmpty(uuid) || !_obs.IsConnected) return;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await _obs.RequestAsync("SetCurrentProgramScene", new System.Text.Json.Nodes.JsonObject { ["sceneUuid"] = uuid }, cts.Token);
+        }
+        catch (ObsRequestException e) { _mainForm.AddLog(Module.Obs, $"프리셋 장면 전환 실패 (요청 {e.RequestType}, 코드 {e.Code})", LogLevel.Warn); }
+        catch (Exception e) { _mainForm.AddLog(Module.Obs, $"프리셋 장면 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
+    }
+
+    /// <summary>Vishamos에 연결돼 있으면 character·game·outfit을 한 config.set으로 보내고, 감지 상태를 다시 보낸다(명세 10 §1.5, §2.7). 목록은 보내지 않는다.</summary>
+    async Task SendVishamosSelectionAsync()
+    {
+        var s = _selection;
+        if (s == null || s.Character == "") return;
+        if (_client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
+        var data = new System.Text.Json.Nodes.JsonObject { ["character"] = s.Character, ["game"] = s.Game };
+        if (s.Outfit != "") data["outfit"] = s.Outfit;
+        _lastVishamosSend = Environment.TickCount64;
+        if (!await _client.SetVishamosConfigAsync(data.ToJsonString()))
+        {
+            _mainForm.AddLog(Module.Vishamos, "프리셋 값을 Vishamos로 보내지 못함", LogLevel.Warn);
+            return;
+        }
+        _detect.ResendCurrent();   // Vishamos가 캐릭터를 바꾸면 감지 상태를 지우므로 다시 보낸다
+    }
+
     /// <summary>프리셋 편집 창을 연다. null이면 새로 추가한다(명세 10 §3.4).</summary>
     void EditPreset(PresetSetting? preset)
     {
-        using var form = new PresetEditForm(preset, _obsScenes);
+        using var form = new PresetEditForm(preset, _obsScenes.Where(s =>
+            !(_settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher)).ToList());   // 감시용 장면은 뺀다(명세 10 §3.4)
         var result = form.ShowDialog(_mainForm);
         if (result == DialogResult.Abort && preset != null)
         {
@@ -588,7 +648,10 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>11 연결이 없다가 생겼을 때만 감지 확정 값을 한 번 다시 보낸다(명세 08 §6.3a). index가 여럿이어도 "하나라도 있음"으로만 본다</summary>
     void ResendDetectIfVishamosAppeared(bool had)
     {
-        if (!had && DeviceState(SynapseClient.VishamosSignature) != null) _detect.ResendCurrent();
+        if (had || DeviceState(SynapseClient.VishamosSignature) == null) return;
+        // 연결되면 사용자 선택 값을 먼저 보내고 감지 상태를 다시 보낸다(명세 10 §2.3, §2.7)
+        if (_selection is { Character.Length: > 0 }) _ = SendVishamosSelectionAsync();
+        else _detect.ResendCurrent();
     }
 
     /// <summary>client.status: connected·delay면 넣거나 바꾸고, disconnected면 뺀다. reason은 쓰지 않는다.</summary>

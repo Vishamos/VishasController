@@ -45,6 +45,9 @@ public sealed class MainForm : Form
     /// <summary>시냅스 › 프리셋에서 ⚙️를 눌렀을 때</summary>
     public event Action<PresetSetting>? PresetEditRequested;
 
+    /// <summary>시냅스 › 프리셋에서 ▶를 눌렀을 때</summary>
+    public event Action<PresetSetting>? PresetApplyRequested;
+
     /// <summary>시냅스 › 프리셋에서 "+ 프리셋 추가"를 눌렀을 때</summary>
     public event Action? PresetAddRequested;
 
@@ -90,6 +93,7 @@ public sealed class MainForm : Form
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
         _synapse.RunClicked += m => ModuleRunRequested?.Invoke(m);
         _synapse.PresetEditClicked += p => PresetEditRequested?.Invoke(p);
+        _synapse.PresetApplyClicked += p => PresetApplyRequested?.Invoke(p);
         _synapse.PresetAddClicked += () => PresetAddRequested?.Invoke();
         _chat.AuthClicked += () => ChzzkAuthRequested?.Invoke();
         _obs.SettingsClicked += () => ObsSettingsRequested?.Invoke();

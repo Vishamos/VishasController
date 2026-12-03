@@ -2,7 +2,7 @@ namespace VishasController.UI.Tabs;
 
 /// <summary>
 /// 시냅스 › 프리셋 하위 탭: 프리셋 목록과 "+ 프리셋 추가"(명세 10 §3.1·§3.3).
-/// 줄 = ▶ 적용 버튼(자리만, 동작은 Mod-19), 이름과 구성, 시작 프리셋이면 S 블록, ⚙️.
+/// 줄 = ▶ 적용 버튼, 이름과 구성, 시작 프리셋이면 S 블록, ⚙️.
 /// </summary>
 public sealed class PresetTab : UserControl
 {
@@ -13,6 +13,9 @@ public sealed class PresetTab : UserControl
 
     /// <summary>줄의 ⚙️를 눌렀을 때</summary>
     public event Action<PresetSetting>? EditClicked;
+
+    /// <summary>줄의 ▶를 눌렀을 때(명세 10 §2.8)</summary>
+    public event Action<PresetSetting>? ApplyClicked;
 
     /// <summary>"+ 프리셋 추가"를 눌렀을 때</summary>
     public event Action? AddClicked;
@@ -48,8 +51,9 @@ public sealed class PresetTab : UserControl
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
 
-        // 적용 동작은 Mod-19. 지금은 자리만 두고 꺼 둔다.
-        row.Controls.Add(new Button { Text = "▶", Size = new Size(SquareSize, SquareSize), Enabled = false }, 0, 0);
+        var apply = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize) };
+        apply.Click += (_, _) => ApplyClicked?.Invoke(p);
+        row.Controls.Add(apply, 0, 0);
 
         var scene = p.SceneName == "" ? "(없음)" : p.SceneName;
         var vm = p.Game == null ? p.Character : $"{p.Character} · {p.Game}";

@@ -17,6 +17,9 @@ public sealed class SynapsePage : UserControl
     /// <summary>프리셋 하위 탭 줄의 ⚙️를 눌렀을 때</summary>
     public event Action<PresetSetting>? PresetEditClicked;
 
+    /// <summary>프리셋 하위 탭 줄의 ▶를 눌렀을 때</summary>
+    public event Action<PresetSetting>? PresetApplyClicked;
+
     /// <summary>프리셋 하위 탭의 "+ 프리셋 추가"를 눌렀을 때</summary>
     public event Action? PresetAddClicked;
 
@@ -31,6 +34,7 @@ public sealed class SynapsePage : UserControl
         _status.SettingsClicked += m => SettingsClicked?.Invoke(m);
         _status.RunClicked += m => RunClicked?.Invoke(m);
         _presets.EditClicked += p => PresetEditClicked?.Invoke(p);
+        _presets.ApplyClicked += p => PresetApplyClicked?.Invoke(p);
         _presets.AddClicked += () => PresetAddClicked?.Invoke();
     }
 
