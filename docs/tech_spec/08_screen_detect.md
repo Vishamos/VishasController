@@ -3,7 +3,7 @@
 - **다루는 것:** 컨트롤러의 OBS 직접 연결, 장면 종류와 감시 장면, 감지 설정(토글·전환 묶음)과 설정 창, 판정, 감지 결과를 Vishamos로 보내기
 - **다루지 않는 것:** OBS 탭의 전환·마이크 음소거·녹음·방송 상태(명세 03 §3.4), 프리셋 적용(명세 03 §3.2), 게임컴의 게임 검사, Vishamos가 결과를 애니메이터에 적용하는 방법(Vishamos 쪽)
 - **근거 노션:** 없음(사용자 요청, 대화 2026-12-02)
-- **참조 규약:** obs-websocket 5.x 규약(`obsproject/obs-websocket:docs/generated/protocol.md`) `GetSourceScreenshot`, `GetCurrentProgramScene`, `CurrentProgramSceneChanged`, `SceneNameChanged`, `GetSceneList`(장면 구분은 `sceneUuid`). 감지 결과 메시지는 VishaSynapse 규약에 아직 없다(§6.1, VishaSynapse-#20 제안)
+- **참조 규약:** obs-websocket 5.x 규약(`obsproject/obs-websocket:docs/generated/protocol.md`) `GetSourceScreenshot`, `GetCurrentProgramScene`, `CurrentProgramSceneChanged`, `SceneNameChanged`, `GetSceneList`(장면 구분은 `sceneUuid`). 감지 결과 메시지는 `Vishamos/VishaSynapse:docs/protocol/README.md @947ef73` §5f(`detect.state`. `data` 구조와 보내는 시점은 이 명세가 기준, §6.1)
 - **시험 근거:** `Desktop\test\ObsUiWatcher`(저장소 밖 시험 프로그램)로 2026-12-02 실제 게임에서 측정. 비교(`ImageCompare.cs`)와 OBS 접속(`ObsClient.cs`) 코드를 옮겨 쓴다
 
 ## 1. 구조

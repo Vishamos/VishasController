@@ -5,7 +5,7 @@
 - **근거 노션:** 없음(사용자 요청 2026-11-30, VishasController-#4). 노션의 비샤모스 "탭 3"을 이 하위 탭으로 쓴다
 - **참조 규약:**
   - `Vishamos/Vishamos:docs/protocol/README.md @6cf747d` §1(메시지), §2(키), §2.1(보정), §3(로그), §3.1(Body 수신 통계)
-  - `Vishamos/VishaSynapse:docs/protocol/README.md @55a979d` §5b(`config.get`·`config.set`·`log` 형식), §6.1(404). §5d(클라이언트 연결 상태)는 `@d87ca42`
+  - `Vishamos/VishaSynapse:docs/protocol/README.md @947ef73` §5b(`config.get`·`config.set`·`log` 형식), §5d(클라이언트 연결 상태), §6.1(404)
 
 ## 1. 화면
 

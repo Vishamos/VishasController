@@ -3,7 +3,7 @@
 - **다루는 것:** 모듈 줄의 버튼(⏻ ▶️ ⚙️)과 ⚙️ 창(비샤모스 › 설정의 모듈 줄 포함), 시냅스 서버 실행·종료 코드 처리, 서버 끄기, 서버 자동 종료 시간, 서버 폴더 열기, 비밀 값 입력, 관리 기능(2단계, §5 보류)
 - **다루지 않는 것:** 바디·페이스 실제 실행(Proc-1), ▶️ 기능 켜기(Mod-1), 서버 `config.json` 편집 화면, 기기와의 `config.get`·`config.set`·`log`(규약 §5b)
 - **근거 노션:** `VishaSTD / VishasController` (2026-11-26 02:11 판) `[vc-simple_module]`. 서버 실행·종료는 VishasController-#2와 대화(2026-11-30)
-- **참조 규약:** `Vishamos/VishaSynapse:docs/protocol/README.md @d87ca42` §10(서버 실행·종료·설정)
+- **참조 규약:** `Vishamos/VishaSynapse:docs/protocol/README.md @947ef73` §10(서버 실행·종료·설정)
 - **security 대상:** 외부 프로그램 실행(`node`, 탐색기)
 
 ## 1. 모듈 줄 버튼과 ⚙️ 창

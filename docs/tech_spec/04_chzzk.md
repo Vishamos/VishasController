@@ -3,7 +3,7 @@
 - **다루는 것:** 치지직 탭의 채팅 목록, 치지직 인증 URL 열기
 - **다루지 않는 것:** 메시지 해석(명세 01 §3), 채팅 풍선(명세 02 §2), 후원·설정 하위 탭(§3 보류), 이모지 이미지(§1.6 보류, UI-2)
 - **근거 노션:** `VishaSTD / VishasController` (2026-11-26 02:11 판) `[vc-window]` 치지직. 그 밖에는 시작자료, VishasController-#2, 대화(근거 열의 날짜)
-- **참조 규약:** `Vishamos/VishaSynapse:docs/protocol/README.md @d87ca42` §5a(`chzzk.chat`, `chzzk.status`의 `authUrl`)
+- **참조 규약:** `Vishamos/VishaSynapse:docs/protocol/README.md @947ef73` §5a(`chzzk.chat`, `chzzk.status`의 `authUrl`)
 - **security 대상:** 서버가 보낸 `authUrl`을 브라우저로 여는 것
 
 ## 1. 채팅 목록
