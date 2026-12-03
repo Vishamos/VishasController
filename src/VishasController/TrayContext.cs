@@ -199,6 +199,9 @@ public sealed class TrayContext : ApplicationContext
 
     PresetSetting? _lastAppliedPreset;   // 마지막으로 적용한 프리셋(Mod-19가 채운다, 명세 10 §3.3)
 
+    IReadOnlyList<VishamosCharacter>? _characters;   // Vishamos 캐릭터 목록(명세 10 §1.5c). 메모리에만 두고, 연결이 끊기면 비운다. UI 스레드에서만 접근
+    int _charactersRequestId;   // 요청마다 올려서 오래된 "답 없음" 확인을 버린다
+
     PresetSetting? _selection;   // 사용자 선택 값(명세 10 §2.1). 저장하지 않는다. UI 스레드에서만 접근
 
     static PresetSetting CopyValues(PresetSetting p) => new()
@@ -247,11 +250,26 @@ public sealed class TrayContext : ApplicationContext
         _detect.ResendCurrent();   // Vishamos가 캐릭터를 바꾸면 감지 상태를 지우므로 다시 보낸다
     }
 
+    /// <summary>characters.get을 보내고, 일정 시간 안에 답이 없으면 로그 탭에 남긴다(명세 10 §1.5c).</summary>
+    async Task RequestCharactersAsync()
+    {
+        var id = ++_charactersRequestId;
+        _lastVishamosSend = Environment.TickCount64;
+        if (_client == null || !await _client.RequestVishamosCharactersAsync())
+        {
+            _mainForm.AddLog(Module.Vishamos, "캐릭터 목록을 요청하지 못함", LogLevel.Warn);
+            return;
+        }
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        if (id == _charactersRequestId && _characters == null && DeviceState(SynapseClient.VishamosSignature) != null)
+            _mainForm.AddLog(Module.Vishamos, "캐릭터 목록 답이 없음", LogLevel.Warn);
+    }
+
     /// <summary>프리셋 편집 창을 연다. null이면 새로 추가한다(명세 10 §3.4).</summary>
     void EditPreset(PresetSetting? preset)
     {
         using var form = new PresetEditForm(preset, _obsScenes.Where(s =>
-            !(_settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher)).ToList());   // 감시용 장면은 뺀다(명세 10 §3.4)
+            !(_settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher)).ToList(), _characters);   // 감시용 장면은 뺀다(명세 10 §3.4)
         var result = form.ShowDialog(_mainForm);
         if (result == DialogResult.Abort && preset != null)
         {
@@ -263,6 +281,7 @@ public sealed class TrayContext : ApplicationContext
             var target = preset ?? new PresetSetting();
             form.WriteTo(target);
             if (preset == null) _settings.Presets.Add(target);
+            if (target == _lastAppliedPreset) _selection = CopyValues(target);   // 적용한 프리셋을 고치면 선택 값도 새 값으로. 바로 보내지는 않는다(명세 10 §2.4a)
             if (target.Start)   // "시작 시"는 하나만(명세 10 §2.2)
                 foreach (var other in _settings.Presets.Where(o => o != target)) other.Start = false;
         }
@@ -438,6 +457,7 @@ public sealed class TrayContext : ApplicationContext
             _vishamosDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
             _vishamosDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);
         };
+        _client.VishamosCharactersReceived += list => _characters = list;
         _client.ClientListReceived += OnClientList;
         _client.ClientStatusReceived += OnClientStatus;
         _client.Start();
@@ -648,7 +668,9 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>11 연결이 없다가 생겼을 때만 감지 확정 값을 한 번 다시 보낸다(명세 08 §6.3a). index가 여럿이어도 "하나라도 있음"으로만 본다</summary>
     void ResendDetectIfVishamosAppeared(bool had)
     {
-        if (had || DeviceState(SynapseClient.VishamosSignature) == null) return;
+        if (DeviceState(SynapseClient.VishamosSignature) == null) { _characters = null; return; }   // 연결이 끊기면 목록을 비운다(명세 10 §1.5c)
+        if (had) return;
+        _ = RequestCharactersAsync();
         // 연결되면 사용자 선택 값을 먼저 보내고 감지 상태를 다시 보낸다(명세 10 §2.3, §2.7)
         if (_selection is { Character.Length: > 0 }) _ = SendVishamosSelectionAsync();
         else _detect.ResendCurrent();

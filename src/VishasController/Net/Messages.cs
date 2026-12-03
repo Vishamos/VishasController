@@ -61,6 +61,9 @@ public sealed record DeviceLog(LogLevel Level, string Message, DateTimeOffset Ti
 /// </summary>
 public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeoutSec, bool RootLockedPresent, bool? RootLocked, bool? BodyStats);
 
+/// <summary>Vishamos characters.get 답의 캐릭터 하나(규약 §2.3). 이 컨트롤러는 id·mode·outfits만 쓴다. IsGame은 mode가 "game"인지.</summary>
+public sealed record VishamosCharacter(string Id, bool IsGame, IReadOnlyList<string> Outfits);
+
 /// <summary>chzzk.chat의 data.</summary>
 public sealed record ChzzkChat(
     string Nickname,
@@ -118,6 +121,29 @@ public static class MessageParser
     /// <summary>기기 설정 바꾸기(규약 §5b). dataJson은 바꿀 키만 담은 JSON 객체 문자열.</summary>
     public static string DeviceConfigSetJson(int signature, int to, string dataJson) =>
         $$"""{"to":{{to}},"from":{{signature}},"type":"config.set","data":{{dataJson}}}""";
+
+    /// <summary>Vishamos에 캐릭터 목록 요청(Vishamos 규약 §2.3, 41 → 기기).</summary>
+    public static string CharactersGetJson(int signature, int to) =>
+        $$"""{"to":{{to}},"from":{{signature}},"type":"characters.get","data":""}""";
+
+    /// <summary>characters.get 답(Vishamos 규약 §2.3). id가 문자열이 아닌 항목은 버리고, outfits의 문자열이 아닌 값은 뺀다. characters가 배열이 아니면 null.</summary>
+    public static IReadOnlyList<VishamosCharacter>? ParseCharacters(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("characters", out var arr) || arr.ValueKind != JsonValueKind.Array) return null;
+        var list = new List<VishamosCharacter>();
+        foreach (var c in arr.EnumerateArray())
+        {
+            if (c.ValueKind != JsonValueKind.Object || !c.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String
+                || id.GetString() is not { Length: > 0 } idText) continue;
+            var isGame = c.TryGetProperty("mode", out var mode) && mode.ValueKind == JsonValueKind.String && mode.GetString() == "game";
+            var outfits = new List<string>();
+            if (c.TryGetProperty("outfits", out var o) && o.ValueKind == JsonValueKind.Array)
+                foreach (var item in o.EnumerateArray())
+                    if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } name) outfits.Add(name);
+            list.Add(new VishamosCharacter(idText, isGame, outfits));
+        }
+        return list;
+    }
 
     /// <summary>Vishamos 설정 키(Vishamos 규약 §2).</summary>
     public const string ReconnectSecKey = "reconnect_sec";

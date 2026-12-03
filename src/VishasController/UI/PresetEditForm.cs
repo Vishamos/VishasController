@@ -3,7 +3,7 @@ using VishasController.Net;
 namespace VishasController.UI;
 
 /// <summary>
-/// 프리셋 편집 창(모달, 명세 10 §3.4). 이름, OBS 장면, 캐릭터·게임·의상(글자 칸), "시작 시", 삭제.
+/// 프리셋 편집 창(모달, 명세 10 §3.4). 이름, OBS 장면, 캐릭터·의상(목록에서 고르거나 직접 입력), 게임(글자 칸), "시작 시", 삭제.
 /// 새로 추가할 때는 삭제 버튼을 숨긴다. 삭제하면 DialogResult.Abort로 닫힌다.
 /// </summary>
 public sealed class PresetEditForm : Form
@@ -15,15 +15,26 @@ public sealed class PresetEditForm : Form
 
     readonly TextBox _name = new() { Dock = DockStyle.Fill };
     readonly ComboBox _scene = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-    readonly TextBox _character = new() { Dock = DockStyle.Fill };
+    readonly ComboBox _character = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
     readonly TextBox _game = new() { Dock = DockStyle.Fill };
-    readonly TextBox _outfit = new() { Dock = DockStyle.Fill };
+    readonly ComboBox _outfit = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
+    readonly IReadOnlyList<CharacterChoice> _characters;
+
+    /// <summary>캐릭터 목록 항목. 보이는 글자는 `id (대화)`/`id (게임)`, 저장·전송은 Id만(명세 10 §3.4)</summary>
+    sealed record CharacterChoice(VishamosCharacter Source)
+    {
+        public string Id => Source.Id;
+        public override string ToString() => $"{Source.Id} ({(Source.IsGame ? "게임" : "대화")})";
+    }
+
     readonly CheckBox _start = new() { Text = "시작 시", AutoSize = true };
 
     /// <param name="preset">고칠 프리셋. 새로 추가하면 null</param>
     /// <param name="scenes">지금 OBS에서 받은 장면 목록(연결이 없으면 비어 있다)</param>
-    public PresetEditForm(PresetSetting? preset, IReadOnlyList<ObsSceneInfo> scenes)
+    /// <param name="characters">Vishamos 캐릭터 목록. 연결이 없어 받지 못했으면 null(직접 입력만 된다)</param>
+    public PresetEditForm(PresetSetting? preset, IReadOnlyList<ObsSceneInfo> scenes, IReadOnlyList<VishamosCharacter>? characters = null)
     {
+        _characters = (characters ?? []).Select(c => new CharacterChoice(c)).ToList();
         Text = preset == null ? "프리셋 추가" : "프리셋 편집";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
@@ -61,7 +72,7 @@ public sealed class PresetEditForm : Form
         if (preset != null)
         {
             _name.Text = preset.Name;
-            _character.Text = preset.Character;
+            _character.Text = DisplayOf(preset.Character);
             _game.Text = preset.Game ?? "";
             _outfit.Text = preset.Outfit;
             _start.Checked = preset.Start;
@@ -69,6 +80,9 @@ public sealed class PresetEditForm : Form
 
         AddRow(layout, "이름", _name);
         AddRow(layout, "OBS 장면", _scene);
+        _character.Items.AddRange(_characters.Cast<object>().ToArray());
+        RefreshOutfits();
+        _character.TextChanged += (_, _) => RefreshOutfits();
         AddRow(layout, "캐릭터", _character);
         AddRow(layout, "게임 (비워도 됨)", _game);
         AddRow(layout, "의상", _outfit);
@@ -109,6 +123,27 @@ public sealed class PresetEditForm : Form
         };
     }
 
+    /// <summary>목록에 있는 캐릭터 id면 `id (대화)` 꼴로, 없으면 그대로(목록에 없는 저장값도 보인다)</summary>
+    string DisplayOf(string id) => _characters.FirstOrDefault(c => c.Id == id)?.ToString() ?? id;
+
+    /// <summary>칸의 글자를 캐릭터 id로 되돌린다. 목록 항목의 보이는 글자면 id, 아니면 직접 입력한 글자</summary>
+    string CharacterId()
+    {
+        var text = _character.Text.Trim();
+        return _characters.FirstOrDefault(c => c.ToString() == text)?.Id ?? text;
+    }
+
+    /// <summary>고른 캐릭터의 의상 목록으로 바꾼다. 입력한 의상 글자는 유지한다</summary>
+    void RefreshOutfits()
+    {
+        var id = CharacterId();
+        var text = _outfit.Text;
+        _outfit.Items.Clear();
+        if (_characters.FirstOrDefault(c => c.Id == id) is { } c)
+            _outfit.Items.AddRange(c.Source.Outfits.Cast<object>().ToArray());
+        _outfit.Text = text;
+    }
+
     static void AddRow(TableLayoutPanel layout, string label, Control input)
     {
         layout.Controls.Add(new Label { Text = label, AutoSize = true, Margin = new Padding(3, 7, 9, 3) });
@@ -122,7 +157,7 @@ public sealed class PresetEditForm : Form
         var scene = _scene.SelectedItem as SceneChoice;
         preset.SceneUuid = scene?.Uuid ?? "";
         preset.SceneName = scene is { Uuid: not "" } ? scene.Name : "";
-        preset.Character = _character.Text.Trim();
+        preset.Character = CharacterId();
         preset.Game = _game.Text.Trim() is { Length: > 0 } g ? g : null;
         preset.Outfit = _outfit.Text.Trim();
         preset.Start = _start.Checked;
