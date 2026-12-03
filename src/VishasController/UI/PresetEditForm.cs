@@ -3,7 +3,7 @@ using VishasController.Net;
 namespace VishasController.UI;
 
 /// <summary>
-/// 프리셋 편집 창(모달, 명세 10 §3.4). 이름, OBS 장면, 캐릭터·의상(목록에서 고르거나 직접 입력), 게임(글자 칸), "시작 시", 삭제.
+/// 프리셋 편집 창(모달, 명세 10 §3.4). 이름, OBS 장면, 감시 장면(게임 장면일 때만), 캐릭터·의상(목록에서 고르거나 직접 입력), 게임(글자 칸), "시작 시", 삭제.
 /// 새로 추가할 때는 삭제 버튼을 숨긴다. 삭제하면 DialogResult.Abort로 닫힌다.
 /// </summary>
 public sealed class PresetEditForm : Form
@@ -16,6 +16,11 @@ public sealed class PresetEditForm : Form
     readonly TextBox _name = new() { Dock = DockStyle.Fill };
     readonly ComboBox _scene = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly ComboBox _character = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
+    readonly ComboBox _watch = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+    readonly IReadOnlyDictionary<string, ObsSceneSetting> _sceneSettings;
+    readonly IReadOnlyList<ObsSceneInfo> _watchers;
+    readonly string _initialSceneUuid;
+    readonly string _initialWatchUuid;
     readonly TextBox _game = new() { Dock = DockStyle.Fill };
     readonly ComboBox _outfit = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
     readonly IReadOnlyList<CharacterChoice> _characters;
@@ -32,8 +37,15 @@ public sealed class PresetEditForm : Form
     /// <param name="preset">고칠 프리셋. 새로 추가하면 null</param>
     /// <param name="scenes">지금 OBS에서 받은 장면 목록(연결이 없으면 비어 있다)</param>
     /// <param name="characters">Vishamos 캐릭터 목록. 연결이 없어 받지 못했으면 null(직접 입력만 된다)</param>
-    public PresetEditForm(PresetSetting? preset, IReadOnlyList<ObsSceneInfo> scenes, IReadOnlyList<VishamosCharacter>? characters = null)
+    /// <param name="sceneSettings">장면 종류·감시 장면 연결(명세 08 §3.6). 감시 장면 칸이 쓴다</param>
+    /// <param name="watchers">감시용 장면 목록(감시 장면 칸의 항목)</param>
+    public PresetEditForm(PresetSetting? preset, IReadOnlyList<ObsSceneInfo> scenes, IReadOnlyList<VishamosCharacter>? characters = null,
+        IReadOnlyDictionary<string, ObsSceneSetting>? sceneSettings = null, IReadOnlyList<ObsSceneInfo>? watchers = null)
     {
+        _sceneSettings = sceneSettings ?? new Dictionary<string, ObsSceneSetting>();
+        _watchers = watchers ?? [];
+        _initialSceneUuid = preset?.SceneUuid ?? "";
+        _initialWatchUuid = preset?.WatchUuid ?? "";
         _characters = (characters ?? []).Select(c => new CharacterChoice(c)).ToList();
         Text = preset == null ? "프리셋 추가" : "프리셋 편집";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -68,6 +80,8 @@ public sealed class PresetEditForm : Form
             }
         }
         _scene.SelectedIndex = index;
+        RefreshWatch();
+        _scene.SelectedIndexChanged += (_, _) => RefreshWatch();
 
         if (preset != null)
         {
@@ -80,14 +94,15 @@ public sealed class PresetEditForm : Form
 
         AddRow(layout, "이름", _name);
         AddRow(layout, "OBS 장면", _scene);
+        AddRow(layout, "감시 장면", _watch);
         _character.Items.AddRange(_characters.Cast<object>().ToArray());
         RefreshOutfits();
         _character.TextChanged += (_, _) => RefreshOutfits();
         AddRow(layout, "캐릭터", _character);
         AddRow(layout, "게임 (비워도 됨)", _game);
         AddRow(layout, "의상", _outfit);
-        layout.Controls.Add(new Label(), 0, 5);
-        layout.Controls.Add(_start, 1, 5);
+        layout.Controls.Add(new Label(), 0, 6);
+        layout.Controls.Add(_start, 1, 6);
 
         var ok = new Button { Text = "확인", AutoSize = true, DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "취소", AutoSize = true, DialogResult = DialogResult.Cancel };
@@ -105,7 +120,7 @@ public sealed class PresetEditForm : Form
             };
             buttons.Controls.Add(delete);
         }
-        layout.Controls.Add(buttons, 0, 6);
+        layout.Controls.Add(buttons, 0, 7);
         layout.SetColumnSpan(buttons, 2);
 
         AcceptButton = ok;
@@ -121,6 +136,29 @@ public sealed class PresetEditForm : Form
                 e.Cancel = true;
             }
         };
+    }
+
+    bool IsGameScene(string uuid) => uuid != "" && _sceneSettings.TryGetValue(uuid, out var s) && s.Kind == ObsSceneKind.Game;
+
+    /// <summary>고른 장면이 게임이면 감시 장면 칸을 켜고, 아니면 끈다(명세 10 §3.4). 처음 값은 처음 열 때 같은 장면이면 저장값, 아니면 그 게임 장면에 지금 연결된 감시 장면</summary>
+    void RefreshWatch()
+    {
+        _watch.Items.Clear();
+        var uuid = (_scene.SelectedItem as SceneChoice)?.Uuid ?? "";
+        _watch.Enabled = IsGameScene(uuid);
+        _watch.Items.Add(new SceneChoice("", "(바꾸지 않음)"));
+        var wanted = "";
+        if (_watch.Enabled)
+        {
+            foreach (var w in _watchers) _watch.Items.Add(new SceneChoice(w.Uuid, w.Name));
+            wanted = uuid == _initialSceneUuid ? _initialWatchUuid : _sceneSettings[uuid].Watch ?? "";
+            if (wanted != "" && !_watchers.Any(w => w.Uuid == wanted) && _sceneSettings.TryGetValue(wanted, out var known))
+                _watch.Items.Add(new SceneChoice(wanted, known.Name));   // OBS에 연결돼 있지 않아도 저장된 값은 보인다
+        }
+        var index = 0;
+        for (var i = 1; i < _watch.Items.Count; i++)
+            if (((SceneChoice)_watch.Items[i]!).Uuid == wanted) index = i;
+        _watch.SelectedIndex = index;
     }
 
     /// <summary>목록에 있는 캐릭터 id면 `id (대화)` 꼴로, 없으면 그대로(목록에 없는 저장값도 보인다)</summary>
@@ -157,6 +195,7 @@ public sealed class PresetEditForm : Form
         var scene = _scene.SelectedItem as SceneChoice;
         preset.SceneUuid = scene?.Uuid ?? "";
         preset.SceneName = scene is { Uuid: not "" } ? scene.Name : "";
+        preset.WatchUuid = _watch.Enabled ? (_watch.SelectedItem as SceneChoice)?.Uuid ?? "" : "";
         preset.Character = CharacterId();
         preset.Game = _game.Text.Trim() is { Length: > 0 } g ? g : null;
         preset.Outfit = _outfit.Text.Trim();

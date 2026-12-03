@@ -101,6 +101,7 @@ public sealed class PresetSetting
     public string Name { get; set; } = "";
     public string SceneUuid { get; set; } = "";   // 비어 있으면 OBS 장면 없음
     public string SceneName { get; set; } = "";   // 표시용. OBS에서 이름이 바뀌면 고친다
+    public string WatchUuid { get; set; } = "";   // 감시 장면 sceneUuid(명세 10 §2.4b). 장면이 게임일 때만 저장, 비면 연결을 바꾸지 않음
     public string Character { get; set; } = "";
     public string? Game { get; set; }             // 비우면 null(캐릭터별 키 목록, 명세 10 §1.5)
     public string Outfit { get; set; } = "";

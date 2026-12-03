@@ -101,6 +101,7 @@ public sealed class TrayContext : ApplicationContext
         {
             _selection = CopyValues(startPreset);
             _lastAppliedPreset = startPreset;
+            ApplyPresetWatch(startPreset);   // 감지는 첫 장면 목록을 받을 때 이 연결로 시작한다
         }
         _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
         _mainForm.ObsDetectSettingsRequested += OpenDetectSettings;
@@ -215,8 +216,25 @@ public sealed class TrayContext : ApplicationContext
         _selection = CopyValues(preset);
         _lastAppliedPreset = preset;
         _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
+        if (ApplyPresetWatch(preset))   // 감시 장면 연결이 바뀌면 OBS 탭 표시와 감지를 새로 맞춘다(명세 10 §2.4b, 08 §7.7)
+        {
+            _mainForm.SetObsScenes(_obsScenes, _obsProgramUuid, _settings.Obs.Scenes);
+            _detect.Update(_obsProgramUuid, _settings.Obs.Scenes);
+        }
         _ = SendObsSelectionAsync();
         _ = SendVishamosSelectionAsync();
+    }
+
+    /// <summary>프리셋에 감시 장면이 있고 프리셋 장면이 게임이면 그 게임 장면의 감시 장면 연결을 바꿔 저장한다(명세 10 §2.4b). 바뀌었으면 true</summary>
+    bool ApplyPresetWatch(PresetSetting preset)
+    {
+        var scenes = _settings.Obs.Scenes;
+        if (preset.WatchUuid == "" || !scenes.TryGetValue(preset.SceneUuid, out var game) || game.Kind != ObsSceneKind.Game
+            || !scenes.TryGetValue(preset.WatchUuid, out var watcher) || watcher.Kind != ObsSceneKind.Watcher
+            || game.Watch == preset.WatchUuid) return false;
+        game.Watch = preset.WatchUuid;
+        SaveObsScenes();
+        return true;
     }
 
     /// <summary>OBS가 연결돼 있으면 선택한 장면으로 전환한다. 실패는 로그 탭에만 남긴다(명세 10 §2.9).</summary>
@@ -269,7 +287,8 @@ public sealed class TrayContext : ApplicationContext
     void EditPreset(PresetSetting? preset)
     {
         using var form = new PresetEditForm(preset, _obsScenes.Where(s =>
-            !(_settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher)).ToList(), _characters);   // 감시용 장면은 뺀다(명세 10 §3.4)
+            !(_settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher)).ToList(), _characters,
+            _settings.Obs.Scenes, _obsScenes.Where(s => _settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher).ToList());   // 감시용 장면은 뺀다(명세 10 §3.4)
         var result = form.ShowDialog(_mainForm);
         if (result == DialogResult.Abort && preset != null)
         {
