@@ -236,7 +236,9 @@ public sealed class TrayContext : ApplicationContext
     void ShowWatchError(Exception ex)
     {
         // OBS 응답 글자·이름이 섞일 수 있어 예외 종류만 보여 준다(명세 08 §8).
-        MessageBox.Show(_mainForm, $"감시 장면을 만들지 못했습니다. ({ex.GetType().Name})", "감시 장면 만들기",
+        // 단 OBS 요청 실패는 요청 이름과 코드만 담은 우리 글자(ObsClient.RequestAsync)라 함께 보여 준다.
+        var detail = ex is ObsRequestException ? ex.Message : ex.GetType().Name;
+        MessageBox.Show(_mainForm, $"감시 장면을 만들지 못했습니다. ({detail})", "감시 장면 만들기",
             MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 

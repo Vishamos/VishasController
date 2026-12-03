@@ -87,7 +87,7 @@ public static class ObsSceneBuilder
                 var transform = new JsonObject();
                 if (t.ValueKind == JsonValueKind.Object && t.TryGetProperty("sceneItemTransform", out var src) && src.ValueKind == JsonValueKind.Object)
                     foreach (var key in TransformKeys)
-                        if (src.TryGetProperty(key, out var v)) transform[key] = JsonNode.Parse(v.GetRawText());
+                        if (src.TryGetProperty(key, out var v) && !SkipBounds(src, key, v)) transform[key] = JsonNode.Parse(v.GetRawText());
                 await obs.RequestAsync("SetSceneItemTransform",
                     new JsonObject { ["sceneUuid"] = newUuid, ["sceneItemId"] = newId, ["sceneItemTransform"] = transform }, ct);
             }
@@ -100,5 +100,17 @@ public static class ObsSceneBuilder
             throw;
         }
         return new ObsSceneInfo(newUuid, name);
+    }
+
+    /// <summary>
+    /// 경계 상자 크기는 보내지 않을 때가 있다. 경계 상자가 없는 소스는 OBS가 크기를 0으로 알려 주는데,
+    /// SetSceneItemTransform은 1 미만을 거절한다(코드 402). 경계 상자 종류가 없음이거나 값이 1 미만이면 뺀다.
+    /// </summary>
+    static bool SkipBounds(JsonElement src, string key, JsonElement value)
+    {
+        if (key is not ("boundsWidth" or "boundsHeight")) return false;
+        var noBounds = src.TryGetProperty("boundsType", out var bt) && bt.ValueKind == JsonValueKind.String
+            && bt.GetString() == "OBS_BOUNDS_NONE";
+        return noBounds || !value.TryGetDouble(out var d) || d < 1.0;
     }
 }

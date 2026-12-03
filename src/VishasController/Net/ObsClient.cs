@@ -16,6 +16,14 @@ public sealed class ObsAuthException : Exception
     public ObsAuthException(bool missing) : base(missing ? "비밀번호 필요" : "인증 실패") { Missing = missing; }
 }
 
+/// <summary>OBS가 요청을 거절함. 메시지는 요청 이름과 코드만 담는다(OBS comment는 이름이 섞일 수 있어 넣지 않음, 명세 08 §8).</summary>
+public sealed class ObsRequestException(string requestType, int code)
+    : InvalidOperationException($"{requestType}, 코드 {code}")
+{
+    public string RequestType { get; } = requestType;
+    public int Code { get; } = code;
+}
+
 /// <summary>
 /// obs-websocket v5 최소 클라이언트(JSON). 요청은 requestId로 응답과 짝지어 Task로 돌려주고,
 /// OBS 이벤트는 EventReceived로 알린다(Mod-6이 GetSceneList·CurrentProgramSceneChanged 등에 쓴다).
@@ -95,7 +103,7 @@ public sealed class ObsClient : IAsyncDisposable
             {
                 // OBS comment는 장면·소스 이름 등이 섞일 수 있어 넣지 않는다(명세 08 §8)
                 var code = status.TryGetProperty("code", out var cd) && cd.TryGetInt32(out var n) ? n : 0;
-                throw new InvalidOperationException($"OBS 요청 실패 ({type}, 코드 {code})");
+                throw new ObsRequestException(type, code);
             }
             return res.TryGetProperty("responseData", out var rd) ? rd : default;
         }
