@@ -128,6 +128,9 @@ public sealed class MainForm : Form
     public void SetObsScenes(IReadOnlyList<ObsSceneInfo> scenes, string? programUuid, IReadOnlyDictionary<string, ObsSceneSetting> settings) =>
         _obs.SetScenes(scenes, programUuid, settings);
 
+    /// <summary>OBS 탭 장면 목록의 감지 상태 글자를 바꾼다(명세 08 §3.1a).</summary>
+    public void SetObsDetectStatus(string text) => _obs.SetDetectStatus(text);
+
     /// <summary>치지직 탭 점을 바꾼다.</summary>
     public void SetChzzk(Health health) => SetDot(_chzzkPage, health);
 

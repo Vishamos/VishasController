@@ -15,6 +15,10 @@ public sealed class DetectRunner
     static readonly TimeSpan Period = TimeSpan.FromMilliseconds(100);   // §4.8
     static readonly TimeSpan StalledPeriod = TimeSpan.FromSeconds(1);
     const int StallFailures = 5;   // 캡처 실패가 이만큼 이어지면 감지가 멈춘 것으로 본다(§5.6, §5.8)
+    const string TextNoWatch = "감시 장면 없음";   // 감지 상태 열 글자(§3.1a)
+    const string TextNoGroups = "감지할 묶음 없음";
+    const string TextPaused = "쉼(설정 창 열림)";
+    const string TextStalled = "멈춤(캡처 실패)";
 
     readonly ObsConnection _obs;
     readonly Func<string, string?, Task<bool>> _send;   // (묶음 이름, 보낼 값 또는 null) → 보냈는가
@@ -28,6 +32,22 @@ public sealed class DetectRunner
     bool _suspended;
     string? _programUuid;
     IReadOnlyDictionary<string, ObsSceneSetting> _scenes = new Dictionary<string, ObsSceneSetting>();
+
+    /// <summary>감지 상태 글자가 바뀔 때(명세 08 §3.1a). 백그라운드 스레드에서 불릴 수 있다. 멈춘 세션은 알리지 않는다</summary>
+    public event Action<string>? StatusChanged;
+
+    string _lastStatus = "";
+
+    // 같은 글자는 다시 알리지 않는다(다시 그리기를 줄임)
+    void Publish(string text)
+    {
+        lock (this)
+        {
+            if (text == _lastStatus) return;
+            _lastStatus = text;
+        }
+        StatusChanged?.Invoke(text);
+    }
 
     public DetectRunner(ObsConnection obs, Func<string, string?, Task<bool>> send, Action<string> log)
     {
@@ -51,6 +71,7 @@ public sealed class DetectRunner
         // 이미 쉬는 중이면(세션 없음) 처음 기억한 것을 그대로 둔다
         if (_session != null) _remembered = _session.Snapshot();
         StopSession(idle: false);
+        Publish(TextPaused);
     }
 
     /// <summary>설정 창이 닫힌 뒤 저장된 설정을 다시 읽어 이어 간다</summary>
@@ -101,12 +122,20 @@ public sealed class DetectRunner
 
         if (watch == _session?.WatchUuid)   // 같은 감시 장면을 쓰는 게임 장면끼리는 이어 간다
         {
-            if (watch == null && prev != null) _ = SendNullsAsync(prev.Names);   // 재개했는데 감지할 것이 없음
+            if (watch == null)
+            {
+                Publish(TextNoWatch);
+                if (prev != null) _ = SendNullsAsync(prev.Names);   // 재개했는데 감지할 것이 없음
+            }
             return;
         }
         StopSession(idle: true);
         if (watch != null) _session = new Session(this, watch, prev);
-        else if (prev != null) _ = SendNullsAsync(prev.Names);
+        else
+        {
+            Publish(TextNoWatch);
+            if (prev != null) _ = SendNullsAsync(prev.Names);
+        }
     }
 
     void StopSession(bool idle)
@@ -225,7 +254,8 @@ public sealed class DetectRunner
                     _carried.RemoveAll(n => gone.Any(g => g.Item1 == n));
                 }
                 if (gone.Count > 0) await SendAllAsync(gone);
-                if (!loaded) return;
+                if (!loaded) { Publish(TextNoGroups); return; }
+                Publish(RunningText());
                 var failures = 0;
                 var stalled = false;
                 while (!ct.IsCancellationRequested)
@@ -238,8 +268,9 @@ public sealed class DetectRunner
                         frame = await Task.Run(() => DetectEngine.Decode(bytes), ct);
                         if (frame == null) throw new InvalidDataException("프레임을 읽지 못함");
                         failures = 0;
-                        if (stalled) { stalled = false; _owner._log("화면 감지 다시 시작"); }
+                        if (stalled) { stalled = false; _owner._log("화면 감지 다시 시작"); Publish(RunningText()); }
                         var changes = Judge(frame);
+                        if (changes.Count > 0 || _droppedNow) Publish(RunningText());   // 보내기보다 먼저 표시를 알린다(UI로 넘기기만 함)
                         if (changes.Count > 0) await SendAllAsync(changes);
                     }
                     catch (OperationCanceledException) { break; }
@@ -250,6 +281,7 @@ public sealed class DetectRunner
                         {
                             stalled = true;
                             _owner._log($"화면 감지 멈춤: 감시 장면 캡처 실패({e.GetType().Name})");
+                            Publish(TextStalled);
                             await SendIdleAsync();
                             ResetJudges();
                         }
@@ -296,6 +328,7 @@ public sealed class DetectRunner
         {
             var changes = new List<(string, string?)>();
             List<string>? dropped = null;
+            _droppedNow = false;
             lock (_gate)
             {
                 foreach (var a in _active)
@@ -306,8 +339,31 @@ public sealed class DetectRunner
                     if (a.Judge.Feed(scores)) changes.Add((a.Group.Name, ValueOf(a)));
                 }
             }
-            if (dropped != null) _owner._log($"화면 감지에서 뺀 묶음(영역 문제): {string.Join(", ", dropped)}");
+            if (dropped != null)
+            {
+                _droppedNow = true;
+                _owner._log($"화면 감지에서 뺀 묶음(영역 문제): {string.Join(", ", dropped)}");
+            }
             return changes;
+        }
+
+        bool _droppedNow;   // 방금 Judge에서 묶음을 뺐다(루프 스레드에서만 씀)
+
+        /// <summary>감지 상태 글자를 알린다. 멈춘 세션은 알리지 않아 새 세션 상태를 덮지 않는다</summary>
+        void Publish(string text)
+        {
+            if (!_stopped) _owner.Publish(text);
+        }
+
+        /// <summary>"감지 중 · 묶음: 값, …". 값은 확정 항목의 보낼 값, 확정이 없음이면 "없음", 확정 전이면 "-"(§3.1a). 뺀 묶음은 숨긴다</summary>
+        string RunningText()
+        {
+            lock (_gate)
+            {
+                var parts = _active.Where(a => !a.Dropped)
+                    .Select(a => $"{a.Group.Name}: {(a.Judge.HasConfirmed ? ValueOf(a) ?? "없음" : "-")}").ToList();
+                return parts.Count == 0 ? TextNoGroups : "감지 중 · " + string.Join(", ", parts);
+            }
         }
 
         void ResetJudges()

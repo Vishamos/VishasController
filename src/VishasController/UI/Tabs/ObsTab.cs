@@ -23,6 +23,8 @@ public sealed class ObsTab : UserControl
     readonly Button _makeWatch = new() { Text = "감시 장면 만들기", AutoSize = true, Enabled = false, Margin = new Padding(12, 3, 3, 3) };
     IReadOnlyList<ObsSceneInfo> _scenes = [];
     IReadOnlyDictionary<string, ObsSceneSetting> _settings = new Dictionary<string, ObsSceneSetting>();
+    string? _programUuid;
+    string _detectText = "";   // 감지 상태 글자(§3.1a). 목록을 다시 그려도 방송 중인 게임 장면 줄에 다시 붙인다
     bool _updating;   // 코드가 목록·콤보 상자를 채우는 동안 선택 이벤트를 무시한다
 
     sealed record Choice(string? Uuid, string Text)
@@ -51,6 +53,7 @@ public sealed class ObsTab : UserControl
         _list.Columns.Add("장면", 220);
         _list.Columns.Add("종류", 70);
         _list.Columns.Add("감시 장면", 180);
+        _list.Columns.Add("감지 상태", 260);
         _list.SelectedIndexChanged += (_, _) => { if (!_updating) LoadEditor(); };
         scenes.Controls.Add(_list);
 
@@ -123,12 +126,25 @@ public sealed class ObsTab : UserControl
                 if (kind == ObsSceneKind.Game && !string.IsNullOrEmpty(set?.Watch))
                     watch = scenes.FirstOrDefault(x => x.Uuid == set.Watch)?.Name ?? "(없음)";
                 var name = s.Uuid == programUuid ? $"▶ {s.Name} (방송 중)" : s.Name;
-                _list.Items.Add(new ListViewItem([name, KindText(kind), watch]) { Tag = s.Uuid, Selected = s.Uuid == selected });
+                var detect = s.Uuid == programUuid && kind == ObsSceneKind.Game ? _detectText : "";
+                _list.Items.Add(new ListViewItem([name, KindText(kind), watch, detect]) { Tag = s.Uuid, Selected = s.Uuid == selected });
             }
             _list.EndUpdate();
         }
         finally { _updating = false; }
+        _programUuid = programUuid;
         LoadEditor();
+    }
+
+    /// <summary>방송 중인 게임 장면 줄의 "감지 상태" 글자만 바꾼다(명세 08 §3.1a). 목록은 다시 만들지 않는다.</summary>
+    public void SetDetectStatus(string text)
+    {
+        _detectText = text;
+        foreach (ListViewItem item in _list.Items)
+        {
+            if (item.Tag as string != _programUuid || SettingOf(_programUuid ?? "")?.Kind != ObsSceneKind.Game) continue;
+            if (item.SubItems[3].Text != text) item.SubItems[3].Text = text;
+        }
     }
 
     // 선택한 장면의 종류·감시 장면을 아래 칸에 채운다. 감시 장면 칸은 종류가 게임일 때만 켠다(§3.3).
