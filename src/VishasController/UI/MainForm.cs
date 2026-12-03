@@ -42,6 +42,12 @@ public sealed class MainForm : Form
     /// <summary>OBS 탭에서 게임 장면의 "감시 장면 만들기"를 눌렀을 때(sceneUuid)</summary>
     public event Action<string>? ObsMakeWatchRequested;
 
+    /// <summary>시냅스 › 프리셋에서 ⚙️를 눌렀을 때</summary>
+    public event Action<PresetSetting>? PresetEditRequested;
+
+    /// <summary>시냅스 › 프리셋에서 "+ 프리셋 추가"를 눌렀을 때</summary>
+    public event Action? PresetAddRequested;
+
     /// <summary>치지직 탭의 "치지직 연동"을 눌렀을 때</summary>
     public event Action? ChzzkAuthRequested;
 
@@ -83,6 +89,8 @@ public sealed class MainForm : Form
         _vishamos.Settings.RunClicked += () => VishamosRunRequested?.Invoke();
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
         _synapse.RunClicked += m => ModuleRunRequested?.Invoke(m);
+        _synapse.PresetEditClicked += p => PresetEditRequested?.Invoke(p);
+        _synapse.PresetAddClicked += () => PresetAddRequested?.Invoke();
         _chat.AuthClicked += () => ChzzkAuthRequested?.Invoke();
         _obs.SettingsClicked += () => ObsSettingsRequested?.Invoke();
         _obs.DetectSettingsClicked += uuid => ObsDetectSettingsRequested?.Invoke(uuid);
@@ -116,6 +124,9 @@ public sealed class MainForm : Form
 
     /// <summary>치지직 탭 "치지직 연동" 버튼을 켜거나 끈다(인증 URL이 있을 때만 켬).</summary>
     public void SetChzzkAuth(bool available) => _chat.SetAuthAvailable(available);
+
+    /// <summary>프리셋 목록을 다시 그린다(명세 10 §3.1).</summary>
+    public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied) => _synapse.SetPresets(presets, lastApplied);
 
     /// <summary>OBS 탭 점과 상태 글자를 바꾼다(명세 08 §2.5).</summary>
     public void SetObs(ObsLink link)

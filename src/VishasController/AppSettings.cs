@@ -19,6 +19,7 @@ public sealed class AppSettings
     public ModuleSettings Face { get; set; } = new();
     public ModuleSettings Vishamos { get; set; } = new();   // Path만 쓴다(명세 06 §2)
     public ObsSettings Obs { get; set; } = new();           // OBS 직접 연결(명세 08 §2). 비밀번호는 .env
+    public List<PresetSetting> Presets { get; set; } = new();   // 프리셋 목록(명세 10 §3.4a)
 
     static readonly string Dir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VishaSTD", "controller");
@@ -54,6 +55,7 @@ public sealed class AppSettings
                 s.Face ??= new();
                 s.Vishamos ??= new();
                 s.Obs ??= new();
+                s.Presets = s.Presets?.Where(p => p != null).ToList() ?? new();
                 s.Obs.Scenes = s.Obs.Scenes?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value) ?? new();
                 if (string.IsNullOrWhiteSpace(s.Obs.Url) || !TryParseServerUrl(s.Obs.Url, out _)) s.Obs.Url = ObsSettings.DefaultUrl;
                 s.Vishamos.Path ??= "";   // "Path": null이면 Refresh마다 예외가 나지 않게
@@ -91,6 +93,18 @@ public sealed class AppSettings
         uri = null!;
         return false;
     }
+}
+
+/// <summary>프리셋 한 개(명세 10 §1.5a). 장면은 sceneUuid로 저장하고 SceneName은 표시용이다(§3.4a).</summary>
+public sealed class PresetSetting
+{
+    public string Name { get; set; } = "";
+    public string SceneUuid { get; set; } = "";   // 비어 있으면 OBS 장면 없음
+    public string SceneName { get; set; } = "";   // 표시용. OBS에서 이름이 바뀌면 고친다
+    public string Character { get; set; } = "";
+    public string? Game { get; set; }             // 비우면 null(캐릭터별 키 목록, 명세 10 §1.5)
+    public string Outfit { get; set; } = "";
+    public bool Start { get; set; }               // "시작 시"(명세 10 §2.2). 프리셋 중 하나만 true
 }
 
 /// <summary>OBS 직접 연결 설정(명세 08 §2.2). 비밀번호는 여기 두지 않고 .env의 OBS_PASSWORD에 둔다.</summary>

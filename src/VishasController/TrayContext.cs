@@ -89,6 +89,9 @@ public sealed class TrayContext : ApplicationContext
             if (type is "CurrentProgramSceneChanged" or "SceneNameChanged" or "SceneListChanged" or "SceneCreated" or "SceneRemoved")
                 _ = RefreshObsScenesAsync();
         };
+        _mainForm.PresetAddRequested += () => EditPreset(null);
+        _mainForm.PresetEditRequested += EditPreset;
+        _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
         _mainForm.ObsDetectSettingsRequested += OpenDetectSettings;
         _mainForm.ObsMakeWatchRequested += OnObsMakeWatch;
         _mainForm.ObsSceneKindChosen += OnObsSceneKindChosen;
@@ -160,7 +163,16 @@ public sealed class TrayContext : ApplicationContext
         var renamed = false;
         foreach (var s in scenes)
             if (_settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Name != s.Name) { set.Name = s.Name; renamed = true; }
-        if (renamed) SaveObsScenes();
+        // 프리셋에 저장된 장면 이름도 따라 고친다(명세 10 §3.4a)
+        var presetRenamed = false;
+        foreach (var p in _settings.Presets)
+            if (p.SceneUuid != "" && scenes.FirstOrDefault(s => s.Uuid == p.SceneUuid) is { } scene && scene.Name != p.SceneName)
+            {
+                p.SceneName = scene.Name;
+                presetRenamed = true;
+            }
+        if (renamed || presetRenamed) SaveObsScenes();
+        if (presetRenamed) _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
         _mainForm.SetObsScenes(_obsScenes, _obsProgramUuid, _settings.Obs.Scenes);
         _detect.Update(_obsProgramUuid, _settings.Obs.Scenes);
     }
@@ -172,6 +184,31 @@ public sealed class TrayContext : ApplicationContext
         if (c == null || _link != LinkState.Registered) return false;
         _lastVishamosSend = Environment.TickCount64;   // 11이 없어 오는 404는 로그에 남기지 않는다(명세 08 §6.4)
         return await c.SendDetectStateAsync(group, value);
+    }
+
+    PresetSetting? _lastAppliedPreset;   // 마지막으로 적용한 프리셋(Mod-19가 채운다, 명세 10 §3.3)
+
+    /// <summary>프리셋 편집 창을 연다. null이면 새로 추가한다(명세 10 §3.4).</summary>
+    void EditPreset(PresetSetting? preset)
+    {
+        using var form = new PresetEditForm(preset, _obsScenes);
+        var result = form.ShowDialog(_mainForm);
+        if (result == DialogResult.Abort && preset != null)
+        {
+            _settings.Presets.Remove(preset);
+            if (_lastAppliedPreset == preset) _lastAppliedPreset = null;
+        }
+        else if (result == DialogResult.OK)
+        {
+            var target = preset ?? new PresetSetting();
+            form.WriteTo(target);
+            if (preset == null) _settings.Presets.Add(target);
+            if (target.Start)   // "시작 시"는 하나만(명세 10 §2.2)
+                foreach (var other in _settings.Presets.Where(o => o != target)) other.Start = false;
+        }
+        else return;
+        SaveObsScenes();
+        _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
     }
 
     void OnObsSceneKindChosen(string uuid, ObsSceneKind kind)

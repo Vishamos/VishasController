@@ -6,6 +6,7 @@ namespace VishasController.UI.Tabs;
 public sealed class SynapsePage : UserControl
 {
     readonly ModuleStatusTab _status = new();
+    readonly PresetTab _presets = new();
 
     /// <summary>상태 하위 탭 모듈 줄의 ⚙️를 눌렀을 때</summary>
     public event Action<Module>? SettingsClicked;
@@ -13,17 +14,28 @@ public sealed class SynapsePage : UserControl
     /// <summary>상태 하위 탭 모듈 줄의 ⏻를 눌렀을 때</summary>
     public event Action<Module>? RunClicked;
 
+    /// <summary>프리셋 하위 탭 줄의 ⚙️를 눌렀을 때</summary>
+    public event Action<PresetSetting>? PresetEditClicked;
+
+    /// <summary>프리셋 하위 탭의 "+ 프리셋 추가"를 눌렀을 때</summary>
+    public event Action? PresetAddClicked;
+
     public SynapsePage()
     {
         var tabs = new TabControl { Dock = DockStyle.Fill };
         AddPage(tabs, "상태", _status);
-        AddPage(tabs, "프리셋", new PresetTab());
+        AddPage(tabs, "프리셋", _presets);
         AddPage(tabs, "단축키", new HotkeyTab());
         Controls.Add(tabs);
 
         _status.SettingsClicked += m => SettingsClicked?.Invoke(m);
         _status.RunClicked += m => RunClicked?.Invoke(m);
+        _presets.EditClicked += p => PresetEditClicked?.Invoke(p);
+        _presets.AddClicked += () => PresetAddClicked?.Invoke();
     }
+
+    /// <summary>프리셋 하위 탭 목록을 다시 그린다(명세 10 §3.1).</summary>
+    public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied) => _presets.SetPresets(presets, lastApplied);
 
     static void AddPage(TabControl tabs, string title, UserControl content)
     {
