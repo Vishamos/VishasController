@@ -31,4 +31,5 @@
 | 06 | `06_settings.md` 설정 파일 | 구현 |
 | 07 | `07_vishamos.md` 비샤모스 › 설정 하위 탭(보정·설정·Body 수신 통계·Vishamos 로그) | 구현(실사용 확인됨 2026-12-03) |
 | 08 | `08_screen_detect.md` 화면 감지(OBS 직접 연결, 장면 종류·감시 장면, 토글·전환 묶음, 결과를 Vishamos로) | 작성 중 |
-| 09 | `09_hotkeys.md` 전역 단축키(특수키 + F13∼F20 → 동작, Raw Input) | 작성 중(구현 전) |
+| 09 | `09_hotkeys.md` 전역 단축키(특수키 + F1∼F20 → 동작, Raw Input) | 작성 중(구현 전) |
+| 10 | `10_presets.md` 프리셋(OBS 장면·Vishamos 캐릭터, 시작 프리셋, 연결 때 보내기) | 작성 중(구현 전) |
