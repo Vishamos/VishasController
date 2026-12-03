@@ -1,7 +1,7 @@
 # 03. 창·탭
 
 - **다루는 것:** 컨트롤 창, 탭 5개와 하위 탭, 상태 점, 탭별 내용, 로그 탭
-- **다루지 않는 것:** 치지직 탭의 채팅·인증 URL(명세 04), 모듈 줄 버튼과 ⚙️ 창(명세 05), 비샤모스 › 설정 하위 탭(명세 07), OBS 제어, 프리셋 적용, 전역 단축키, 로그 파일 저장
+- **다루지 않는 것:** 치지직 탭의 채팅·인증 URL(명세 04), 모듈 줄 버튼과 ⚙️ 창(명세 05), 비샤모스 › 설정 하위 탭(명세 07), OBS 제어, 프리셋 적용, 전역 단축키(명세 09), 로그 파일 저장
 - **근거 노션:** `VishaSTD / VishasController` (2026-11-26 02:11 판) `[vc-window]`, `[vc-window-tab]`, `[vc-simple_module]`, `[vc-module-control]`, `[vc-preset]`
 - **참조 규약:** `Vishamos/VishaSynapse:docs/protocol/README.md @947ef73` §5c(서버 로그), §5d(클라이언트 연결 상태). 로그 `code` 목록은 `Vishamos/VishaSynapse:docs/tech_spec/02_relay_server.md` §6.13 (같은 판)
 - **용어:** **모듈** = 컨트롤러가 상태를 확인하는 대상. Synapse 규약의 "클라이언트"와 다르다.
