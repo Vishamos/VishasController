@@ -10,10 +10,10 @@ namespace VishasController.UI.Tabs;
 public sealed class VishamosCharacterTab : UserControl
 {
     readonly Label _gameLine = new() { AutoSize = true, UseMnemonic = false, Margin = new Padding(3, 8, 3, 3) };
-    readonly ListBox _list = new() { Dock = DockStyle.Fill, Margin = new Padding(9, 3, 9, 3), IntegralHeight = false, Font = new Font(FontFamily.GenericMonospace, Control.DefaultFont.SizeInPoints) };
-    readonly Button _switch = new() { Text = "전환", AutoSize = true, Enabled = false, Anchor = AnchorStyles.Top };
-    TableLayoutPanel _listRow = null!;   // 생성자에서 채운다
-    List<string?> _rowIds = [];   // _list 줄마다의 캐릭터 id. 안내 줄은 null
+    static readonly Color CurrentBack = Color.FromArgb(214, 232, 252);   // 지금 Vishamos 캐릭터 줄 배경(프리셋 탭 적용 줄과 같은 색)
+    const int SquareSize = 28;   // 프리셋 탭 ▶ 버튼과 같은 크기
+    readonly TableLayoutPanel _list = new() { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, Margin = new Padding(9, 3, 9, 3) };
+    readonly Font _rowFont = new(FontFamily.GenericMonospace, Control.DefaultFont.SizeInPoints);
     string? _appliedCharacter;    // [P]: 마지막으로 적용한 프리셋의 캐릭터(§1.2a)
     string? _selectedCharacter;   // [*]: 사용자 선택 값의 캐릭터
     readonly Button _refresh;
@@ -57,19 +57,7 @@ public sealed class VishamosCharacterTab : UserControl
         top.Controls.Add(_gameLine, 0, 0);
         top.Controls.Add(_refresh, 1, 0);
 
-        // 줄을 고르는 것은 선택만 한다. 전환은 [전환] 버튼이 한다(§1.2b)
-        _list.SelectedIndexChanged += (_, _) => UpdateSwitchEnabled();
-        _switch.Click += (_, _) =>
-        {
-            if (SelectedId is { } id && id != _config?.Character) CharacterChosen?.Invoke(id);
-        };
-        var listRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
-        listRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        listRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        listRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        listRow.Controls.Add(_list, 0, 0);
-        listRow.Controls.Add(_switch, 1, 0);
-        _listRow = listRow;
+        _list.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         _away.CheckedChanged += (_, _) =>
         {
@@ -106,7 +94,7 @@ public sealed class VishamosCharacterTab : UserControl
         top.Dock = DockStyle.Fill;
         group.Dock = DockStyle.Fill;
         root.Controls.Add(top);
-        root.Controls.Add(_listRow);
+        root.Controls.Add(_list);
         root.Controls.Add(_away);
         root.Controls.Add(group);
         Controls.Add(root);
@@ -136,11 +124,6 @@ public sealed class VishamosCharacterTab : UserControl
         try { _away.Checked = config.Away == true; }
         finally { _applying = false; }
         UpdateView();
-        // 답이 오면 고른 줄도 지금 캐릭터로 다시 맞춘다(§1.2b)
-        _applying = true;
-        try { _list.SelectedIndex = config.Character is { } id ? _rowIds.IndexOf(id) : -1; }
-        finally { _applying = false; }
-        UpdateSwitchEnabled();
     }
 
     /// <summary>[P]·[*] 표시를 바꾼다(§1.2a). 프리셋 적용·사용자 선택 값이 바뀔 때 부른다</summary>
@@ -167,62 +150,50 @@ public sealed class VishamosCharacterTab : UserControl
         if (IsConnected) GetRequested?.Invoke();
     }
 
-    /// <summary>§1.2a 캐릭터 목록. 고른 줄은 config.get 답의 character. 줄을 맞추는 동안은 전환을 보내지 않는다</summary>
-    void UpdateList(VishamosConfig? config)
+    /// <summary>§1.2a 캐릭터 목록. 줄마다 ▶ 전환 버튼(프리셋 탭 ▶와 같은 모양), 지금 Vishamos 캐릭터 줄은 배경을 바꾸고 버튼을 막는다. enabled가 false면 버튼 모두 비활성(§1.5)</summary>
+    void UpdateList(VishamosConfig? config, bool enabled)
     {
-        var ids = new List<string?>();
-        var lines = new List<string>();
+        _list.SuspendLayout();
+        foreach (Control c in _list.Controls) c.Dispose();
+        _list.Controls.Clear();
+        _list.RowStyles.Clear();
         if (_characters is { } characters)
         {
             foreach (var c in characters)
             {
                 var mark = c.Id == _selectedCharacter ? "[*]" : c.Id == _appliedCharacter ? "[P]" : "   ";
                 var kind = c.IsGame ? "게임" : c.IsTracking ? "대화" : "";
-                ids.Add(c.Id);
-                lines.Add($"{mark} {c.Id,-16} {kind}".TrimEnd());
+                AddRow(c.Id, $"{mark} {c.Id,-16} {kind}".TrimEnd(), config, enabled);
             }
         }
-        else if (config?.Character is { } only)
-        {
-            ids.Add(only);
-            lines.Add($"    {only}");
-        }
-        else
-        {
-            ids.Add(null);
-            lines.Add("캐릭터 목록을 받지 못했습니다");
-        }
-
-        var keep = SelectedId ?? config?.Character;   // 목록을 다시 채워도 고른 줄을 유지한다
-        _applying = true;
-        try
-        {
-            if (!lines.SequenceEqual(_list.Items.Cast<string>()))
-            {
-                _list.BeginUpdate();
-                _list.Items.Clear();
-                _list.Items.AddRange(lines.Cast<object>().ToArray());
-                _list.EndUpdate();
-            }
-            _rowIds = ids;
-            _list.SelectedIndex = keep != null ? ids.IndexOf(keep) : -1;
-        }
-        finally { _applying = false; }
-        _list.Height = _list.ItemHeight * Math.Clamp(lines.Count, 1, 8) + 4;
-        _listRow.Height = _list.Height + _list.Margin.Vertical;
-        UpdateSwitchEnabled();
+        else if (config?.Character is { } only) AddRow(only, $"    {only}", config, enabled);
+        else AddRow(null, "캐릭터 목록을 받지 못했습니다", config, enabled);
+        _list.ResumeLayout();
     }
 
-    string? SelectedId => _list.SelectedIndex >= 0 && _list.SelectedIndex < _rowIds.Count ? _rowIds[_list.SelectedIndex] : null;
-
-    /// <summary>§1.5: 고른 줄이 지금 Vishamos 캐릭터가 아니고 목록이 켜져 있을 때만 [전환] 활성</summary>
-    void UpdateSwitchEnabled() => _switch.Enabled = _list.Enabled && SelectedId is { } id && id != _config?.Character;
+    void AddRow(string? id, string text, VishamosConfig? config, bool enabled)
+    {
+        bool current = id != null && id == config?.Character;
+        var row = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1,
+            BackColor = current ? CurrentBack : Color.Transparent,
+        };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize), Enabled = enabled && id != null && !current };
+        go.Click += (_, _) => { if (id != null) CharacterChosen?.Invoke(id); };   // 줄 자체를 누르는 것은 아무것도 보내지 않는다(§1.2b)
+        row.Controls.Add(go, 0, 0);
+        row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 1, 0);
+        _list.Controls.Add(row);
+    }
 
     void UpdateView()
     {
         var config = _config;
         VishamosCharacter? current = config?.Character is { } id ? _characters?.FirstOrDefault(c => c.Id == id) : null;
-        UpdateList(config);
+        bool linked = IsConnected && config != null;
+        UpdateList(config, linked && _characters != null);
         _gameLine.Text = $"게임: {(config == null || config.Character == null || !config.GamePresent ? "–" : config.Game ?? "캐릭터별")}";
 
         _summary.Text = config?.Keys is { } keys
@@ -230,10 +201,7 @@ public sealed class VishamosCharacterTab : UserControl
             : config is { KeysPresent: true } ? "읽을 수 없음" : "–";
 
         // §1.5: 연결이 없으면 모두 비활성, 답을 받기 전이면 ⟳만. game 캐릭터는 자리비움, tracking 캐릭터는 키 편집을 막는다. 모드를 모르면 둘 다 연다
-        bool linked = IsConnected && config != null;
         _refresh.Enabled = IsConnected;
-        _list.Enabled = linked && _characters != null;
-        UpdateSwitchEnabled();
         _away.Enabled = linked && config!.Away != null && current is not { IsGame: true };
         _editKeys.Enabled = linked && config!.Character != null && current is not { IsTracking: true };
     }
