@@ -59,7 +59,7 @@ public sealed class PresetTab : UserControl
         var vm = p.Game == null ? p.Character : $"{p.Character} · {p.Game}";
         row.Controls.Add(new Label
         {
-            Text = $"{p.Name}  [OBS - {scene} / Vm - {vm}]",
+            Text = $"{p.Name}  [OBS - {scene} / Vm - {vm}{(p.Space == "" ? "" : $" / Sp - {p.Space}")}]",
             Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
         }, 1, 0);
 

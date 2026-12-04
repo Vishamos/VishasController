@@ -3,7 +3,7 @@ using VishasController.Net;
 namespace VishasController.UI;
 
 /// <summary>
-/// 프리셋 편집 창(모달, 명세 10 §3.4). 이름, OBS 장면, 감시 장면(게임 장면일 때만), 캐릭터·의상(목록에서 고르거나 직접 입력), 게임(글자 칸), "시작 시", 삭제.
+/// 프리셋 편집 창(모달, 명세 10 §3.4). 이름, OBS 장면, 감시 장면(게임 장면일 때만), 캐릭터·의상(목록에서 고르거나 직접 입력), 게임(글자 칸), 공간(목록 또는 직접 입력, 비우면 바꾸지 않음), "시작 시", 삭제.
 /// 새로 추가할 때는 삭제 버튼을 숨긴다. 삭제하면 DialogResult.Abort로 닫힌다.
 /// </summary>
 public sealed class PresetEditForm : Form
@@ -23,6 +23,8 @@ public sealed class PresetEditForm : Form
     readonly string _initialWatchUuid;
     readonly TextBox _game = new() { Dock = DockStyle.Fill };
     readonly ComboBox _outfit = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
+    readonly ComboBox _space = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
+    const string NoSpace = "(바꾸지 않음)";   // 공간 칸의 빈 값 항목(명세 10 §3.4)
     readonly IReadOnlyList<CharacterChoice> _characters;
 
     /// <summary>캐릭터 목록 항목. 보이는 글자는 `id (대화)`/`id (게임)`, 저장·전송은 Id만(명세 10 §3.4)</summary>
@@ -37,10 +39,12 @@ public sealed class PresetEditForm : Form
     /// <param name="preset">고칠 프리셋. 새로 추가하면 null</param>
     /// <param name="scenes">지금 OBS에서 받은 장면 목록(연결이 없으면 비어 있다)</param>
     /// <param name="characters">Vishamos 캐릭터 목록. 연결이 없어 받지 못했으면 null(직접 입력만 된다)</param>
+    /// <param name="spaces">Vishamos 공간 목록. 연결이 없어 받지 못했으면 null(직접 입력만 된다)</param>
     /// <param name="sceneSettings">장면 종류·감시 장면 연결(명세 08 §3.6). 감시 장면 칸이 쓴다</param>
     /// <param name="watchers">감시용 장면 목록(감시 장면 칸의 항목)</param>
     public PresetEditForm(PresetSetting? preset, IReadOnlyList<ObsSceneInfo> scenes, IReadOnlyList<VishamosCharacter>? characters = null,
-        IReadOnlyDictionary<string, ObsSceneSetting>? sceneSettings = null, IReadOnlyList<ObsSceneInfo>? watchers = null)
+        IReadOnlyDictionary<string, ObsSceneSetting>? sceneSettings = null, IReadOnlyList<ObsSceneInfo>? watchers = null,
+        IReadOnlyList<VishamosSpace>? spaces = null)
     {
         _sceneSettings = sceneSettings ?? new Dictionary<string, ObsSceneSetting>();
         _watchers = watchers ?? [];
@@ -89,6 +93,7 @@ public sealed class PresetEditForm : Form
             _character.Text = DisplayOf(preset.Character);
             _game.Text = preset.Game ?? "";
             _outfit.Text = preset.Outfit;
+            _space.Text = preset.Space == "" ? NoSpace : preset.Space;
             _start.Checked = preset.Start;
         }
 
@@ -101,8 +106,12 @@ public sealed class PresetEditForm : Form
         AddRow(layout, "캐릭터", _character);
         AddRow(layout, "게임 (비워도 됨)", _game);
         AddRow(layout, "의상", _outfit);
-        layout.Controls.Add(new Label(), 0, 6);
-        layout.Controls.Add(_start, 1, 6);
+        _space.Items.Add(NoSpace);
+        foreach (var s in spaces ?? []) _space.Items.Add(s.Id);
+        if (preset == null) _space.Text = NoSpace;
+        AddRow(layout, "공간", _space);
+        layout.Controls.Add(new Label(), 0, 7);
+        layout.Controls.Add(_start, 1, 7);
 
         var ok = new Button { Text = "확인", AutoSize = true, DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "취소", AutoSize = true, DialogResult = DialogResult.Cancel };
@@ -120,7 +129,7 @@ public sealed class PresetEditForm : Form
             };
             buttons.Controls.Add(delete);
         }
-        layout.Controls.Add(buttons, 0, 7);
+        layout.Controls.Add(buttons, 0, 8);
         layout.SetColumnSpan(buttons, 2);
 
         AcceptButton = ok;
@@ -199,6 +208,7 @@ public sealed class PresetEditForm : Form
         preset.Character = CharacterId();
         preset.Game = _game.Text.Trim() is { Length: > 0 } g ? g : null;
         preset.Outfit = _outfit.Text.Trim();
+        preset.Space = _space.Text.Trim() is { Length: > 0 } sp && sp != NoSpace ? sp : "";
         preset.Start = _start.Checked;
     }
 }

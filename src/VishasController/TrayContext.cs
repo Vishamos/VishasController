@@ -269,7 +269,7 @@ public sealed class TrayContext : ApplicationContext
 
     static PresetSetting CopyValues(PresetSetting p) => new()
     {
-        SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Game = p.Game, Outfit = p.Outfit,
+        SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Game = p.Game, Outfit = p.Outfit, Space = p.Space,
     };
 
     /// <summary>▶: 사용자 선택 값을 프리셋 값으로 바꾸고 연결된 모듈에 보낸다(명세 10 §2.4·§2.5).</summary>
@@ -317,17 +317,23 @@ public sealed class TrayContext : ApplicationContext
     async Task SendVishamosSelectionAsync()
     {
         var s = _selection;
-        if (s == null || s.Character == "") return;
+        if (s == null || (s.Character == "" && s.Space == "")) return;
         if (_client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
-        var data = new System.Text.Json.Nodes.JsonObject { ["character"] = s.Character, ["game"] = s.Game };
-        if (s.Outfit != "") data["outfit"] = s.Outfit;
+        var data = new System.Text.Json.Nodes.JsonObject();
+        if (s.Character != "")   // 캐릭터가 비면 character·game·outfit은 보내지 않고 공간만 보낸다(명세 10 §1.6)
+        {
+            data["character"] = s.Character;
+            data["game"] = s.Game;
+            if (s.Outfit != "") data["outfit"] = s.Outfit;
+        }
+        if (s.Space != "") data["space"] = s.Space;
         _lastVishamosSend = Environment.TickCount64;
         if (!await _client.SetVishamosConfigAsync(data.ToJsonString()))
         {
             _mainForm.AddLog(Module.Vishamos, "프리셋 값을 Vishamos로 보내지 못함", LogLevel.Warn);
             return;
         }
-        _detect.ResendCurrent();   // Vishamos가 캐릭터를 바꾸면 감지 상태를 지우므로 다시 보낸다
+        if (s.Character != "") _detect.ResendCurrent();   // Vishamos가 캐릭터를 바꾸면 감지 상태를 지우므로 다시 보낸다(공간만 바꾸면 지우지 않음)
     }
 
     /// <summary>characters.get을 보내고, 일정 시간 안에 답이 없으면 로그 탭에 남긴다(명세 10 §1.5c).</summary>
@@ -365,7 +371,7 @@ public sealed class TrayContext : ApplicationContext
     {
         using var form = new PresetEditForm(preset, _obsScenes.Where(s =>
             !(_settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher)).ToList(), _characters,
-            _settings.Obs.Scenes, _obsScenes.Where(s => _settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher).ToList());   // 감시용 장면은 뺀다(명세 10 §3.4)
+            _settings.Obs.Scenes, _obsScenes.Where(s => _settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher).ToList(), _spaces);   // 감시용 장면은 뺀다(명세 10 §3.4)
         var result = form.ShowDialog(_mainForm);
         if (result == DialogResult.Abort && preset != null)
         {
@@ -790,8 +796,8 @@ public sealed class TrayContext : ApplicationContext
         _ = RequestCharactersAsync();
         _ = RequestSpacesAsync();
         // 연결되면 사용자 선택 값을 먼저 보내고 감지 상태를 다시 보낸다(명세 10 §2.3, §2.7)
-        if (_selection is { Character.Length: > 0 }) _ = SendVishamosSelectionAsync();
-        else _detect.ResendCurrent();
+        if (_selection is { Character.Length: > 0 } or { Space.Length: > 0 }) _ = SendVishamosSelectionAsync();
+        if (_selection is not { Character.Length: > 0 }) _detect.ResendCurrent();
     }
 
     /// <summary>client.status: connected·delay면 넣거나 바꾸고, disconnected면 뺀다. reason은 쓰지 않는다.</summary>
