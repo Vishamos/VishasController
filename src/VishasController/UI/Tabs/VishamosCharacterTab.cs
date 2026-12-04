@@ -9,8 +9,11 @@ namespace VishasController.UI.Tabs;
 /// </summary>
 public sealed class VishamosCharacterTab : UserControl
 {
-    readonly Label _characterLine = new() { AutoSize = true, UseMnemonic = false, Margin = new Padding(3, 8, 12, 3) };
     readonly Label _gameLine = new() { AutoSize = true, UseMnemonic = false, Margin = new Padding(3, 8, 3, 3) };
+    readonly ListBox _list = new() { Dock = DockStyle.Fill, Margin = new Padding(9, 3, 9, 3), IntegralHeight = false, Font = new Font(FontFamily.GenericMonospace, Control.DefaultFont.SizeInPoints) };
+    List<string?> _rowIds = [];   // _list 줄마다의 캐릭터 id. 안내 줄은 null
+    string? _appliedCharacter;    // [P]: 마지막으로 적용한 프리셋의 캐릭터(§1.2a)
+    string? _selectedCharacter;   // [*]: 사용자 선택 값의 캐릭터
     readonly Button _refresh;
     readonly CheckBox _away = new() { Text = "자리비움", AutoSize = true };
     readonly Label _summary = new() { AutoSize = true, Margin = new Padding(3, 8, 12, 3) };
@@ -26,6 +29,9 @@ public sealed class VishamosCharacterTab : UserControl
 
     /// <summary>config.set을 보내 달라는 요청. 인자는 바꿀 키만 담은 JSON 객체</summary>
     public event Action<string>? SetRequested;
+
+    /// <summary>캐릭터 목록에서 지금과 다른 줄을 골랐을 때. 인자는 캐릭터 id(§1.2b)</summary>
+    public event Action<string>? CharacterChosen;
 
     /// <summary>"키 편집"을 눌렀을 때. 인자는 마지막 config.get 답</summary>
     public event Action<VishamosConfig>? KeyEditRequested;
@@ -43,13 +49,18 @@ public sealed class VishamosCharacterTab : UserControl
         new ToolTip().SetToolTip(_refresh, "새로 고침");
         _refresh.Click += (_, _) => Reload();
 
-        var top = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3 };
-        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var top = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2 };
         top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        top.Controls.Add(_characterLine, 0, 0);
-        top.Controls.Add(_gameLine, 1, 0);
-        top.Controls.Add(_refresh, 2, 0);
+        top.Controls.Add(_gameLine, 0, 0);
+        top.Controls.Add(_refresh, 1, 0);
+
+        // 줄을 고르면 바로 전환한다(§1.2b). 받은 값으로 줄을 맞출 때(_applying)와 지금 캐릭터를 다시 고른 것은 보내지 않는다
+        _list.SelectedIndexChanged += (_, _) =>
+        {
+            if (_applying || _list.SelectedIndex < 0 || _list.SelectedIndex >= _rowIds.Count) return;
+            if (_rowIds[_list.SelectedIndex] is { } id && id != _config?.Character) CharacterChosen?.Invoke(id);
+        };
 
         _away.CheckedChanged += (_, _) =>
         {
@@ -86,6 +97,7 @@ public sealed class VishamosCharacterTab : UserControl
         top.Dock = DockStyle.Fill;
         group.Dock = DockStyle.Fill;
         root.Controls.Add(top);
+        root.Controls.Add(_list);
         root.Controls.Add(_away);
         root.Controls.Add(group);
         Controls.Add(root);
@@ -117,7 +129,15 @@ public sealed class VishamosCharacterTab : UserControl
         UpdateView();
     }
 
-    /// <summary>characters.get 답(연결이 없어 비웠으면 null). 캐릭터 뒤 괄호의 모드를 맞춘다(§1.2)</summary>
+    /// <summary>[P]·[*] 표시를 바꾼다(§1.2a). 프리셋 적용·사용자 선택 값이 바뀔 때 부른다</summary>
+    public void SetMarks(string? applied, string? selected)
+    {
+        _appliedCharacter = applied is { Length: > 0 } ? applied : null;
+        _selectedCharacter = selected is { Length: > 0 } ? selected : null;
+        UpdateView();
+    }
+
+    /// <summary>characters.get 답(연결이 없어 비웠으면 null). 캐릭터 목록을 맞춘다(§1.2a)</summary>
     public void SetCharacters(IReadOnlyList<VishamosCharacter>? characters)
     {
         _characters = characters;
@@ -133,12 +153,54 @@ public sealed class VishamosCharacterTab : UserControl
         if (IsConnected) GetRequested?.Invoke();
     }
 
+    /// <summary>§1.2a 캐릭터 목록. 고른 줄은 config.get 답의 character. 줄을 맞추는 동안은 전환을 보내지 않는다</summary>
+    void UpdateList(VishamosConfig? config)
+    {
+        var ids = new List<string?>();
+        var lines = new List<string>();
+        if (_characters is { } characters)
+        {
+            foreach (var c in characters)
+            {
+                var mark = c.Id == _selectedCharacter ? "[*]" : c.Id == _appliedCharacter ? "[P]" : "   ";
+                var kind = c.IsGame ? "게임" : c.IsTracking ? "대화" : "";
+                ids.Add(c.Id);
+                lines.Add($"{mark} {c.Id,-16} {kind}".TrimEnd());
+            }
+        }
+        else if (config?.Character is { } only)
+        {
+            ids.Add(only);
+            lines.Add($"    {only}");
+        }
+        else
+        {
+            ids.Add(null);
+            lines.Add("캐릭터 목록을 받지 못했습니다");
+        }
+
+        _applying = true;
+        try
+        {
+            if (!lines.SequenceEqual(_list.Items.Cast<string>()))
+            {
+                _list.BeginUpdate();
+                _list.Items.Clear();
+                _list.Items.AddRange(lines.Cast<object>().ToArray());
+                _list.EndUpdate();
+            }
+            _rowIds = ids;
+            _list.SelectedIndex = config?.Character is { } current ? ids.IndexOf(current) : -1;
+        }
+        finally { _applying = false; }
+        _list.Height = _list.ItemHeight * Math.Clamp(lines.Count, 1, 8) + 4;
+    }
+
     void UpdateView()
     {
         var config = _config;
         VishamosCharacter? current = config?.Character is { } id ? _characters?.FirstOrDefault(c => c.Id == id) : null;
-        var modeText = current == null ? "" : current.IsGame ? " (게임)" : current.IsTracking ? " (대화)" : "";
-        _characterLine.Text = $"캐릭터: {(config?.Character is { } name ? name + modeText : "–")}";
+        UpdateList(config);
         _gameLine.Text = $"게임: {(config == null || config.Character == null || !config.GamePresent ? "–" : config.Game ?? "캐릭터별")}";
 
         _summary.Text = config?.Keys is { } keys
@@ -148,6 +210,7 @@ public sealed class VishamosCharacterTab : UserControl
         // §1.5: 연결이 없으면 모두 비활성, 답을 받기 전이면 ⟳만. game 캐릭터는 자리비움, tracking 캐릭터는 키 편집을 막는다. 모드를 모르면 둘 다 연다
         bool linked = IsConnected && config != null;
         _refresh.Enabled = IsConnected;
+        _list.Enabled = linked && _characters != null;
         _away.Enabled = linked && config!.Away != null && current is not { IsGame: true };
         _editKeys.Enabled = linked && config!.Character != null && current is not { IsTracking: true };
     }

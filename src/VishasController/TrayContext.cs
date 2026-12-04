@@ -103,7 +103,8 @@ public sealed class TrayContext : ApplicationContext
             _lastAppliedPreset = startPreset;
             ApplyPresetWatch(startPreset);   // 감지는 첫 장면 목록을 받을 때 이 연결로 시작한다
         }
-        _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
+        UpdatePresetViews();
+        _mainForm.VishamosCharacterChosen += OnVishamosCharacterChosen;
         _mainForm.ObsDetectSettingsRequested += OpenDetectSettings;
         _mainForm.ObsMakeWatchRequested += OnObsMakeWatch;
         _mainForm.ObsSceneKindChosen += OnObsSceneKindChosen;
@@ -185,7 +186,7 @@ public sealed class TrayContext : ApplicationContext
                 presetRenamed = true;
             }
         if (renamed || presetRenamed) SaveObsScenes();
-        if (presetRenamed) _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
+        if (presetRenamed) UpdatePresetViews();
         _mainForm.SetObsScenes(_obsScenes, _obsProgramUuid, _settings.Obs.Scenes);
         _detect.Update(_obsProgramUuid, _settings.Obs.Scenes);
     }
@@ -206,6 +207,42 @@ public sealed class TrayContext : ApplicationContext
 
     PresetSetting? _selection;   // 사용자 선택 값(명세 10 §2.1). 저장하지 않는다. UI 스레드에서만 접근
 
+    /// <summary>프리셋 목록의 적용 표시와 캐릭터 목록의 [P]·[*] 표시를 맞춘다(명세 10 §3.3·§3.3a)</summary>
+    void UpdatePresetViews()
+    {
+        _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
+        _mainForm.SetVishamosMarks(_lastAppliedPreset?.Character, _selection?.Character);
+    }
+
+    string? _pendingSwitchCharacter;   // 목록에서 전환을 보낸 캐릭터. 그 config.get 답의 outfit으로 선택 값 의상을 맞춘다(명세 11 §1.2b)
+
+    /// <summary>캐릭터 목록에서 줄을 골랐다: 확인 없이 character만 보내고 선택 값의 캐릭터를 바꾼다. 프리셋은 고치지 않는다(명세 11 §1.2b, 10 §2.4)</summary>
+    async void OnVishamosCharacterChosen(string id)
+    {
+        try
+        {
+            if (_client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
+            if (_selection == null)
+            {
+                var last = _mainForm.VishamosLastConfig;
+                _selection = new PresetSetting { Game = last is { GamePresent: true } ? last.Game : null };
+            }
+            _selection.Character = id;
+            _selection.Outfit = "";   // 답이 오면 Vishamos가 고른 의상으로 맞춘다
+            _pendingSwitchCharacter = id;
+            UpdatePresetViews();
+            _lastVishamosSend = Environment.TickCount64;
+            if (!await _client.SetVishamosConfigAsync(new System.Text.Json.Nodes.JsonObject { ["character"] = id }.ToJsonString()))
+            {
+                _pendingSwitchCharacter = null;
+                _mainForm.AddLog(Module.Vishamos, "캐릭터 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
+                return;
+            }
+            _detect.ResendCurrent();   // Vishamos가 캐릭터를 바꾸면 감지 상태를 지우므로 다시 보낸다(명세 10 §2.7)
+        }
+        catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"캐릭터 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
+    }
+
     static PresetSetting CopyValues(PresetSetting p) => new()
     {
         SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Game = p.Game, Outfit = p.Outfit,
@@ -216,7 +253,7 @@ public sealed class TrayContext : ApplicationContext
     {
         _selection = CopyValues(preset);
         _lastAppliedPreset = preset;
-        _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
+        UpdatePresetViews();
         if (ApplyPresetWatch(preset))   // 감시 장면 연결이 바뀌면 OBS 탭 표시와 감지를 새로 맞춘다(명세 10 §2.4b, 08 §7.7)
         {
             _mainForm.SetObsScenes(_obsScenes, _obsProgramUuid, _settings.Obs.Scenes);
@@ -307,7 +344,7 @@ public sealed class TrayContext : ApplicationContext
         }
         else return;
         SaveObsScenes();
-        _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
+        UpdatePresetViews();
     }
 
     void OnObsSceneKindChosen(string uuid, ObsSceneKind kind)
@@ -473,6 +510,11 @@ public sealed class TrayContext : ApplicationContext
         _client.VishamosConfigReceived += config =>
         {
             _mainForm.ApplyVishamosConfig(config);
+            if (_pendingSwitchCharacter != null && config.Character == _pendingSwitchCharacter && _selection != null)
+            {
+                _selection.Outfit = config.Outfit ?? "";   // 전환 뒤 Vishamos의 의상으로 선택 값을 맞춘다(명세 11 §1.2b)
+                _pendingSwitchCharacter = null;
+            }
             if (_vishamosDialog == null) return;
             _vishamosDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
             _vishamosDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);

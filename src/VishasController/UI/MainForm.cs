@@ -65,6 +65,7 @@ public sealed class MainForm : Form
 
     /// <summary>비샤모스 › 캐릭터의 "키 편집"을 눌렀을 때(마지막 config.get 답)</summary>
     public event Action<VishamosConfig>? VishamosKeyEditRequested;
+    public event Action<string>? VishamosCharacterChosen;   // 캐릭터 목록에서 줄을 골랐을 때(명세 11 §1.2b)
 
     /// <summary>비샤모스 › 캐릭터가 지금 캐릭터·게임을 알기 위한 마지막 config.get 답(연결이 없으면 null)</summary>
     public VishamosConfig? VishamosLastConfig => _vishamos.Character.LastConfig;
@@ -97,6 +98,7 @@ public sealed class MainForm : Form
         _vishamos.Character.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Character.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
         _vishamos.Character.KeyEditRequested += config => VishamosKeyEditRequested?.Invoke(config);
+        _vishamos.Character.CharacterChosen += id => VishamosCharacterChosen?.Invoke(id);
         _vishamos.Settings.SettingsClicked += () => ModuleSettingsRequested?.Invoke(Module.Vishamos);
         _vishamos.Settings.RunClicked += () => VishamosRunRequested?.Invoke();
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
@@ -180,6 +182,9 @@ public sealed class MainForm : Form
 
     /// <summary>Vishamos 캐릭터 목록(연결이 없어 비웠으면 null)을 비샤모스 › 캐릭터에 알린다(명세 11 §1.2).</summary>
     public void SetVishamosCharacters(IReadOnlyList<VishamosCharacter>? characters) => _vishamos.Character.SetCharacters(characters);
+
+    /// <summary>캐릭터 목록의 [P](적용한 프리셋의 캐릭터)·[*](사용자 선택 값의 캐릭터) 표시를 바꾼다(명세 11 §1.2a).</summary>
+    public void SetVishamosMarks(string? applied, string? selected) => _vishamos.Character.SetMarks(applied, selected);
 
     /// <summary>비샤모스 › 설정의 ⏻를 누를 수 있게 하거나 막는다(명세 05 §1.10).</summary>
     public void SetVishamosRunEnabled(bool enabled) => _vishamos.Settings.SetRunEnabled(enabled);

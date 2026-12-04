@@ -64,7 +64,7 @@ public sealed record DeviceLog(LogLevel Level, string Message, DateTimeOffset Ti
 /// Away는 away 키(없으면 null). KeysPresent는 세 키 목록이 모두 있었는지, Keys는 규약 형식에 맞게 읽었을 때만 값(명세 11 §2.9).
 /// </remarks>
 public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeoutSec, bool RootLockedPresent, bool? RootLocked, bool? BodyStats,
-    string? Character = null, bool GamePresent = false, string? Game = null, bool? Away = null, bool KeysPresent = false, KeyLists? Keys = null);
+    string? Character = null, bool GamePresent = false, string? Game = null, bool? Away = null, bool KeysPresent = false, KeyLists? Keys = null, string? Outfit = null);
 
 /// <summary>characters.get 답의 구성 하나(규약 §2.3). Actions는 그 구성에서 action_keys에 쓸 수 있는 (레이어, 상태).</summary>
 public sealed record VishamosCharacterSet(int Set, string Name, IReadOnlyList<(string Layer, string State)> Actions);
@@ -205,7 +205,8 @@ public static class MessageParser
             gamePresent && game.ValueKind == JsonValueKind.String ? game.GetString() : null,
             Flag("away"),
             keysPresent,
-            keysPresent ? KeyLists.Parse(action, set, move) : null);
+            keysPresent ? KeyLists.Parse(action, set, move) : null,
+            GetString(data, "outfit") is { Length: > 0 } outfit ? outfit : null);
     }
 
     /// <summary>
