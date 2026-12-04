@@ -113,6 +113,7 @@ public sealed class TrayContext : ApplicationContext
         _detect.StatusChanged += text => _ui.Post(_ => _mainForm.SetObsDetectStatus(text), null);   // 백그라운드에서 불릴 수 있어 UI로 넘긴다
         _mainForm.VishamosConfigGetRequested += () => _ = SendVishamosAsync(c => c.RequestVishamosConfigAsync());
         _mainForm.VishamosConfigSetRequested += data => _ = SendVishamosAsync(c => c.SetVishamosConfigAsync(data));
+        _mainForm.VishamosKeyEditRequested += OpenKeyEdit;
 
         // 빠른 설정(명세 02 §1.2). 창 열기는 왼쪽 클릭과 같아 메뉴에 두지 않는다.
         _balloonItem = new ToolStripMenuItem("알림", null, (_, _) => ToggleBalloon())
@@ -476,7 +477,11 @@ public sealed class TrayContext : ApplicationContext
             _vishamosDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
             _vishamosDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);
         };
-        _client.VishamosCharactersReceived += list => _characters = list;
+        _client.VishamosCharactersReceived += list =>
+        {
+            _characters = list;
+            _mainForm.SetVishamosCharacters(list);
+        };
         _client.ClientListReceived += OnClientList;
         _client.ClientStatusReceived += OnClientStatus;
         _client.Start();
@@ -687,7 +692,12 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>11 연결이 없다가 생겼을 때만 감지 확정 값을 한 번 다시 보낸다(명세 08 §6.3a). index가 여럿이어도 "하나라도 있음"으로만 본다</summary>
     void ResendDetectIfVishamosAppeared(bool had)
     {
-        if (DeviceState(SynapseClient.VishamosSignature) == null) { _characters = null; return; }   // 연결이 끊기면 목록을 비운다(명세 10 §1.5c)
+        if (DeviceState(SynapseClient.VishamosSignature) == null)   // 연결이 끊기면 목록을 비운다(명세 10 §1.5c)
+        {
+            _characters = null;
+            _mainForm.SetVishamosCharacters(null);
+            return;
+        }
         if (had) return;
         _ = RequestCharactersAsync();
         // 연결되면 사용자 선택 값을 먼저 보내고 감지 상태를 다시 보낸다(명세 10 §2.3, §2.7)
@@ -738,6 +748,33 @@ public sealed class TrayContext : ApplicationContext
             DeviceLinkState.Delay => VishamosLink.Delay,
             _ => VishamosLink.Offline,
         };
+
+    /// <summary>키 편집 창을 연다(명세 11 §2.2). 저장하면 세 목록을 한 config.set으로 보낸다(§2.12).</summary>
+    void OpenKeyEdit(VishamosConfig config)
+    {
+        if (config.Character is not { } character || config.Keys is not { } keys) return;
+        using var form = new KeyEditForm(character, config.GamePresent ? config.Game : null, keys,
+            _characters?.FirstOrDefault(c => c.Id == character), KeyEditDetectGroups(),
+            () => _mainForm.VishamosLastConfig,
+            data =>
+            {
+                if (_client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return false;
+                _ = SendVishamosAsync(c => c.SetVishamosConfigAsync(data));
+                return true;
+            });
+        form.ShowDialog(_mainForm);
+    }
+
+    /// <summary>지금 적용한 프리셋의 감시 장면 감지 설정에서 묶음 이름과 보낼 값을 모은다(명세 11 §2.8). 프리셋에 감시 장면이 없으면 그 게임 장면에 연결된 감시 장면. 없으면 빈 목록</summary>
+    IReadOnlyList<DetectGroupChoice> KeyEditDetectGroups()
+    {
+        var preset = _lastAppliedPreset;
+        if (preset == null) return [];
+        var watch = preset.WatchUuid;
+        if (watch == "" && _settings.Obs.Scenes.TryGetValue(preset.SceneUuid, out var game)) watch = game.Watch ?? "";
+        if (watch == "" || DetectStore.Load(watch) is not { } config) return [];
+        return config.Groups.Select(g => new DetectGroupChoice(g.Name, g.Items.Select(i => i.SendValue).Distinct().ToList())).ToList();
+    }
 
     /// <summary>Vishamos에 config.get·config.set을 보낸다. 11 연결이 없으면 보내지 않는다(명세 07 §2.5).</summary>
     async Task SendVishamosAsync(Func<SynapseClient, Task<bool>> send)

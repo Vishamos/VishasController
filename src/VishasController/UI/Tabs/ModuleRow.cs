@@ -14,10 +14,10 @@ public sealed class ModuleRow : TableLayoutPanel
     const string ToggleOn = "";
     const string SettingsGlyph = "";
 
-    const string RefreshGlyph = "";   // 새로 고침(명세 07 §1.2a)
+    internal const string RefreshGlyph = "";   // 새로 고침(명세 07 §1.2a)
 
     // Win11은 Segoe Fluent Icons, Win10은 Segoe MDL2 Assets. 설치 여부는 한 번만 확인한다
-    static readonly Lazy<string> IconFontName = new(() =>
+    internal static readonly Lazy<string> IconFontName = new(() =>
     {
         using var fonts = new InstalledFontCollection();
         return fonts.Families.Any(f => f.Name == "Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";

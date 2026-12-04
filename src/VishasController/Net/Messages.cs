@@ -59,10 +59,18 @@ public sealed record DeviceLog(LogLevel Level, string Message, DateTimeOffset Ti
 /// Vishamos config.get 답(규약 §2). 숫자·불리언 값은 키가 없거나 형식이 틀리면 null.
 /// RootLockedPresent는 root_locked 키가 있었는지(없으면 캐릭터 없음).
 /// </summary>
-public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeoutSec, bool RootLockedPresent, bool? RootLocked, bool? BodyStats);
+/// <remarks>
+/// Character는 character 키가 문자열일 때만 값, GamePresent는 game 키가 문자열 또는 null로 있었는지(Game이 null이면 "캐릭터별"),
+/// Away는 away 키(없으면 null). KeysPresent는 세 키 목록이 모두 있었는지, Keys는 규약 형식에 맞게 읽었을 때만 값(명세 11 §2.9).
+/// </remarks>
+public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeoutSec, bool RootLockedPresent, bool? RootLocked, bool? BodyStats,
+    string? Character = null, bool GamePresent = false, string? Game = null, bool? Away = null, bool KeysPresent = false, KeyLists? Keys = null);
 
-/// <summary>Vishamos characters.get 답의 캐릭터 하나(규약 §2.3). 이 컨트롤러는 id·mode·outfits만 쓴다. IsGame은 mode가 "game"인지.</summary>
-public sealed record VishamosCharacter(string Id, bool IsGame, IReadOnlyList<string> Outfits);
+/// <summary>characters.get 답의 구성 하나(규약 §2.3). Actions는 그 구성에서 action_keys에 쓸 수 있는 (레이어, 상태).</summary>
+public sealed record VishamosCharacterSet(int Set, string Name, IReadOnlyList<(string Layer, string State)> Actions);
+
+/// <summary>Vishamos characters.get 답의 캐릭터 하나(규약 §2.3). 이 컨트롤러는 id·mode·outfits·sets를 쓴다. IsGame은 mode가 "game"인지, IsTracking은 "tracking"인지(둘 다 아니면 모르는 모드).</summary>
+public sealed record VishamosCharacter(string Id, bool IsGame, IReadOnlyList<string> Outfits, IReadOnlyList<VishamosCharacterSet>? Sets = null, bool IsTracking = false);
 
 /// <summary>chzzk.chat의 data.</summary>
 public sealed record ChzzkChat(
@@ -140,9 +148,28 @@ public static class MessageParser
             if (c.TryGetProperty("outfits", out var o) && o.ValueKind == JsonValueKind.Array)
                 foreach (var item in o.EnumerateArray())
                     if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } name) outfits.Add(name);
-            list.Add(new VishamosCharacter(idText, isGame, outfits));
+            var isTracking = mode.ValueKind == JsonValueKind.String && mode.GetString() == "tracking";
+            list.Add(new VishamosCharacter(idText, isGame, outfits, ParseSets(c), isTracking));
         }
         return list;
+    }
+
+    /// <summary>캐릭터의 sets. set이 0 이상 정수가 아닌 항목은 버리고, actions에서 레이어·상태가 문자열이 아닌 항목은 뺀다.</summary>
+    static List<VishamosCharacterSet> ParseSets(JsonElement character)
+    {
+        var sets = new List<VishamosCharacterSet>();
+        if (!character.TryGetProperty("sets", out var arr) || arr.ValueKind != JsonValueKind.Array) return sets;
+        foreach (var s in arr.EnumerateArray())
+        {
+            if (s.ValueKind != JsonValueKind.Object || !s.TryGetProperty("set", out var no) || no.ValueKind != JsonValueKind.Number
+                || !no.TryGetInt32(out var setNo) || setNo < 0) continue;
+            var actions = new List<(string, string)>();
+            if (s.TryGetProperty("actions", out var acts) && acts.ValueKind == JsonValueKind.Array)
+                foreach (var a in acts.EnumerateArray())
+                    if (GetString(a, "layer") is { Length: > 0 } layer && GetString(a, "state") is { Length: > 0 } state) actions.Add((layer, state));
+            sets.Add(new VishamosCharacterSet(setNo, GetString(s, "name"), actions));
+        }
+        return sets;
     }
 
     /// <summary>Vishamos 설정 키(Vishamos 규약 §2).</summary>
@@ -163,12 +190,22 @@ public static class MessageParser
         bool? Flag(string key) =>
             data.TryGetProperty(key, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null;
 
+        var gamePresent = data.TryGetProperty("game", out var game) && game.ValueKind is JsonValueKind.String or JsonValueKind.Null;
+        var keysPresent = data.TryGetProperty("action_keys", out var action) & data.TryGetProperty("set_keys", out var set)
+            & data.TryGetProperty("move_keys", out var move);
+
         return new VishamosConfig(
             Number(ReconnectSecKey),
             Number(RegisterTimeoutSecKey),
             data.TryGetProperty(RootLockedKey, out _),
             Flag(RootLockedKey),
-            Flag(BodyStatsKey));
+            Flag(BodyStatsKey),
+            GetString(data, "character") is { Length: > 0 } character ? character : null,
+            gamePresent,
+            gamePresent && game.ValueKind == JsonValueKind.String ? game.GetString() : null,
+            Flag("away"),
+            keysPresent,
+            keysPresent ? KeyLists.Parse(action, set, move) : null);
     }
 
     /// <summary>

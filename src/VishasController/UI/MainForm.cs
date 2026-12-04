@@ -63,6 +63,12 @@ public sealed class MainForm : Form
     /// <summary>비샤모스 › 설정의 ⏻(Vishamos 실행)를 눌렀을 때</summary>
     public event Action? VishamosRunRequested;
 
+    /// <summary>비샤모스 › 캐릭터의 "키 편집"을 눌렀을 때(마지막 config.get 답)</summary>
+    public event Action<VishamosConfig>? VishamosKeyEditRequested;
+
+    /// <summary>비샤모스 › 캐릭터가 지금 캐릭터·게임을 알기 위한 마지막 config.get 답(연결이 없으면 null)</summary>
+    public VishamosConfig? VishamosLastConfig => _vishamos.Character.LastConfig;
+
     public MainForm()
     {
         Text = "VishasController";
@@ -88,6 +94,9 @@ public sealed class MainForm : Form
 
         _vishamos.Settings.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Settings.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
+        _vishamos.Character.GetRequested += () => VishamosConfigGetRequested?.Invoke();
+        _vishamos.Character.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
+        _vishamos.Character.KeyEditRequested += config => VishamosKeyEditRequested?.Invoke(config);
         _vishamos.Settings.SettingsClicked += () => ModuleSettingsRequested?.Invoke(Module.Vishamos);
         _vishamos.Settings.RunClicked += () => VishamosRunRequested?.Invoke();
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
@@ -166,13 +175,21 @@ public sealed class MainForm : Form
             _ => Health.Error,
         });
         _vishamos.Settings.SetLink(link);
+        _vishamos.Character.SetLink(link);
     }
+
+    /// <summary>Vishamos 캐릭터 목록(연결이 없어 비웠으면 null)을 비샤모스 › 캐릭터에 알린다(명세 11 §1.2).</summary>
+    public void SetVishamosCharacters(IReadOnlyList<VishamosCharacter>? characters) => _vishamos.Character.SetCharacters(characters);
 
     /// <summary>비샤모스 › 설정의 ⏻를 누를 수 있게 하거나 막는다(명세 05 §1.10).</summary>
     public void SetVishamosRunEnabled(bool enabled) => _vishamos.Settings.SetRunEnabled(enabled);
 
     /// <summary>Vishamos의 config.get 답을 비샤모스 › 설정에 반영한다.</summary>
-    public void ApplyVishamosConfig(VishamosConfig config) => _vishamos.Settings.ApplyConfig(config);
+    public void ApplyVishamosConfig(VishamosConfig config)
+    {
+        _vishamos.Settings.ApplyConfig(config);
+        _vishamos.Character.ApplyConfig(config);
+    }
 
     /// <summary>
     /// Vishamos 로그(명세 07 §3). Body 통계 줄은 설정 탭 한 줄에만 덮어쓰고 로그 탭에는 넣지 않는다.
