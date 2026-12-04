@@ -33,3 +33,4 @@
 | 08 | `08_screen_detect.md` 화면 감지(OBS 직접 연결, 장면 종류·감시 장면, 토글·전환 묶음, 결과를 Vishamos로) | 작성 중 |
 | 09 | `09_hotkeys.md` 전역 단축키(특수키 + F1∼F20 → 동작, Raw Input) | 작성 중(구현 전) |
 | 10 | `10_presets.md` 프리셋(OBS 장면·Vishamos 캐릭터, 시작 프리셋, 연결 때 보내기) | 작성 중(구현 전) |
+| 11 | `11_vishamos_character.md` 비샤모스 › 캐릭터 하위 탭(자리비움, 키 편집 창) | 구현 전 |
