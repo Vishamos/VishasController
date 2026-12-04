@@ -37,4 +37,4 @@ Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(�
 - [ ] Test-1 [P2] 테스트 프로젝트 `tests/VishasController.Tests` 추가와 `MessageParser` 경계값 테스트(NuGet 승인 필요) — 기획: 없음(AI 발견) / 명세: 01 §3.9 (보류 대기: 01 §3.9)
 
 ## 올린 이슈
-- 없음
+- Vishamos-#15 Mod-4·22가 기대는 Vishamos 동작 확인(캐릭터만 전환, 목록만 저장, 거부 뒤 답, 수정 키 코드, detect `from`, characters.get)
