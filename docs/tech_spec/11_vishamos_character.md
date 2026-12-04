@@ -1,7 +1,7 @@
 # 11. 비샤모스 탭 › 캐릭터
 
 - **다루는 것:** 비샤모스 탭의 첫 번째 하위 탭 "캐릭터"(지금 캐릭터·게임 표시, 자리비움 `away`, 키 요약), 키 편집 창(`action_keys`·`set_keys`·`move_keys`), 그 값을 주고받는 `config.get`·`config.set`
-- **다루지 않는 것:** "설정" 하위 탭(명세 07), "공간" 하위 탭(명세 03 §3.6), 프리셋 적용 때 보내는 `character`·`game`·`outfit`(명세 10 §1.5), 캐릭터 목록 받기(명세 10 §1.5c), 감지 묶음 설정(명세 08), 자리비움 전역 단축키(명세 09)
+- **다루지 않는 것:** "설정" 하위 탭(명세 07), "공간" 하위 탭(명세 12), 프리셋 적용 때 보내는 `character`·`game`·`outfit`(명세 10 §1.5), 캐릭터 목록 받기(명세 10 §1.5c), 감지 묶음 설정(명세 08), 자리비움 전역 단축키(명세 09)
 - **근거 노션:** 없음(사용자 대화 2026-12-05, Vishamos 요청 VishasController-#4 댓글)
 - **참조 규약:** `Vishamos/Vishamos:docs/protocol/README.md @0426392` §1(메시지), §2(`character`·`game`·`away`·`action_keys`·`set_keys`·`move_keys`), §2.2(`"input":"detect"`), §2.3(`characters.get`). 키 코드는 Windows 가상 키 코드(Vishamos `Assets/Editor/GameInputEntryDrawer.cs`의 `KeyName`, 0∼255)
 - **목업:** 대화 2026-12-05의 SVG(`mod4_character_tab_key_editor_mockup`). 아래 배치가 기준이다
