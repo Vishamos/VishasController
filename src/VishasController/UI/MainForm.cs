@@ -66,6 +66,7 @@ public sealed class MainForm : Form
     /// <summary>비샤모스 › 캐릭터의 "키 편집"을 눌렀을 때(마지막 config.get 답)</summary>
     public event Action<VishamosConfig>? VishamosKeyEditRequested;
     public event Action<string>? VishamosCharacterChosen;   // 캐릭터 목록에서 줄을 골랐을 때(명세 11 §1.2b)
+    public event Action<string>? VishamosSpaceChosen;   // 공간 목록에서 ▶를 눌렀을 때(명세 12 §2.3)
 
     /// <summary>비샤모스 › 캐릭터가 지금 캐릭터·게임을 알기 위한 마지막 config.get 답(연결이 없으면 null)</summary>
     public VishamosConfig? VishamosLastConfig => _vishamos.Character.LastConfig;
@@ -99,6 +100,9 @@ public sealed class MainForm : Form
         _vishamos.Character.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
         _vishamos.Character.KeyEditRequested += config => VishamosKeyEditRequested?.Invoke(config);
         _vishamos.Character.CharacterChosen += id => VishamosCharacterChosen?.Invoke(id);
+        _vishamos.Space.GetRequested += () => VishamosConfigGetRequested?.Invoke();
+        _vishamos.Space.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
+        _vishamos.Space.SpaceChosen += id => VishamosSpaceChosen?.Invoke(id);
         _vishamos.Settings.SettingsClicked += () => ModuleSettingsRequested?.Invoke(Module.Vishamos);
         _vishamos.Settings.RunClicked += () => VishamosRunRequested?.Invoke();
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
@@ -178,7 +182,14 @@ public sealed class MainForm : Form
         });
         _vishamos.Settings.SetLink(link);
         _vishamos.Character.SetLink(link);
+        _vishamos.Space.SetLink(link);
     }
+
+    /// <summary>Vishamos 공간 목록(연결이 없어 비웠으면 null)을 비샤모스 › 공간에 알린다(명세 12 §2.2).</summary>
+    public void SetVishamosSpaces(IReadOnlyList<VishamosSpace>? spaces) => _vishamos.Space.SetSpaces(spaces);
+
+    /// <summary>공간 목록의 [P](적용한 프리셋의 공간)·[*](사용자 선택 값의 공간) 표시를 바꾼다(명세 12 §2.2).</summary>
+    public void SetVishamosSpaceMarks(string? applied, string? selected) => _vishamos.Space.SetMarks(applied, selected);
 
     /// <summary>Vishamos 캐릭터 목록(연결이 없어 비웠으면 null)을 비샤모스 › 캐릭터에 알린다(명세 11 §1.2).</summary>
     public void SetVishamosCharacters(IReadOnlyList<VishamosCharacter>? characters) => _vishamos.Character.SetCharacters(characters);
@@ -194,6 +205,7 @@ public sealed class MainForm : Form
     {
         _vishamos.Settings.ApplyConfig(config);
         _vishamos.Character.ApplyConfig(config);
+        _vishamos.Space.ApplyConfig(config);
     }
 
     /// <summary>

@@ -105,6 +105,7 @@ public sealed class PresetSetting
     public string Character { get; set; } = "";
     public string? Game { get; set; }             // 비우면 null(캐릭터별 키 목록, 명세 10 §1.5)
     public string Outfit { get; set; } = "";
+    public string Space { get; set; } = "";       // Vishamos 공간 id(명세 10 §1.6). 비우면 공간을 바꾸지 않음
     public bool Start { get; set; }               // "시작 시"(명세 10 §2.2). 프리셋 중 하나만 true
 }
 

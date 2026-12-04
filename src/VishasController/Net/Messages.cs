@@ -64,7 +64,14 @@ public sealed record DeviceLog(LogLevel Level, string Message, DateTimeOffset Ti
 /// Away는 away 키(없으면 null). KeysPresent는 세 키 목록이 모두 있었는지, Keys는 규약 형식에 맞게 읽었을 때만 값(명세 11 §2.9).
 /// </remarks>
 public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeoutSec, bool RootLockedPresent, bool? RootLocked, bool? BodyStats,
-    string? Character = null, bool GamePresent = false, string? Game = null, bool? Away = null, bool KeysPresent = false, KeyLists? Keys = null, string? Outfit = null);
+    string? Character = null, bool GamePresent = false, string? Game = null, bool? Away = null, bool KeysPresent = false, KeyLists? Keys = null, string? Outfit = null,
+    string? Space = null, VishamosSpacePose? SpacePose = null);
+
+/// <summary>config.get 답의 space_pose(규약 §2): 지금 공간 안 캐릭터 위치(미터)와 Y축 회전(도). 네 값이 모두 숫자일 때만 만든다.</summary>
+public sealed record VishamosSpacePose(double X, double Y, double Z, double Yaw);
+
+/// <summary>spaces.get 답의 공간 하나(규약 §2.4). 이 컨트롤러는 id만 쓴다.</summary>
+public sealed record VishamosSpace(string Id);
 
 /// <summary>characters.get 답의 구성 하나(규약 §2.3). Actions는 그 구성에서 action_keys에 쓸 수 있는 (레이어, 상태).</summary>
 public sealed record VishamosCharacterSet(int Set, string Name, IReadOnlyList<(string Layer, string State)> Actions);
@@ -133,6 +140,20 @@ public static class MessageParser
     /// <summary>Vishamos에 캐릭터 목록 요청(Vishamos 규약 §2.3, 41 → 기기).</summary>
     public static string CharactersGetJson(int signature, int to) =>
         $$"""{"to":{{to}},"from":{{signature}},"type":"characters.get","data":""}""";
+
+    /// <summary>Vishamos에 공간 목록 요청(Vishamos 규약 §2.4, 41 → 기기).</summary>
+    public static string SpacesGetJson(int signature, int to) =>
+        $$"""{"to":{{to}},"from":{{signature}},"type":"spaces.get","data":""}""";
+
+    /// <summary>spaces.get 답(Vishamos 규약 §2.4). id가 문자열이 아닌 항목은 버린다. spaces가 배열이 아니면 null.</summary>
+    public static IReadOnlyList<VishamosSpace>? ParseSpaces(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("spaces", out var arr) || arr.ValueKind != JsonValueKind.Array) return null;
+        var list = new List<VishamosSpace>();
+        foreach (var s in arr.EnumerateArray())
+            if (s.ValueKind == JsonValueKind.Object && GetString(s, "id") is { Length: > 0 } id) list.Add(new VishamosSpace(id));
+        return list;
+    }
 
     /// <summary>characters.get 답(Vishamos 규약 §2.3). id가 문자열이 아닌 항목은 버리고, outfits의 문자열이 아닌 값은 뺀다. characters가 배열이 아니면 null.</summary>
     public static IReadOnlyList<VishamosCharacter>? ParseCharacters(JsonElement data)
@@ -206,7 +227,17 @@ public static class MessageParser
             Flag("away"),
             keysPresent,
             keysPresent ? KeyLists.Parse(action, set, move) : null,
-            GetString(data, "outfit") is { Length: > 0 } outfit ? outfit : null);
+            GetString(data, "outfit") is { Length: > 0 } outfit ? outfit : null,
+            GetString(data, "space") is { Length: > 0 } space ? space : null,
+            ParseSpacePose(data));
+    }
+
+    /// <summary>space_pose 객체. x·y·z·yaw 네 값이 모두 숫자가 아니면 null(위치 칸 비활성, 명세 12 §2.7)</summary>
+    static VishamosSpacePose? ParseSpacePose(JsonElement data)
+    {
+        if (!data.TryGetProperty("space_pose", out var p) || p.ValueKind != JsonValueKind.Object) return null;
+        double? N(string key) => p.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) ? d : null;
+        return N("x") is { } x && N("y") is { } y && N("z") is { } z && N("yaw") is { } yaw ? new VishamosSpacePose(x, y, z, yaw) : null;
     }
 
     /// <summary>

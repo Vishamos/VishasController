@@ -30,6 +30,7 @@ public sealed class SynapseClient
     public event Action<DeviceLog>? VishamosLogReceived;       // Vishamos 로그(from 11)
     public event Action<VishamosConfig>? VishamosConfigReceived;   // Vishamos config.get 답(from 11)
     public event Action<IReadOnlyList<VishamosCharacter>>? VishamosCharactersReceived;   // Vishamos characters.get 답(from 11)
+    public event Action<IReadOnlyList<VishamosSpace>>? VishamosSpacesReceived;   // Vishamos spaces.get 답(from 11)
     public event Action<IReadOnlyList<DeviceConn>>? ClientListReceived;   // 등록 직후 기기 연결 목록(규약 §5d)
     public event Action<DeviceConn>? ClientStatusReceived;                // 기기 연결 하나의 상태 변화(규약 §5d)
 
@@ -198,6 +199,9 @@ public sealed class SynapseClient
     /// <summary>Vishamos에 캐릭터 목록(characters.get)을 요청한다. 답은 VishamosCharactersReceived로 온다.</summary>
     public Task<bool> RequestVishamosCharactersAsync() => SendAsync(MessageParser.CharactersGetJson(Signature, VishamosSignature));
 
+    /// <summary>Vishamos에 공간 목록(spaces.get)을 요청한다. 답은 VishamosSpacesReceived로 온다.</summary>
+    public Task<bool> RequestVishamosSpacesAsync() => SendAsync(MessageParser.SpacesGetJson(Signature, VishamosSignature));
+
     /// <summary>Vishamos 설정을 바꾼다(config.set). dataJson은 바꿀 키만 담은 JSON 객체. 답은 config.get 형식으로 온다.</summary>
     public Task<bool> SetVishamosConfigAsync(string dataJson) => SendAsync(MessageParser.DeviceConfigSetJson(Signature, VishamosSignature, dataJson));
 
@@ -324,6 +328,13 @@ public sealed class SynapseClient
                     if (root.TryGetProperty("from", out var kf) && kf.TryGetInt32(out var kfrom) && kfrom == VishamosSignature
                         && MessageParser.ParseCharacters(data) is { } characters)
                         Post(() => VishamosCharactersReceived?.Invoke(characters));
+                    break;
+
+                case "spaces.get":
+                    // from 11만 받는다(Vishamos 규약 §2.4)
+                    if (root.TryGetProperty("from", out var spf) && spf.TryGetInt32(out var spfrom) && spfrom == VishamosSignature
+                        && MessageParser.ParseSpaces(data) is { } spaces)
+                        Post(() => VishamosSpacesReceived?.Invoke(spaces));
                     break;
 
                 // 모르는 type은 무시 (나중에 후원 등 추가 가능)

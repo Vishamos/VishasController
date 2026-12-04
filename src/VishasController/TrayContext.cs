@@ -105,6 +105,7 @@ public sealed class TrayContext : ApplicationContext
         }
         UpdatePresetViews();
         _mainForm.VishamosCharacterChosen += OnVishamosCharacterChosen;
+        _mainForm.VishamosSpaceChosen += OnVishamosSpaceChosen;
         _mainForm.ObsDetectSettingsRequested += OpenDetectSettings;
         _mainForm.ObsMakeWatchRequested += OnObsMakeWatch;
         _mainForm.ObsSceneKindChosen += OnObsSceneKindChosen;
@@ -204,6 +205,8 @@ public sealed class TrayContext : ApplicationContext
 
     IReadOnlyList<VishamosCharacter>? _characters;   // Vishamos 캐릭터 목록(명세 10 §1.5c). 메모리에만 두고, 연결이 끊기면 비운다. UI 스레드에서만 접근
     int _charactersRequestId;   // 요청마다 올려서 오래된 "답 없음" 확인을 버린다
+    IReadOnlyList<VishamosSpace>? _spaces;   // Vishamos 공간 목록(명세 12 §1.1). 메모리에만 두고, 연결이 끊기면 비운다. UI 스레드에서만 접근
+    int _spacesRequestId;
 
     PresetSetting? _selection;   // 사용자 선택 값(명세 10 §2.1). 저장하지 않는다. UI 스레드에서만 접근
 
@@ -212,6 +215,27 @@ public sealed class TrayContext : ApplicationContext
     {
         _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
         _mainForm.SetVishamosMarks(_lastAppliedPreset?.Character, _selection?.Character);
+        _mainForm.SetVishamosSpaceMarks(_lastAppliedPreset?.Space, _selection?.Space);
+    }
+
+    /// <summary>공간 목록에서 ▶를 눌렀다: 확인 없이 space만 보내고 선택 값의 공간을 바꾼다. 프리셋은 고치지 않는다. 감지 상태는 다시 보내지 않는다(명세 12 §2.3)</summary>
+    async void OnVishamosSpaceChosen(string id)
+    {
+        try
+        {
+            if (_client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
+            if (_selection == null)
+            {
+                var last = _mainForm.VishamosLastConfig;
+                _selection = new PresetSetting { Game = last is { GamePresent: true } ? last.Game : null };
+            }
+            _selection.Space = id;
+            UpdatePresetViews();
+            _lastVishamosSend = Environment.TickCount64;
+            if (!await _client.SetVishamosConfigAsync(new System.Text.Json.Nodes.JsonObject { ["space"] = id }.ToJsonString()))
+                _mainForm.AddLog(Module.Vishamos, "공간 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
+        }
+        catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"공간 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
     }
 
     string? _pendingSwitchCharacter;   // 목록에서 전환을 보낸 캐릭터. 그 config.get 답의 outfit으로 선택 값 의상을 맞춘다(명세 11 §1.2b)
@@ -319,6 +343,21 @@ public sealed class TrayContext : ApplicationContext
         await Task.Delay(TimeSpan.FromSeconds(5));
         if (id == _charactersRequestId && _characters == null && DeviceState(SynapseClient.VishamosSignature) != null)
             _mainForm.AddLog(Module.Vishamos, "캐릭터 목록 답이 없음", LogLevel.Warn);
+    }
+
+    /// <summary>spaces.get을 보내고, 일정 시간 안에 답이 없으면 로그 탭에 남긴다(명세 12 §1.1).</summary>
+    async Task RequestSpacesAsync()
+    {
+        var id = ++_spacesRequestId;
+        _lastVishamosSend = Environment.TickCount64;
+        if (_client == null || !await _client.RequestVishamosSpacesAsync())
+        {
+            _mainForm.AddLog(Module.Vishamos, "공간 목록을 요청하지 못함", LogLevel.Warn);
+            return;
+        }
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        if (id == _spacesRequestId && _spaces == null && DeviceState(SynapseClient.VishamosSignature) != null)
+            _mainForm.AddLog(Module.Vishamos, "공간 목록 답이 없음", LogLevel.Warn);
     }
 
     /// <summary>프리셋 편집 창을 연다. null이면 새로 추가한다(명세 10 §3.4).</summary>
@@ -523,6 +562,11 @@ public sealed class TrayContext : ApplicationContext
         {
             _characters = list;
             _mainForm.SetVishamosCharacters(list);
+        };
+        _client.VishamosSpacesReceived += list =>
+        {
+            _spaces = list;
+            _mainForm.SetVishamosSpaces(list);
         };
         _client.ClientListReceived += OnClientList;
         _client.ClientStatusReceived += OnClientStatus;
@@ -738,10 +782,13 @@ public sealed class TrayContext : ApplicationContext
         {
             _characters = null;
             _mainForm.SetVishamosCharacters(null);
+            _spaces = null;
+            _mainForm.SetVishamosSpaces(null);
             return;
         }
         if (had) return;
         _ = RequestCharactersAsync();
+        _ = RequestSpacesAsync();
         // 연결되면 사용자 선택 값을 먼저 보내고 감지 상태를 다시 보낸다(명세 10 §2.3, §2.7)
         if (_selection is { Character.Length: > 0 }) _ = SendVishamosSelectionAsync();
         else _detect.ResendCurrent();
