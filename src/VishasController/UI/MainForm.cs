@@ -66,7 +66,7 @@ public sealed class MainForm : Form
     /// <summary>비샤모스 › 캐릭터의 "키 편집"을 눌렀을 때(마지막 config.get 답)</summary>
     public event Action<VishamosConfig>? VishamosKeyEditRequested;
     public event Action<string>? VishamosCharacterChosen;   // 캐릭터 목록에서 줄을 골랐을 때(명세 11 §1.2b)
-    public event Action<string>? VishamosSpaceChosen;   // 공간 목록에서 ▶를 눌렀을 때(명세 12 §2.3)
+    public event Action<string, string?>? VishamosSpaceChosen;   // 공간 목록에서 ▶를 눌렀을 때. 기다리던 위치 JSON을 함께 넘긴다(명세 12 §2.3)
 
     /// <summary>비샤모스 › 캐릭터가 지금 캐릭터·게임을 알기 위한 마지막 config.get 답(연결이 없으면 null)</summary>
     public VishamosConfig? VishamosLastConfig => _vishamos.Character.LastConfig;
@@ -102,7 +102,7 @@ public sealed class MainForm : Form
         _vishamos.Character.CharacterChosen += id => VishamosCharacterChosen?.Invoke(id);
         _vishamos.Space.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Space.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
-        _vishamos.Space.SpaceChosen += id => VishamosSpaceChosen?.Invoke(id);
+        _vishamos.Space.SpaceChosen += (id, pose) => VishamosSpaceChosen?.Invoke(id, pose);
         _vishamos.Settings.SettingsClicked += () => ModuleSettingsRequested?.Invoke(Module.Vishamos);
         _vishamos.Settings.RunClicked += () => VishamosRunRequested?.Invoke();
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);

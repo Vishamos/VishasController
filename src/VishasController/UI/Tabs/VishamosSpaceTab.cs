@@ -59,8 +59,8 @@ public sealed class VishamosSpaceTab : UserControl
     /// <summary>config.set을 보내 달라는 요청. 인자는 바꿀 키만 담은 JSON 객체</summary>
     public event Action<string>? SetRequested;
 
-    /// <summary>공간 목록에서 지금과 다른 줄의 ▶를 눌렀을 때. 인자는 공간 id(§2.3)</summary>
-    public event Action<string>? SpaceChosen;
+    /// <summary>공간 목록에서 지금과 다른 줄의 ▶를 눌렀을 때. 인자는 공간 id와, 보내려고 기다리던 위치가 있으면 그 config.set JSON(space보다 먼저 보낸다, §2.3)</summary>
+    public event Action<string, string?>? SpaceChosen;
 
     static NumericUpDown PoseBox() =>
         new() { Minimum = -PoseLimit, Maximum = PoseLimit, Increment = PoseStep, DecimalPlaces = 2, Width = 70 };
@@ -188,13 +188,19 @@ public sealed class VishamosSpaceTab : UserControl
     /// <summary>위치 네 값을 한 config.set으로 보낸다(§2.5)</summary>
     void SendPose()
     {
-        if (!IsConnected || _config?.SpacePose == null) return;
+        if (PoseJson() is { } json) SetRequested?.Invoke(json);
+    }
+
+    /// <summary>보낼 위치 config.set JSON. 보낼 수 없으면 null. 돌려주면 보낸 것으로 센다(§2.6)</summary>
+    string? PoseJson()
+    {
+        if (!IsConnected || _config?.SpacePose == null) return null;
         var pose = new Dictionary<string, double>
         {
             ["x"] = (double)_x.Value, ["y"] = (double)_y.Value, ["z"] = (double)_z.Value, ["yaw"] = (double)_yaw.Value,
         };
         _unanswered++;
-        SetRequested?.Invoke(JsonSerializer.Serialize(new Dictionary<string, object> { ["space_pose"] = pose }));
+        return JsonSerializer.Serialize(new Dictionary<string, object> { ["space_pose"] = pose });
     }
 
     /// <summary>§2.2 공간 목록. 줄마다 ▶ 전환 버튼, 지금 Vishamos 공간 줄은 배경을 바꾸고 버튼을 막는다. enabled가 false면 버튼 모두 비활성(§2.7)</summary>
@@ -228,7 +234,18 @@ public sealed class VishamosSpaceTab : UserControl
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize), Enabled = enabled && id != null && !current };
-        go.Click += (_, _) => { if (id != null) SpaceChosen?.Invoke(id); };   // 줄 자체를 누르는 것은 아무것도 보내지 않는다(§2.3)
+        go.Click += (_, _) =>   // 줄 자체를 누르는 것은 아무것도 보내지 않는다(§2.3)
+        {
+            if (id == null) return;
+            // 기다리는 위치는 옛 공간 것이라 space보다 먼저 보낸다. 직접 입력은 ▶를 누르며 칸을 떠날 때 확정되어 여기 오기 전에 타이머가 돈다
+            string? pose = null;
+            if (_sendTimer.Enabled)
+            {
+                _sendTimer.Stop();
+                pose = PoseJson();
+            }
+            SpaceChosen?.Invoke(id, pose);
+        };
         row.Controls.Add(go, 0, 0);
         row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 1, 0);
         _list.Controls.Add(row);
