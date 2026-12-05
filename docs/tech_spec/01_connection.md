@@ -78,5 +78,6 @@
 | §3.5 서버 로그 받기 | 구현, 화면 확인됨 2026-11-30 | 4c1fd04 |
 | §4 연결 번호를 화면에서 뺌 | 구현 | 0ffd083 |
 | §3.6∼§3.8 기기 연결 표 받기(client.list·client.status) | 구현, 화면 확인됨 2026-12-02 | b1d6fc0 |
+| §2.7·§2.8 재시도 로그, §2.9a 주소 변경 확인 창, §2.9b 일부러 다시 접속(Net-11) | 구현됨, 빌드 통과. 화면 확인 대기(#13). 주소는 접속 시도마다 읽음(`SetNextUri`). "아니오" 뒤 앱을 다시 켜면 저장된 새 주소. 403·409에서 주소 그대로 ⚙️ 확인도 풍선 없이 "접속 중"(로그 줄은 없음). 확인 창이 떠 있는 동안 끊기면 새 주소로 다시 접속. 옛 클라이언트 이벤트 12개 모두 해제 | e9d3968 |
 | 규약 `@ca67815`(서버 시그니처 등록 404, 서버로 가는 명령 `from` 검사) | qa 2026-12-05 영향 없음(모든 메시지에 `"from":41`) | - |
-| 잠재 결함(qa 2026-12-05, 증상이 보이면 고침) | ① 정수 자리 값이 숫자가 아니면(`time`이 문자열 등) `TryGetInt*`가 예외를 던져 연결이 끊기고 재접속(§2.12와 다름, Messages.cs `ParseTime`, SynapseClient.cs `code`·`from`) ② settings.json에 `ServerUrl`·모듈 `Path`가 `null`이면 시작·⏻ 때 예외(AppSettings.cs Load) ③ 주소 바꿔 다시 시작할 때 옛 클라이언트 이벤트 7개 구독이 남음 ④ `chzzk.chat`·`chzzk.status`·`error`는 `from` 검사 안 함 ⑤ 설정 저장이 원자적 쓰기가 아님 ⑥ ⚙️ 저장 실패 때 메모리 값만 바뀜 ⑦ 등록 뒤 에러 로그 message에 IPv4 가리기·200자 자르기 없음(명세 03 §4) | - |
+| 잠재 결함(qa 2026-12-05, 증상이 보이면 고침) | ① 정수 자리 값이 숫자가 아니면(`time`이 문자열 등) `TryGetInt*`가 예외를 던져 연결이 끊기고 재접속(§2.12와 다름, Messages.cs `ParseTime`, SynapseClient.cs `code`·`from`) ② settings.json에 `ServerUrl`·모듈 `Path`가 `null`이면 시작·⏻ 때 예외(AppSettings.cs Load) ④ `chzzk.chat`·`chzzk.status`·`error`는 `from` 검사 안 함 ⑤ 설정 저장이 원자적 쓰기가 아님 ⑥ ⚙️ 저장 실패 때 메모리 값만 바뀜 ⑦ 등록 뒤 에러 로그 message에 IPv4 가리기·200자 자르기 없음(명세 03 §4) | - |
