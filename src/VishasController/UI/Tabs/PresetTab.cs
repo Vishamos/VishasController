@@ -32,8 +32,8 @@ public sealed class PresetTab : UserControl
     public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied)
     {
         _list.SuspendLayout();
-        foreach (Control c in _list.Controls) c.Dispose();
-        _list.Controls.Clear();
+        // Dispose가 컬렉션에서 빼므로 foreach로 돌면 하나씩 건너뛴다(#14)
+        while (_list.Controls.Count > 0) _list.Controls[0].Dispose();
         // Dock.Top은 나중에 넣은 것이 위에 오므로 거꾸로 넣는다
         for (var i = presets.Count - 1; i >= 0; i--) _list.Controls.Add(CreateRow(presets[i], presets[i] == lastApplied));
         _list.ResumeLayout();

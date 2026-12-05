@@ -154,8 +154,8 @@ public sealed class VishamosCharacterTab : UserControl
     void UpdateList(VishamosConfig? config, bool enabled)
     {
         _list.SuspendLayout();
-        foreach (Control c in _list.Controls) c.Dispose();
-        _list.Controls.Clear();
+        // Dispose가 컬렉션에서 빼므로 foreach로 돌면 하나씩 건너뛴다(#14)
+        while (_list.Controls.Count > 0) _list.Controls[0].Dispose();
         _list.RowStyles.Clear();
         if (_characters is { } characters)
         {
