@@ -3,7 +3,7 @@
 - **다루는 것:** 컨트롤러의 OBS 직접 연결, 장면 종류와 감시 장면, 감지 설정(토글·전환 묶음)과 설정 창, 판정, 감지 결과를 Vishamos로 보내기
 - **다루지 않는 것:** OBS 탭의 전환·마이크 음소거·녹음·방송 상태(명세 03 §3.4), 프리셋 적용(명세 03 §3.2), 게임컴의 게임 검사, Vishamos가 결과를 애니메이터에 적용하는 방법(Vishamos 쪽)
 - **근거 노션:** 없음(사용자 요청, 대화 2026-12-02)
-- **참조 규약:** obs-websocket 5.x 규약(`obsproject/obs-websocket:docs/generated/protocol.md`) `GetSourceScreenshot`, `GetCurrentProgramScene`, `CurrentProgramSceneChanged`, `SceneNameChanged`, `GetSceneList`(장면 구분은 `sceneUuid`). 감지 결과 메시지는 `Vishamos/VishaSynapse:docs/protocol/README.md @947ef73` §5f(`detect.state`. `data` 구조와 보내는 시점은 이 명세가 기준, §6.1)
+- **참조 규약:** obs-websocket 5.x 규약(`obsproject/obs-websocket:docs/generated/protocol.md`) `GetSourceScreenshot`, `GetCurrentProgramScene`, `CurrentProgramSceneChanged`, `SceneNameChanged`, `GetSceneList`(장면 구분은 `sceneUuid`). 감지 결과 메시지는 `Vishamos/VishaSynapse:docs/protocol/README.md @ca67815` §5f(`detect.state`. `data` 구조와 보내는 시점은 이 명세가 기준, §6.1)
 - **시험 근거:** `Desktop\test\ObsUiWatcher`(저장소 밖 시험 프로그램)로 2026-12-02 실제 게임에서 측정. 비교(`ImageCompare.cs`)와 OBS 접속(`ObsClient.cs`) 코드를 옮겨 쓴다
 
 ## 1. 구조
@@ -139,8 +139,9 @@
 | §6.3a Vishamos 접속 때 다시 보내기(Mod-16) | 구현됨, 화면 확인됨(#9, 2026-12-03). `TrayContext`가 `client.list`·`client.status` 처리 전후로 11 연결 유무를 비교해 "없음→있음"일 때만 `DetectRunner.ResendCurrent` 호출. 11이 여럿(index)이면 하나라도 있으면 있음. Synapse 재연결 직후엔 §6.3과 겹쳐 두 번 보낼 수 있음(같은 값) | 5147eb1 |
 | §5.6·§7.7 쉬는 동안 바뀐 묶음 `null`, 점수 멈춤 표시 지우기(Mod-18, #8) | 구현됨. 묶음 `null`은 화면 확인됨(#9, 2026-12-03), 점수 멈춤 표시 지우기는 확인하지 않음(사용자 2026-12-03, 증상이 보이면 그때). `Suspend`에서 감지하던 묶음(확정 값을 보낸 묶음)을 기억하고 `Resume`·앱 종료 때 이어지지 않는 묶음에 `null`(보내기는 줄 세우기 그대로). 설정 창 실시간 점수가 다시 성공하면 "실시간 점수 멈춤" 표시만 지움 | b8d7c66 |
 | §3.1·§3.1a 감지 상태 열(Mod-17) | 구현됨, 화면 확인됨(#9, 2026-12-03). `DetectRunner.StatusChanged`(글자가 바뀔 때만, 멈춘 세션은 알리지 않음) → `TrayContext`가 UI로 넘김 → `ObsTab.SetDetectStatus`가 방송 중 게임 장면 줄 칸만 바꿈. 목록을 다시 그려도 글자를 유지 | 0826140 |
-| §7 설정 창(Mod-8) | 구현됨, 화면 확인 완료(2026-12-02, 고칠 점은 Mod-12·13). "OBS 끊기면 멈춤 표시"는 화면으로 볼 수 없어 qa 코드 검토 대기. 저장 때 detect.json·기준 이미지 쓰기(지운 묶음·항목 삭제, 이름 변경은 파일 이름 따라감). 감지 중 설정 교체는 §7.7(창 닫을 때 반영) | 79dc0ac |
+| §7 설정 창(Mod-8) | 구현됨, 화면 확인 완료(2026-12-02, 고칠 점은 Mod-12·13). "OBS 끊기면 멈춤 표시"는 qa 코드 검토로 확인(2026-12-05). 저장 때 detect.json·기준 이미지 쓰기(지운 묶음·항목 삭제, 이름 변경은 파일 이름 따라감). 감지 중 설정 교체는 §7.7(창 닫을 때 반영) | 79dc0ac |
 | §7.2·§7.5·§7.5a 화면 확인 반영(Mod-12) | 구현됨, 화면 확인 완료(2026-12-02, 고칠 점은 Mod-13·14). 화면 맞춤·`맞춤` 버튼(처음·크기 변경 시), 항목 기준 이미지 미리보기·`미캡처`·`다시 캡처`, `−` 정사각형 | cb1bfb7 |
 | §7.0 창 배치 변경(Mod-13) | 구현됨, 화면 확인 완료(2026-12-02). 맨 위 한 줄(왼쪽 스냅샷 도구·좌표, 오른쪽 쓰는 게임 장면(말줄임·툴팁)·저장·닫기), 아래 스냅샷 55%·묶음 목록 45%, 맨 아래 상태 줄 | 9e38ee2 |
 | §7.0a 조절 막대(Mod-15) | 구현됨, 화면 확인됨(#9, 2026-12-03). `SplitContainer`(묶음 쪽 고정), 처음 55%, 최소 폭 스냅샷 300px·묶음 480px(논리 px, 판정 줄 실측 아님) | eb44865 |
 | §3.5a 감시 장면 자동 생성(Mod-11) | 구현됨, 화면 확인됨(#9, 2026-12-03. 1170689 수정 뒤). (빌드 통과, 커밋 전 security 높음·중간 없음 .private/security/2026-12-02_1200.md). OBS 탭 `감시 장면 만들기`(게임 장면만), 소스 체크 목록(처음 모두 해제), 위치·크기 복사, 실패 시 새 장면만 `RemoveScene`. security 낮음: 장면 이름 정리 반영, 요청 시간 제한은 기존 5초로 충분, 정리 실패 알림은 보류(사용자 2026-12-02). 2026-12-03 수정: 경계 상자 없는 소스에서 `SetSceneItemTransform`이 거절되던 것(`boundsWidth` 0) 고침, 실패 창에 요청 이름·코드 표시(`ObsRequestException`) | 5d19497, b3e154e, 1170689 |
+| 잠재 결함(qa 2026-12-05, 증상이 보이면 고침) | ① 확정 값을 보낸 묶음이 영역 문제(캔버스 크기 변경 등)로 빠지면 `null`을 보내지 않아 Vishamos에 마지막 값이 남음(DetectRunner.cs) ② 묶음·항목 이름이 대소문자만 다르면 겹침으로 보지 않아 같은 폴더를 씀(DetectConfig.cs `Dedupe`) ③ 31∼32자 이름이 겹치면 `_1`을 붙여 32자를 넘고 저장 중단·말없이 빠짐 ④ `⚙ 연결 설정`을 1초 안에 두 번 확인하면 OBS 연결 루프가 둘 ⑤ `requestId`가 `null`인 응답이면 받기 루프가 끝나고 재연결 ⑥ 감시 장면을 OBS에서 지우면 "캡처 실패"로 1초마다 다시 시도(§5.8과 다름) ⑦ 프레임마다 큰 메모리 할당(base64 사본 6∼8개, 송출 PC CPU를 재 보고 판단) ⑧ 실시간 점수가 멈춰도 점수 칸은 마지막 값 ⑨ 설정 창 `ToolTip`·`_cts` Dispose 누락 ⑩ 직접 입력한 감도 값을 0.05 단위로 맞추지 않음(§4.7) | - |
