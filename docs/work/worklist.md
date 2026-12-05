@@ -4,7 +4,7 @@
 - 진행 중: 없음. 화면 확인 대기: #12(Mod-4·22), #13(Mod-23·24·25·26, Net-11)
 - 마지막 완료: Net-11 e9d3968(Mod-25 c2f641f, Mod-26 bb410c9), 배포 2026-12-05
 - 대기: Vishamos-#15 답, Mod-14 보류(사용자 2026-12-03)
-- 다음: #11 qa 판정(6번은 Mod-21로 다시 확인, 11번은 사용자 세팅 대기). push 전 security(c2f641f∼, security 2026-12-05_0000은 eeaca21까지)
+- 다음: #11 qa 판정(6번은 Mod-21로 다시 확인, 11번은 사용자 세팅 대기). security 6d16ba0까지 통과(push 가능)
 
 ## 영역
 Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-4, Net-12, UI-14, Mod-27, Admin-5, Proc-6, Test-2
