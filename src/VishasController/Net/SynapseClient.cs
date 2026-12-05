@@ -35,7 +35,7 @@ public sealed class SynapseClient
     public event Action<DeviceConn>? ClientStatusReceived;                // 기기 연결 하나의 상태 변화(규약 §5d)
 
     readonly SynchronizationContext _ui;
-    readonly Uri _uri;
+    Uri _uri;                                                   // 접속 시도마다 읽는다. SetNextUri로 바뀐다
     CancellationTokenSource? _cts;
     Task? _loop;
     ClientWebSocket? _ws;                                       // 등록된 동안만 값이 있다
@@ -47,7 +47,10 @@ public sealed class SynapseClient
         _ui = ui;
     }
 
-    public Uri Uri => _uri;
+    public Uri Uri => Volatile.Read(ref _uri);
+
+    /// <summary>다음 접속 시도부터 쓸 주소. 지금 연결은 건드리지 않는다(명세 01 §2.9a 아니오)</summary>
+    public void SetNextUri(Uri uri) => Volatile.Write(ref _uri, uri);
 
     public void Start()
     {
@@ -119,13 +122,14 @@ public sealed class SynapseClient
         ws.Options.KeepAliveTimeout = TimeSpan.FromSeconds(30);
 
         bool registered = false;
+        var uri = Volatile.Read(ref _uri);
         try
         {
-            RaiseLink(LinkState.Connecting, _uri.ToString());
+            RaiseLink(LinkState.Connecting, uri.ToString());
             using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
                 connectCts.CancelAfter(ConnectTimeout);
-                await ws.ConnectAsync(_uri, connectCts.Token).ConfigureAwait(false);
+                await ws.ConnectAsync(uri, connectCts.Token).ConfigureAwait(false);
             }
 
             RaiseLink(LinkState.Registering, "");

@@ -549,59 +549,85 @@ public sealed class TrayContext : ApplicationContext
         _client.LinkStateChanged += OnLinkStateChanged;
         _client.ChatReceived += OnChat;
         _client.ChzzkStateChanged += OnChzzkState;
-        _client.ServerLogReceived += log => _mainForm.AddLog(Module.Synapse, log.Text, log.Level, log.Time.LocalDateTime);   // 풍선은 띄우지 않는다(명세 03 §5.4)
+        _client.ServerLogReceived += OnServerLog;
         _client.ServerConfigReceived += OnServerConfig;
-        _client.ServerError += (code, msg) =>
-        {
-            if (code == 404 && Environment.TickCount64 - _lastVishamosSend < NotFoundWindowMs) return;   // 11로 보낸 직후의 404는 남기지 않는다(명세 07 §2.4). 연결 상태는 이것으로 판단하지 않는다
-            _mainForm.AddLog(Module.Synapse, $"에러 {code} {msg}");   // 등록 뒤 서버 에러는 로그 탭에만(명세 01 §2.9)
-        };
+        _client.ServerError += OnServerError;
         _client.VishamosLogReceived += _mainForm.AddVishamosLog;
-        _client.VishamosConfigReceived += config =>
-        {
-            _mainForm.ApplyVishamosConfig(config);
-            if (_pendingSwitchCharacter != null && config.Character == _pendingSwitchCharacter && _selection != null)
-            {
-                _selection.Outfit = config.Outfit ?? "";   // 전환 뒤 Vishamos의 의상으로 선택 값을 맞춘다(명세 11 §1.2b)
-                _pendingSwitchCharacter = null;
-            }
-            if (_vishamosDialog == null) return;
-            _vishamosDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
-            _vishamosDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);
-        };
-        _client.VishamosCharactersReceived += list =>
-        {
-            _characters = list;
-            _mainForm.SetVishamosCharacters(list);
-        };
-        _client.VishamosSpacesReceived += list =>
-        {
-            _spaces = list;
-            _mainForm.SetVishamosSpaces(list);
-        };
+        _client.VishamosConfigReceived += OnVishamosConfig;
+        _client.VishamosCharactersReceived += OnVishamosCharacters;
+        _client.VishamosSpacesReceived += OnVishamosSpaces;
         _client.ClientListReceived += OnClientList;
         _client.ClientStatusReceived += OnClientStatus;
         _client.Start();
     }
 
-    async Task RestartClientAsync()
+    void OnServerLog(ServerLog log) => _mainForm.AddLog(Module.Synapse, log.Text, log.Level, log.Time.LocalDateTime);   // 풍선은 띄우지 않는다(명세 03 §5.4)
+
+    void OnServerError(int code, string msg)
     {
-        if (_client != null)
+        if (code == 404 && Environment.TickCount64 - _lastVishamosSend < NotFoundWindowMs) return;   // 11로 보낸 직후의 404는 남기지 않는다(명세 07 §2.4). 연결 상태는 이것으로 판단하지 않는다
+        _mainForm.AddLog(Module.Synapse, $"에러 {code} {msg}");   // 등록 뒤 서버 에러는 로그 탭에만(명세 01 §2.9)
+    }
+
+    void OnVishamosConfig(VishamosConfig config)
+    {
+        _mainForm.ApplyVishamosConfig(config);
+        if (_pendingSwitchCharacter != null && config.Character == _pendingSwitchCharacter && _selection != null)
         {
-            var old = _client;
-            _client = null;
-            old.LinkStateChanged -= OnLinkStateChanged;
-            old.ChatReceived -= OnChat;
-            old.ChzzkStateChanged -= OnChzzkState;
-            old.ClientListReceived -= OnClientList;
-            old.ClientStatusReceived -= OnClientStatus;
-            await old.StopAsync();
+            _selection.Outfit = config.Outfit ?? "";   // 전환 뒤 Vishamos의 의상으로 선택 값을 맞춘다(명세 11 §1.2b)
+            _pendingSwitchCharacter = null;
         }
+        if (_vishamosDialog == null) return;
+        _vishamosDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
+        _vishamosDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);
+    }
+
+    void OnVishamosCharacters(IReadOnlyList<VishamosCharacter> list)
+    {
+        _characters = list;
+        _mainForm.SetVishamosCharacters(list);
+    }
+
+    void OnVishamosSpaces(IReadOnlyList<VishamosSpace> list)
+    {
+        _spaces = list;
+        _mainForm.SetVishamosSpaces(list);
+    }
+
+    /// <summary>
+    /// 일부러 끊고 다시 접속한다(명세 01 §2.9·§2.9a). 끊김·재연결 풍선을 띄우지 않고, 끊는 동안 🟢가 남지 않게 먼저 "접속 중"으로 둔다(§2.9b).
+    /// log가 있으면 로그 탭에 한 줄 남긴다.
+    /// </summary>
+    async Task RestartClientAsync(string? log)
+    {
+        var old = _client;
+        _client = null;
+        _link = LinkState.Connecting;   // 새 클라이언트의 첫 "접속 중"이 등록됨→끊김으로 보이지 않게 한다
+        _linkDetail = "";
         ClearDevices();
         _everRegistered = false;
         _settledLink = LinkState.Stopped;
         _chzzk = ChzzkState.Unknown;
         _authUrl = null;
+        if (log != null) _mainForm.AddLog(Module.Synapse, log);
+        Refresh();
+        if (old != null)
+        {
+            // 멈추기 전에 올려 둔 이벤트가 나중에 UI 스레드에서 돌아도 받지 않게 모두 뗀다
+            old.LinkStateChanged -= OnLinkStateChanged;
+            old.ChatReceived -= OnChat;
+            old.ChzzkStateChanged -= OnChzzkState;
+            old.ServerLogReceived -= OnServerLog;
+            old.ServerConfigReceived -= OnServerConfig;
+            old.ServerError -= OnServerError;
+            old.VishamosLogReceived -= _mainForm.AddVishamosLog;
+            old.VishamosConfigReceived -= OnVishamosConfig;
+            old.VishamosCharactersReceived -= OnVishamosCharacters;
+            old.VishamosSpacesReceived -= OnVishamosSpaces;
+            old.ClientListReceived -= OnClientList;
+            old.ClientStatusReceived -= OnClientStatus;
+            await old.StopAsync();
+        }
         StartClient();
         Refresh();
     }
@@ -645,7 +671,8 @@ public sealed class TrayContext : ApplicationContext
             _shutdownSent = false;
             _detect.ResendCurrent();   // 다시 연결되면 현재 확정 값을 한 번 보낸다(명세 08 §6.3)
         }
-        _mainForm.AddLog(Module.Synapse, LinkText());
+        // 403·409는 재시도 예정("· 60초 후 다시 시도")까지 로그에 남긴다(명세 01 §2.7·§2.8, 03 §4). 이 설명은 고정 글자라 주소가 섞이지 않는다
+        _mainForm.AddLog(Module.Synapse, state is LinkState.Forbidden or LinkState.Conflict ? detail : LinkText());
         // 자동 실행: 먼저 접속해 보고 첫 접속이 실패했을 때만 서버를 띄운다(명세 03 §2.7). 거부(403·409·404)는 실패로 보지 않는다
         if (_autoRunPending && state is not (LinkState.Connecting or LinkState.Registering))
         {
@@ -1159,7 +1186,16 @@ public sealed class TrayContext : ApplicationContext
             if (isVishamos) Refresh();   // 실행 경로가 바뀌면 ⏻ 활성 여부가 달라진다
             // 등록 거부 상태에서 확인을 누르면 주소가 같아도 60초를 기다리지 않고 바로 다시 접속한다(명세 03 §1.7)
             bool retryNow = module == Module.Synapse && _link is LinkState.Forbidden or LinkState.Conflict;
-            if (urlChanged || retryNow) await RestartClientAsync();
+            // 등록된 상태에서 주소를 바꿨으면 지금 다시 접속할지 묻는다. 등록 전이면 묻지 않고 바로 다시 접속(명세 01 §2.9a). 창에 주소는 쓰지 않는다
+            if (urlChanged && _link == LinkState.Registered && _client != null && AppSettings.TryParseServerUrl(_settings.ServerUrl, out var nextUri))
+            {
+                _client.SetNextUri(nextUri);   // 아니오면 끊긴 뒤 다시 접속할 때부터 새 주소를 쓴다(앱을 다시 켜면 저장한 주소로 접속)
+                var answer = MessageBox.Show(_mainForm,
+                    "서버 주소가 바뀌었습니다. 지금 다시 접속할까요?\n(아니오: 지금 연결을 유지하고 다음 접속부터 새 주소를 씁니다)",
+                    "서버 주소 변경", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (answer != DialogResult.Yes) return;
+            }
+            if (urlChanged || retryNow) await RestartClientAsync(urlChanged ? "서버 주소 바뀜, 다시 접속" : null);
         }
         catch (Exception ex)
         {
