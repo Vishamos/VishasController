@@ -193,13 +193,13 @@ public sealed class TrayContext : ApplicationContext
         _detect.Update(_obsProgramUuid, _settings.Obs.Scenes);
     }
 
-    /// <summary>감지 결과를 Vishamos로 보낸다(백그라운드 스레드에서 불림). Synapse에 등록돼 있지 않으면 버린다(명세 08 §6.3)</summary>
-    async Task<bool> SendDetectAsync(string group, string? value)
+    /// <summary>감지 키 누름·뗌을 Vishamos로 보낸다(백그라운드 스레드에서 불림). Synapse에 등록돼 있지 않으면 버린다(명세 08 §6.3)</summary>
+    async Task<bool> SendDetectAsync(int rawcode, bool down)
     {
         var c = _client;
         if (c == null || _link != LinkState.Registered) return false;
         _lastVishamosSend = Environment.TickCount64;   // 11이 없어 오는 404는 로그에 남기지 않는다(명세 08 §6.4)
-        return await c.SendDetectStateAsync(group, value);
+        return await c.SendDetectKeyAsync(rawcode, down);
     }
 
     PresetSetting? _lastAppliedPreset;   // 마지막으로 적용한 프리셋(Mod-19가 채운다, 명세 10 §3.3)
@@ -899,8 +899,23 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>프리셋의 키 편집 창을 연다(명세 11 §2.1·§2.2). 연결과 관계없이 열린다. 저장하면 프리셋에 넣고 settings.json에 저장한다</summary>
     void OpenKeyEdit(PresetSetting preset)
     {
-        using var form = new KeyEditForm(preset, _characters?.FirstOrDefault(c => c.Id == preset.Character), keys => SavePresetKeys(preset, keys));
+        using var form = new KeyEditForm(preset, _characters?.FirstOrDefault(c => c.Id == preset.Character), keys => SavePresetKeys(preset, keys), DetectKeyNames(preset));
         form.ShowDialog(_mainForm);
+    }
+
+    /// <summary>감지 키 코드 → "묶음: 항목" 이름(명세 11 §2.8). 감시 장면은 프리셋의 값, 비었으면 그 게임 장면에 연결된 것. 없거나 읽지 못하면 빈 표</summary>
+    Dictionary<int, string> DetectKeyNames(PresetSetting preset)
+    {
+        var names = new Dictionary<int, string>();
+        var watch = preset.WatchUuid;
+        if (watch == "" && _settings.Obs.Scenes.TryGetValue(preset.SceneUuid, out var game)) watch = game.Watch ?? "";
+        if (watch == "" || DetectStore.Load(watch) is not { } cfg) return names;
+        foreach (var g in cfg.Groups)
+        {
+            foreach (var i in g.Items) if (i.Key is { } k) names[k] = $"{g.Name}: {i.Name}";
+            if (g.NoneKey is { } n) names[n] = $"{g.Name}: 없음";
+        }
+        return names;
     }
 
     /// <summary>키 편집 창의 저장. 파일 저장에 실패하면 프리셋을 되돌리고 false(명세 11 §2.12). 마지막으로 적용한 프리셋이면 선택 값도 바꾸고 키를 바로 보낸다(명세 10 §2.4c)</summary>

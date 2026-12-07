@@ -28,6 +28,7 @@ public sealed class KeyEditForm : Form
     readonly List<WhatItem> _weaponItems;
     readonly List<PresetKey> _stored;
     readonly Func<List<PresetKey>, bool> _save;
+    readonly IReadOnlyDictionary<int, string> _detectNames;
     readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
     readonly Label _message = new() { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(6, 8, 3, 3) };
     KeyRow? _selected;
@@ -41,10 +42,12 @@ public sealed class KeyEditForm : Form
     /// <param name="preset">키를 고칠 프리셋(제목에 이름·캐릭터를 쓰고, 저장된 키를 처음 줄로 보인다)</param>
     /// <param name="info">캐릭터 목록의 그 캐릭터. 목록을 못 받았으면 null</param>
     /// <param name="save">고친 키 줄을 프리셋에 저장하고 저장했으면 true(§2.12)</param>
-    public KeyEditForm(PresetSetting preset, VishamosCharacter? info, Func<List<PresetKey>, bool> save)
+    /// <param name="detectNames">감지 키 코드 → 그 키를 쓰는 항목 이름(§2.8). 감지 키 목록에 함께 보인다</param>
+    public KeyEditForm(PresetSetting preset, VishamosCharacter? info, Func<List<PresetKey>, bool> save, IReadOnlyDictionary<int, string> detectNames)
     {
         _hasInfo = info != null;
         _save = save;
+        _detectNames = detectNames;
         _stored = preset.KeysOrDefault();
         _actionItems = (info?.Sets ?? []).SelectMany(s => s.Actions).Distinct().Select(a => ActionItem(a.Layer, a.State)).ToList();
         _weaponItems = WeaponCombos.Build(info).Select(c => new WhatItem(c.Text, c.Weapon, c.SubWeapon)).ToList();
@@ -265,7 +268,8 @@ public sealed class KeyEditForm : Form
 
             _input.Items.AddRange(["키", "마우스", "감지"]);
             _mouse.Items.AddRange(Enumerable.Range(1, 5).Select(n => (object)$"마우스 {n}").ToArray());
-            _detect.Items.AddRange(Enumerable.Range(PresetKey.DetectFirst, PresetKey.DetectLast - PresetKey.DetectFirst + 1).Select(c => (object)KeyName(c)).ToArray());
+            _detect.Items.AddRange(Enumerable.Range(PresetKey.DetectFirst, PresetKey.DetectLast - PresetKey.DetectFirst + 1).Select(c => (object)(form._detectNames.TryGetValue(c, out var used) ? $"{KeyName(c)} ({used})" : KeyName(c))).ToArray());
+            _detect.DropDownWidth = 260;
             _do.Items.AddRange(DoNames);
             _how.Items.AddRange(["한 번", "누르는 동안"]);
 

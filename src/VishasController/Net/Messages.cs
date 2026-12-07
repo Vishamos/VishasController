@@ -123,11 +123,11 @@ public static class MessageParser
     public static string ConfigSetJson(int signature, int minutes) =>
         $$$"""{"to":0,"from":{{{signature}}},"type":"config.set","data":{"{{{ShutdownMinutesKey}}}":{{{minutes}}}}}""";
 
-    /// <summary>화면 감지 상태(규약 §5f, 41 → 11). value가 null이면 선택 없음(명세 08 §5.7)</summary>
-    public static string DetectStateJson(int signature, int to, string group, string? value)
+    /// <summary>감지 키 누름·뗌(Vishamos 규약 §2.6, 41 → 11, 답 없음). keycode는 키 구분에 쓰지 않아 0(명세 08 §6.1)</summary>
+    public static string InputKeyJson(int signature, int to, bool down, int rawcode)
     {
-        var data = new System.Text.Json.Nodes.JsonObject { ["group"] = group, ["value"] = value };
-        var msg = new System.Text.Json.Nodes.JsonObject { ["to"] = to, ["from"] = signature, ["type"] = "detect.state", ["data"] = data };
+        var data = new System.Text.Json.Nodes.JsonObject { ["state"] = down ? "down" : "up", ["keycode"] = 0, ["rawcode"] = rawcode };
+        var msg = new System.Text.Json.Nodes.JsonObject { ["to"] = to, ["from"] = signature, ["type"] = "obs.input.key", ["data"] = data };
         return msg.ToJsonString();
     }
 

@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace VishasController.Detect;
 
 /// <summary>묶음 종류(명세 08 §4.2). 토글: 항목마다 영역, 전환: 묶음에 영역 하나.</summary>
@@ -9,20 +7,18 @@ public enum GroupKind { Toggle, Switch }
 public sealed class DetectItem
 {
     public string Name { get; set; } = "";
-    /// <summary>Vishamos로 보낼 문자열(0∼64자). 비면 항목 이름을 보낸다(명세 08 §4.11)</summary>
-    public string Value { get; set; } = "";
+    /// <summary>감지 키(F13∼F24, 가상 키 코드 124∼135). null이면 비움: 아무것도 보내지 않는다(명세 08 §4.11a)</summary>
+    public int? Key { get; set; }
     /// <summary>[x, y, 폭, 높이] 캔버스 픽셀(§4.6)</summary>
     public int[]? Region { get; set; }
-
-    [JsonIgnore] public string SendValue => Value.Length > 0 ? Value : Name;
 }
 
 /// <summary>감지 묶음 하나(명세 08 §4.1)</summary>
 public sealed class DetectGroup
 {
-    public const int MaxValueLength = 64;
-
     public string Name { get; set; } = "";
+    /// <summary>"(없음)"의 감지 키(§4.11a). null이면 비움</summary>
+    public int? NoneKey { get; set; }
     public GroupKind Kind { get; set; } = GroupKind.Toggle;
     public int ConfirmFrames { get; set; } = 2;      // 1∼10
     public double MinScore { get; set; } = 0.30;     // 0.00∼1.00
@@ -72,11 +68,14 @@ public sealed class DetectConfig
             g.MinScore = double.IsFinite(g.MinScore) ? Math.Clamp(g.MinScore, 0, 1) : 0.30;
             g.MinMargin = double.IsFinite(g.MinMargin) ? Math.Clamp(g.MinMargin, 0, 0.5) : 0.10;
             g.Items = (g.Items ?? new()).Where(i => i != null && IsValidName(i.Name)).ToList();
-            foreach (var i in g.Items)
-            {
-                i.Value ??= "";
-                if (i.Value.Length > DetectGroup.MaxValueLength) i.Value = i.Value[..DetectGroup.MaxValueLength];
-            }
+        }
+        // 감지 키: 범위 밖이거나 감시 장면 안에서 겹치면 뒤의 것을 빈 값으로 본다(§4.11a)
+        var used = new HashSet<int>();
+        int? Check(int? key) => key is { } k && k >= PresetKey.DetectFirst && k <= PresetKey.DetectLast && used.Add(k) ? k : null;
+        foreach (var g in Groups)
+        {
+            foreach (var i in g.Items) i.Key = Check(i.Key);
+            g.NoneKey = Check(g.NoneKey);
         }
     }
 

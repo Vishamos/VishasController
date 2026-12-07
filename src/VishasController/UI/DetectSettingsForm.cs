@@ -8,7 +8,7 @@ using Mat = OpenCvSharp.Mat;
 namespace VishasController.UI;
 
 /// <summary>
-/// 감지 설정 창(모달, 명세 08 §7). 감시용 장면 하나의 묶음·항목·영역·기준 이미지·판정 값·보낼 값을 고친다.
+/// 감지 설정 창(모달, 명세 08 §7). 감시용 장면 하나의 묶음·항목·영역·기준 이미지·판정 값·감지 키를 고친다.
 /// 창이 열려 있는 동안 감시 장면을 반복 캡처해 항목 점수와 묶음 판정을 보여 준다(§7.6, 닫으면 멈춤).
 /// 예외 메시지·경로는 화면에 쓰지 않고 예외 종류만 보인다(§8).
 /// </summary>
@@ -424,6 +424,7 @@ public sealed class DetectSettingsForm : Form
             c.Dispose();
         }
         _scoreLabels.Clear();
+        _keySlots.Clear();
         _judgeLabels.Clear();
         _judges.Clear();
         foreach (var g in _config.Groups)
@@ -431,6 +432,7 @@ public sealed class DetectSettingsForm : Form
             _judges[g] = new GroupJudge(g);
             _groupsPanel.Controls.Add(BuildGroup(g));
         }
+        foreach (var s in _keySlots) FillKeys(s);   // 나중에 만든 칸이 쓰는 키도 앞 칸 목록에서 뺀다
         ResizeGroups();
         _groupsPanel.ResumeLayout(true);
         RefreshOverlays();
@@ -496,10 +498,8 @@ public sealed class DetectSettingsForm : Form
         {
             var row = Row();
             row.Controls.Add(NameBox(item.Name, v => item.Name = v, 90));
-            row.Controls.Add(Lbl("보낼 값"));
-            var value = new TextBox { Text = item.Value, Width = 100, MaxLength = DetectGroup.MaxValueLength };
-            value.TextChanged += (_, _) => { item.Value = value.Text; Touch(); };
-            row.Controls.Add(value);
+            row.Controls.Add(Lbl("키"));
+            row.Controls.Add(KeyBox(() => item.Key, v => item.Key = v));
             if (g.Kind == GroupKind.Toggle)
             {
                 var regionButton = new Button { Text = "영역", AutoSize = true };
@@ -523,8 +523,61 @@ public sealed class DetectSettingsForm : Form
             row.Controls.Add(remove);
             col.Controls.Add(row);
         }
+        // "(없음)" 줄: 감지 키만(§7.3)
+        var none = Row();
+        none.Controls.Add(Lbl("(없음)"));
+        none.Controls.Add(Lbl("키"));
+        none.Controls.Add(KeyBox(() => g.NoneKey, v => g.NoneKey = v));
+        col.Controls.Add(none);
         col.Controls.Add(Btn("+ 항목", () => AddItem(g)));
         return box;
+    }
+
+    // ───────── 감지 키 목록(§4.11, §4.11a) ─────────
+
+    /// <summary>목록 항목: 코드 null은 빈 값</summary>
+    sealed record KeyChoice(int? Code)
+    {
+        public override string ToString() => Code is { } c ? ((Keys)c).ToString() : "";
+    }
+
+    sealed record KeySlot(ComboBox Combo, Func<int?> Get, Action<int?> Set);
+
+    readonly List<KeySlot> _keySlots = new();
+    bool _fillingKeys;
+
+    /// <summary>감지 키 목록. 같은 감시 장면의 다른 곳에서 쓰는 키는 뺀다. 하나를 바꾸면 다른 목록을 다시 채운다</summary>
+    ComboBox KeyBox(Func<int?> get, Action<int?> set)
+    {
+        var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 70, Margin = new Padding(3) };
+        var slot = new KeySlot(combo, get, set);
+        _keySlots.Add(slot);
+        FillKeys(slot);
+        combo.SelectedIndexChanged += (_, _) =>
+        {
+            if (_fillingKeys) return;
+            set((combo.SelectedItem as KeyChoice)?.Code);
+            Touch();
+            foreach (var other in _keySlots) if (other != slot) FillKeys(other);
+        };
+        return combo;
+    }
+
+    void FillKeys(KeySlot slot)
+    {
+        var usedElsewhere = _keySlots.Where(s => s != slot).Select(s => s.Get()).OfType<int>().ToHashSet();
+        var mine = slot.Get();
+        _fillingKeys = true;
+        try
+        {
+            slot.Combo.Items.Clear();
+            slot.Combo.Items.Add(new KeyChoice(null));
+            for (var c = PresetKey.DetectFirst; c <= PresetKey.DetectLast; c++)
+                if (!usedElsewhere.Contains(c)) slot.Combo.Items.Add(new KeyChoice(c));
+            var index = slot.Combo.Items.Cast<KeyChoice>().ToList().FindIndex(k => k.Code == mine);
+            slot.Combo.SelectedIndex = Math.Max(0, index);
+        }
+        finally { _fillingKeys = false; }
     }
 
     const int PreviewHeight = 32;

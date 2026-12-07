@@ -6,7 +6,7 @@ namespace VishasController.Detect;
 
 /// <summary>
 /// 감지 실행(명세 08 §5.1∼5.2, §5.5∼5.8, §6). 방송 장면이 게임 장면이고 감시 장면에 묶음이 있으면
-/// 감시 장면을 100ms마다 캡처해 묶음별로 판정하고, 확정 값이 바뀔 때 Send로 보낸다.
+/// 감시 장면을 100ms마다 캡처해 묶음별로 판정하고, 확정 값이 바뀔 때 그 항목의 감지 키를 Send로 누르고 이전 키를 뗀다(§5.5).
 /// 캡처·판정은 백그라운드 작업에서 돌고, Update·Suspend·Resume은 UI 스레드에서 부른다.
 /// Send·Log는 백그라운드 스레드에서 불린다(받는 쪽이 필요하면 UI로 넘긴다).
 /// </summary>
@@ -21,11 +21,11 @@ public sealed class DetectRunner
     const string TextStalled = "멈춤(캡처 실패)";
 
     readonly ObsConnection _obs;
-    readonly Func<string, string?, Task<bool>> _send;   // (묶음 이름, 보낼 값 또는 null) → 보냈는가
+    readonly Func<int, bool, Task<bool>> _send;   // (키 코드, 누름이면 true) → 보냈는가
     readonly Action<string> _log;
 
-    /// <summary>설정 창을 열 때 감지하던 묶음(감시 장면, 확정 값을 보낸 묶음 이름들). 창을 닫을 때 이어지지 않는 묶음에 null을 보낸다(§5.6)</summary>
-    sealed record Remembered(string Watch, IReadOnlyList<string> Names);
+    /// <summary>설정 창을 열 때 누르고 있던 키(감시 장면, 묶음 이름 → 키 코드). 창을 닫을 때 이어지지 않는 묶음의 키를 뗀다(§7.7)</summary>
+    sealed record Remembered(string Watch, IReadOnlyDictionary<string, int> Pressed);
 
     Session? _session;
     Remembered? _remembered;
@@ -49,7 +49,7 @@ public sealed class DetectRunner
         StatusChanged?.Invoke(text);
     }
 
-    public DetectRunner(ObsConnection obs, Func<string, string?, Task<bool>> send, Action<string> log)
+    public DetectRunner(ObsConnection obs, Func<int, bool, Task<bool>> send, Action<string> log)
     {
         _obs = obs;
         _send = send;
@@ -83,33 +83,35 @@ public sealed class DetectRunner
         Evaluate(prev);
     }
 
-    /// <summary>Synapse에 다시 연결됐을 때 지금 확정 값을 한 번 보낸다(§6.3)</summary>
+    /// <summary>지금 눌린 감지 키를 다시 누른다(뗌 → 누름, §6.3b). Synapse 재연결·Vishamos 접속·캐릭터를 보낸 뒤에 부른다</summary>
     public void ResendCurrent() => _session?.Resend();
 
-    /// <summary>앱 종료: 감지를 멈추고 대기 상태를 보낸 뒤 끝나기를 기다린다(최대 2초)</summary>
+    /// <summary>앱 종료: 감지를 멈추고 누르던 키를 뗀 뒤 끝나기를 기다린다(최대 2초)</summary>
     public async Task StopAsync()
     {
         var s = _session;
         _session = null;
         if (s == null)
         {
-            // 설정 창이 열린 채 종료: 기억한 묶음에 null(§5.6)
+            // 설정 창이 열린 채 종료: 기억한 키를 뗀다(§5.6)
             var prev = _remembered;
             _remembered = null;
-            if (prev != null) await Task.WhenAny(SendNullsAsync(prev.Names), Task.Delay(2000));
+            if (prev != null) await Task.WhenAny(SendUpsAsync(prev.Pressed.Values), Task.Delay(2000));
             return;
         }
         s.Cancel(idle: true);
         await Task.WhenAny(s.Loop, Task.Delay(2000));
     }
 
-    async Task SendNullsAsync(IEnumerable<string> names)
+    async Task SendKeyAsync(int code, bool down)
     {
-        foreach (var n in names)
-        {
-            try { await _send(n, null); }
-            catch (Exception) { /* 보내기 실패는 무시 */ }
-        }
+        try { await _send(code, down); }
+        catch (Exception) { /* 보내기 실패는 무시. 다시 연결되면 다시 누르기가 맞춘다(§6.3b) */ }
+    }
+
+    async Task SendUpsAsync(IEnumerable<int> codes)
+    {
+        foreach (var c in codes) await SendKeyAsync(c, false);
     }
 
     void Evaluate(Remembered? prev = null)
@@ -125,7 +127,7 @@ public sealed class DetectRunner
             if (watch == null)
             {
                 Publish(TextNoWatch);
-                if (prev != null) _ = SendNullsAsync(prev.Names);   // 재개했는데 감지할 것이 없음
+                if (prev != null) _ = SendUpsAsync(prev.Pressed.Values);   // 재개했는데 감지할 것이 없음
             }
             return;
         }
@@ -134,7 +136,7 @@ public sealed class DetectRunner
         else
         {
             Publish(TextNoWatch);
-            if (prev != null) _ = SendNullsAsync(prev.Names);
+            if (prev != null) _ = SendUpsAsync(prev.Pressed.Values);
         }
     }
 
@@ -154,6 +156,7 @@ public sealed class DetectRunner
             public required Mat[] Templates;
             public required GroupJudge Judge;
             public bool Dropped;   // 영역이 캔버스 밖 등으로 뺀 묶음(§5.8)
+            public int? Pressed;   // 지금 누르고 있는 감지 키(보내기 줄 세우기 안에서만 바꾸고, 읽을 때는 _gate)
         }
 
         readonly DetectRunner _owner;
@@ -169,8 +172,8 @@ public sealed class DetectRunner
         public string WatchUuid { get; }
         public Task Loop { get; }
 
-        readonly Remembered? _otherWatch;   // 다른 감시 장면에서 넘어온 묶음: 시작하며 null
-        readonly List<string> _carried = new();   // 같은 감시 장면에서 이어받은 묶음 이름. 불러온 뒤 없어진 것은 null
+        readonly Remembered? _otherWatch;   // 다른 감시 장면에서 넘어온 키: 시작하며 뗀다
+        readonly Dictionary<string, int> _carried = new();   // 같은 감시 장면에서 이어받은 묶음의 눌린 키. 불러온 뒤 없어진 묶음의 키는 뗀다
 
         public Session(DetectRunner owner, string watchUuid, Remembered? prev = null)
         {
@@ -178,7 +181,7 @@ public sealed class DetectRunner
             WatchUuid = watchUuid;
             if (prev != null)
             {
-                if (prev.Watch == watchUuid) _carried.AddRange(prev.Names);
+                if (prev.Watch == watchUuid) foreach (var kv in prev.Pressed) _carried[kv.Key] = kv.Value;
                 else _otherWatch = prev;
             }
             var ct = _cts.Token;
@@ -193,18 +196,19 @@ public sealed class DetectRunner
             catch (ObjectDisposedException) { /* 루프가 이미 끝남(설정 읽기 실패 등) */ }
         }
 
-        /// <summary>설정 창을 열 때 기억할 묶음: 확정 값을 보낸 묶음과 아직 이어받은 묶음</summary>
+        /// <summary>설정 창을 열 때 기억할 키: 지금 누르고 있는 묶음별 키와 아직 이어받기만 한 키</summary>
         public Remembered Snapshot()
         {
             lock (_gate)
             {
-                var names = _active.Where(a => !a.Dropped && a.Judge.HasConfirmed).Select(a => a.Group.Name)
-                    .Concat(_carried).Distinct().ToList();
-                return new Remembered(WatchUuid, names);
+                var pressed = new Dictionary<string, int>(_carried);
+                foreach (var a in _active)
+                    if (a.Pressed is { } k) pressed[a.Group.Name] = k;
+                return new Remembered(WatchUuid, pressed);
             }
         }
 
-        /// <summary>현재 확정 값을 다시 보낸다. 확정된 적이 없는 묶음은 보내지 않는다</summary>
+        /// <summary>지금 눌린 키를 다시 누른다(§6.3b). 누른 키가 없는 묶음은 보내지 않는다</summary>
         public void Resend() => _ = Task.Run(ResendAsync);
 
         async Task ResendAsync()
@@ -212,48 +216,67 @@ public sealed class DetectRunner
             await _sendLock.WaitAsync();
             try
             {
-                if (_stopped) return;   // 멈춘 뒤에는 보내지 않는다(대기 상태 뒤에 예전 값이 가지 않게)
-                // 값은 차례가 온 뒤에 읽는다. 그사이 루프가 새 값을 확정했으면 새 값을 보낸다.
-                List<(string, string?)> list;
-                lock (_gate)
-                    list = _active.Where(a => !a.Dropped && a.Judge.HasConfirmed).Select(a => (a.Group.Name, ValueOf(a))).ToList();
-                await SendListAsync(list);
+                if (_stopped) return;   // 멈춘 뒤에는 보내지 않는다(뗀 키를 다시 누르지 않게)
+                // 키는 차례가 온 뒤에 읽는다. 그사이 루프가 새 값을 확정했으면 새 키를 보낸다.
+                List<int> keys;
+                lock (_gate) keys = _active.Where(a => a.Pressed != null).Select(a => a.Pressed!.Value).ToList();
+                foreach (var k in keys)
+                {
+                    await _owner.SendKeyAsync(k, false);   // Vishamos가 이미 눌린 것으로 알아도 새로 누른 것이 되게 뗌부터
+                    await _owner.SendKeyAsync(k, true);
+                }
             }
             finally { _sendLock.Release(); }
         }
 
-        static string? ValueOf(Active a) => a.Judge.Confirmed is { } c ? a.Group.Items[c].SendValue : null;
+        /// <summary>항목의 감지 키. 확정이 "없음"이면 묶음의 "없음" 키. 비어 있으면 null</summary>
+        static int? KeyOf(Active a) => a.Judge.Confirmed is { } c ? a.Group.Items[c].Key : a.Group.NoneKey;
 
-        async Task SendAllAsync(List<(string Group, string? Value)> list)
+        /// <summary>묶음마다 눌린 키를 새 키로 바꾼다: 이전 키를 떼고 새 키를 누른다(§5.5). 보내기는 한 줄로 세운다</summary>
+        async Task ApplyAsync(List<(Active A, int? Key)> list)
         {
             await _sendLock.WaitAsync();
-            try { await SendListAsync(list); }
+            try
+            {
+                foreach (var (a, key) in list)
+                {
+                    int? old;
+                    lock (_gate)
+                    {
+                        old = a.Pressed;
+                        a.Pressed = key;
+                    }
+                    if (old == key) continue;
+                    if (old is { } o) await _owner.SendKeyAsync(o, false);
+                    if (key is { } k) await _owner.SendKeyAsync(k, true);
+                }
+            }
             finally { _sendLock.Release(); }
         }
 
-        async Task SendListAsync(List<(string Group, string? Value)> list)
+        async Task SendUpsAsync(IEnumerable<int> codes)
         {
-            foreach (var (g, v) in list)
-            {
-                try { await _owner._send(g, v); }
-                catch (Exception) { /* 보내기 실패는 다음 확정 때 다시 */ }
-            }
+            await _sendLock.WaitAsync();
+            try { await _owner.SendUpsAsync(codes); }
+            finally { _sendLock.Release(); }
         }
 
         async Task RunAsync(CancellationToken ct)
         {
             try
             {
-                if (_otherWatch != null) await SendAllAsync(_otherWatch.Names.Select(n => (n, (string?)null)).ToList());
+                if (_otherWatch != null) await SendUpsAsync(_otherWatch.Pressed.Values);
                 var loaded = Load();
-                List<(string, string?)> gone;
+                List<int> gone;
                 lock (_gate)
                 {
-                    // 이어받았지만 새 설정에 없는(또는 감지할 묶음이 없는) 묶음은 null을 보내고 기억에서 뺀다
-                    gone = _carried.Where(n => !loaded || !_active.Any(x => x.Group.Name == n)).Select(n => (n, (string?)null)).ToList();
-                    _carried.RemoveAll(n => gone.Any(g => g.Item1 == n));
+                    // 이어받은 키는 같은 이름의 묶음에 넘기고, 새 설정에 없는(또는 감지할 묶음이 없는) 묶음의 키는 뗀다
+                    foreach (var a in _active)
+                        if (_carried.TryGetValue(a.Group.Name, out var k)) a.Pressed = k;
+                    gone = _carried.Where(kv => !_active.Any(x => x.Group.Name == kv.Key)).Select(kv => kv.Value).ToList();
+                    _carried.Clear();
                 }
-                if (gone.Count > 0) await SendAllAsync(gone);
+                if (gone.Count > 0) await SendUpsAsync(gone);
                 if (!loaded) { Publish(TextNoGroups); return; }
                 Publish(RunningText());
                 var failures = 0;
@@ -271,7 +294,7 @@ public sealed class DetectRunner
                         if (stalled) { stalled = false; _owner._log("화면 감지 다시 시작"); Publish(RunningText()); }
                         var changes = Judge(frame);
                         if (changes.Count > 0 || _droppedNow) Publish(RunningText());   // 보내기보다 먼저 표시를 알린다(UI로 넘기기만 함)
-                        if (changes.Count > 0) await SendAllAsync(changes);
+                        if (changes.Count > 0) await ApplyAsync(changes);
                     }
                     catch (OperationCanceledException) { break; }
                     catch (Exception e)
@@ -323,10 +346,10 @@ public sealed class DetectRunner
             return true;
         }
 
-        /// <summary>프레임으로 묶음마다 판정하고, 보낼 변경(묶음 이름, 값)을 돌려준다</summary>
-        List<(string, string?)> Judge(Mat frame)
+        /// <summary>프레임으로 묶음마다 판정하고, 확정이 바뀐 묶음과 새로 눌러야 할 키를 돌려준다</summary>
+        List<(Active, int?)> Judge(Mat frame)
         {
-            var changes = new List<(string, string?)>();
+            var changes = new List<(Active, int?)>();
             List<string>? dropped = null;
             _droppedNow = false;
             lock (_gate)
@@ -336,7 +359,7 @@ public sealed class DetectRunner
                     if (a.Dropped) continue;
                     var scores = DetectEngine.Score(frame, a.Group, a.Templates);
                     if (scores == null) { a.Dropped = true; (dropped ??= new()).Add(a.Group.Name); continue; }   // 영역이 캔버스 밖 등
-                    if (a.Judge.Feed(scores)) changes.Add((a.Group.Name, ValueOf(a)));
+                    if (a.Judge.Feed(scores)) changes.Add((a, KeyOf(a)));
                 }
             }
             if (dropped != null)
@@ -355,13 +378,13 @@ public sealed class DetectRunner
             if (!_stopped) _owner.Publish(text);
         }
 
-        /// <summary>"감지 중 · 묶음: 값, …". 값은 확정 항목의 보낼 값, 확정이 없음이면 "없음", 확정 전이면 "-"(§3.1a). 뺀 묶음은 숨긴다</summary>
+        /// <summary>"감지 중 · 묶음: 값, …". 값은 확정 항목의 이름, 확정이 없음이면 "없음", 확정 전이면 "-"(§3.1a). 뺀 묶음은 숨긴다</summary>
         string RunningText()
         {
             lock (_gate)
             {
                 var parts = _active.Where(a => !a.Dropped)
-                    .Select(a => $"{a.Group.Name}: {(a.Judge.HasConfirmed ? ValueOf(a) ?? "없음" : "-")}").ToList();
+                    .Select(a => $"{a.Group.Name}: {(a.Judge.HasConfirmed ? (a.Judge.Confirmed is { } c ? a.Group.Items[c].Name : "없음") : "-")}").ToList();
                 return parts.Count == 0 ? TextNoGroups : "감지 중 · " + string.Join(", ", parts);
             }
         }
@@ -371,12 +394,12 @@ public sealed class DetectRunner
             lock (_gate) foreach (var a in _active) a.Judge.Reset();
         }
 
-        /// <summary>감지하던 묶음마다 "선택 없음"(null)을 보낸다(§5.6, §5.7)</summary>
+        /// <summary>누르고 있던 키를 모두 뗀다. "없음" 키는 누르지 않는다(§5.6, §5.7)</summary>
         async Task SendIdleAsync()
         {
-            List<(string, string?)> list;
-            lock (_gate) list = _active.Where(a => !a.Dropped).Select(a => (a.Group.Name, (string?)null)).ToList();
-            await SendAllAsync(list);
+            List<(Active, int?)> list;
+            lock (_gate) list = _active.Where(a => a.Pressed != null).Select(a => (a, (int?)null)).ToList();
+            await ApplyAsync(list);
         }
     }
 }
