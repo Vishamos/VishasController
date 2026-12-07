@@ -97,7 +97,6 @@ public sealed class MainForm : Form
         _vishamos.Settings.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Settings.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
         _vishamos.Character.GetRequested += () => VishamosConfigGetRequested?.Invoke();
-        _vishamos.Character.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
         _vishamos.Character.KeyEditRequested += config => VishamosKeyEditRequested?.Invoke(config);
         _vishamos.Character.CharacterChosen += id => VishamosCharacterChosen?.Invoke(id);
         _vishamos.Space.GetRequested += () => VishamosConfigGetRequested?.Invoke();

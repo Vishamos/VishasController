@@ -61,10 +61,10 @@ public sealed record DeviceLog(LogLevel Level, string Message, DateTimeOffset Ti
 /// </summary>
 /// <remarks>
 /// Character는 character 키가 문자열일 때만 값, GamePresent는 game 키가 문자열 또는 null로 있었는지(Game이 null이면 "캐릭터별"),
-/// Away는 away 키(없으면 null). KeysPresent는 세 키 목록이 모두 있었는지, Keys는 규약 형식에 맞게 읽었을 때만 값(명세 11 §2.9).
+/// KeysPresent는 세 키 목록이 모두 있었는지, Keys는 규약 형식에 맞게 읽었을 때만 값(명세 11 §2.9).
 /// </remarks>
 public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeoutSec, bool RootLockedPresent, bool? RootLocked, bool? BodyStats,
-    string? Character = null, bool GamePresent = false, string? Game = null, bool? Away = null, bool KeysPresent = false, KeyLists? Keys = null, string? Outfit = null,
+    string? Character = null, bool GamePresent = false, string? Game = null, bool KeysPresent = false, KeyLists? Keys = null, string? Outfit = null,
     string? Space = null, VishamosSpacePose? SpacePose = null);
 
 /// <summary>config.get 답의 space_pose(규약 §2): 지금 공간 안 캐릭터 위치(미터)와 Y축 회전(도). 네 값이 모두 숫자일 때만 만든다.</summary>
@@ -224,7 +224,6 @@ public static class MessageParser
             GetString(data, "character") is { Length: > 0 } character ? character : null,
             gamePresent,
             gamePresent && game.ValueKind == JsonValueKind.String ? game.GetString() : null,
-            Flag("away"),
             keysPresent,
             keysPresent ? KeyLists.Parse(action, set, move) : null,
             GetString(data, "outfit") is { Length: > 0 } outfit ? outfit : null,
