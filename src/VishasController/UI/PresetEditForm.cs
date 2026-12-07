@@ -29,7 +29,9 @@ public sealed class PresetEditForm : Form
     readonly TextBox _name = new() { Dock = DockStyle.Fill };
     readonly ComboBox _scene = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly ComboBox _body = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-    readonly Label _motion = new() { AutoSize = true, Margin = new Padding(3, 7, 3, 3) };
+    readonly RadioButton _tracking = new() { Text = "트래킹", AutoSize = true };
+    readonly RadioButton _animator = new() { Text = "애니메이터", AutoSize = true };
+    readonly FlowLayoutPanel _motion = new() { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 3, 3, 3) };
     readonly ComboBox _main = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly ComboBox _sub = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly ComboBox _watch = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
@@ -111,14 +113,18 @@ public sealed class PresetEditForm : Form
         var wantBody = preset?.Character ?? "";
         if (wantBody != "" && !_characters.Any(c => c.Id == wantBody)) _body.Items.Add(new BodyChoice(wantBody, null));
         _body.SelectedIndex = Math.Max(0, _body.Items.Cast<BodyChoice>().ToList().FindIndex(b => b.Id == wantBody));
+        _motion.Controls.Add(_tracking);
+        _motion.Controls.Add(_animator);
         _filling = true;
         RefreshOutfits();
+        RefreshMotion(VishamosMotion.Normalize(preset?.Motion));
         RefreshWeapons(preset?.Weapon, preset?.SubWeapon, keepUnknown: true);
         _filling = false;
         _body.SelectedIndexChanged += (_, _) =>
         {
             _filling = true;
             RefreshOutfits();
+            RefreshMotion(_animator.Checked ? VishamosMotion.Animator : VishamosMotion.Tracking);
             RefreshWeapons(SelectedValue(_main), SelectedValue(_sub), keepUnknown: false);   // 새 체형에 없는 무기는 맨손·없음(명세 10 §3.4c)
             _filling = false;
         };
@@ -212,11 +218,21 @@ public sealed class PresetEditForm : Form
 
     static string? SelectedValue(ComboBox box) => (box.SelectedItem as WeaponChoice)?.Value;
 
-    /// <summary>고른 체형의 의상 목록으로 바꾼다. 입력한 의상 글자는 유지한다. 움직임 표시도 함께 맞춘다(명세 10 §1.3b)</summary>
+    /// <summary>고른 체형이 지원하지 않는 움직임은 끄고 지원하는 쪽을 고른다. 체형이 비었거나 목록에 없으면 둘 다 켠다(명세 10 §3.4c)</summary>
+    void RefreshMotion(string wanted)
+    {
+        var c = CurrentCharacter;
+        _tracking.Enabled = c == null || c.Supports(VishamosMotion.Tracking);
+        _animator.Enabled = c == null || c.Supports(VishamosMotion.Animator);
+        var motion = VishamosMotion.Effective(wanted, c);
+        _tracking.Checked = motion == VishamosMotion.Tracking;
+        _animator.Checked = motion == VishamosMotion.Animator;
+    }
+
+    /// <summary>고른 체형의 의상 목록으로 바꾼다. 입력한 의상 글자는 유지한다</summary>
     void RefreshOutfits()
     {
         var c = CurrentCharacter;
-        _motion.Text = c == null ? "" : c.IsTracking ? "트래킹" : c.IsGame ? "애니메이터" : "";
         var text = _outfit.Text;
         _outfit.Items.Clear();
         if (c != null) _outfit.Items.AddRange(c.Outfits.Cast<object>().ToArray());
@@ -285,6 +301,7 @@ public sealed class PresetEditForm : Form
         preset.SceneName = scene is { Uuid: not "" } ? scene.Name : "";
         preset.WatchUuid = _watch.Enabled ? (_watch.SelectedItem as SceneChoice)?.Uuid ?? "" : "";
         preset.Character = (_body.SelectedItem as BodyChoice)?.Id ?? "";
+        preset.Motion = _animator.Checked ? VishamosMotion.Animator : VishamosMotion.Tracking;
         preset.Weapon = SelectedValue(_main);
         preset.SubWeapon = _sub.Enabled ? SelectedValue(_sub) : null;
         if (_showOutfit) preset.Outfit = _outfit.Text.Trim();   // 칸이 숨겨져 있으면 저장된 의상을 그대로 둔다(명세 10 §3.4b)

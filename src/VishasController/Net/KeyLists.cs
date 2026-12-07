@@ -4,15 +4,18 @@ namespace VishasController.Net;
 
 /// <summary>
 /// 프리셋의 키 표(PresetKey 줄)를 Vishamos의 action_keys·set_keys·move_keys 세 목록으로 나눈다(명세 11 §2.14, 규약 §2).
-/// 트래킹 캐릭터에는 보내지 않는 것은 부르는 쪽이 정한다(명세 10 §2.3a).
+/// 트래킹이면 set_keys만 넣는다(명세 10 §2.3a).
 /// </summary>
 public static class KeyLists
 {
-    /// <summary>세 목록을 data에 넣는다. 비어 있어도 빈 목록으로 넣는다(명세 10 §2.3a)</summary>
-    public static void AddTo(JsonObject data, IEnumerable<PresetKey> keys)
+    /// <summary>
+    /// 키 목록을 data에 넣는다. 비어 있어도 빈 목록으로 넣는다(명세 10 §2.3a). motion(쓰는 움직임)이 트래킹이면 set_keys만 넣는다.
+    /// </summary>
+    public static void AddTo(JsonObject data, IEnumerable<PresetKey> keys, string motion)
     {
         var list = keys.ToList();
-        data["action_keys"] = new JsonArray(list.Where(k => k.Do == PresetKey.DoAction).Select(k => (JsonNode)new JsonObject
+        var tracking = motion == VishamosMotion.Tracking;
+        if (!tracking) data["action_keys"] = new JsonArray(list.Where(k => k.Do == PresetKey.DoAction).Select(k => (JsonNode)new JsonObject
         {
             ["input"] = k.Input, ["code"] = k.Code, ["layer"] = k.Layer, ["state"] = k.State, ["type"] = k.Type,
         }).ToArray());
@@ -20,6 +23,7 @@ public static class KeyLists
         {
             ["input"] = k.Input, ["code"] = k.Code, ["weapon"] = k.Weapon, ["sub_weapon"] = k.SubWeapon,
         }).ToArray());
+        if (tracking) return;
         var move = new JsonObject();
         foreach (var dir in PresetKey.Directions)   // 이동에는 마우스를 쓰지 않는다. 같은 코드는 한 번만
             move[dir] = new JsonArray(list.Where(k => k.Do == PresetKey.DoMove && k.Direction == dir && k.Input == PresetKey.InputKey)
@@ -27,11 +31,11 @@ public static class KeyLists
         data["move_keys"] = move;
     }
 
-    /// <summary>세 목록만 담은 config.set data(적용한 프리셋의 키를 저장했을 때, 명세 10 §2.4c)</summary>
-    public static string ToJson(IEnumerable<PresetKey> keys)
+    /// <summary>키 목록만 담은 config.set data(적용한 프리셋의 키를 저장했을 때, 명세 10 §2.4c)</summary>
+    public static string ToJson(IEnumerable<PresetKey> keys, string motion)
     {
         var data = new JsonObject();
-        AddTo(data, keys);
+        AddTo(data, keys, motion);
         return data.ToJsonString();
     }
 }

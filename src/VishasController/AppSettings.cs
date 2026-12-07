@@ -1,4 +1,5 @@
 using System.Text.Json;
+using VishasController.Net;
 
 namespace VishasController;
 
@@ -56,6 +57,7 @@ public sealed class AppSettings
                 s.Vishamos ??= new();
                 s.Obs ??= new();
                 s.Presets = s.Presets?.Where(p => p != null).ToList() ?? new();
+                foreach (var p in s.Presets) p.Motion = VishamosMotion.Normalize(p.Motion);
                 foreach (var p in s.Presets) p.Keys = p.Keys?.Where(PresetKey.IsValid).ToList();   // 깨진 키 줄은 버린다(명세 10 §1.4)
                 s.Obs.Scenes = s.Obs.Scenes?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value) ?? new();
                 if (string.IsNullOrWhiteSpace(s.Obs.Url) || !TryParseServerUrl(s.Obs.Url, out _)) s.Obs.Url = ObsSettings.DefaultUrl;
@@ -104,6 +106,7 @@ public sealed class PresetSetting
     public string SceneName { get; set; } = "";   // 표시용. OBS에서 이름이 바뀌면 고친다
     public string WatchUuid { get; set; } = "";   // 감시 장면 sceneUuid(명세 10 §2.4b). 장면이 게임일 때만 저장, 비면 연결을 바꾸지 않음
     public string Character { get; set; } = "";
+    public string Motion { get; set; } = VishamosMotion.Tracking;   // 움직임 "tracking"|"animator"(명세 10 §1.3b). 없거나 틀리면 트래킹
     public string Outfit { get; set; } = "";
     public string Space { get; set; } = "";       // Vishamos 공간 id(명세 10 §1.6). 비우면 공간을 바꾸지 않음
     public bool Start { get; set; }               // "시작 시"(명세 10 §2.2). 프리셋 중 하나만 true

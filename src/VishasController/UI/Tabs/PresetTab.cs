@@ -32,7 +32,7 @@ public sealed class PresetTab : UserControl
     }
 
     /// <summary>목록을 다시 그린다. lastApplied 줄은 배경색을 바꾼다(Mod-19가 적용한 프리셋을 넘긴다).</summary>
-    /// <param name="keyEditEnabled">그 프리셋의 키 편집 버튼을 켤지(캐릭터가 비었거나 트래킹이면 끔, 명세 10 §3.1a)</param>
+    /// <param name="keyEditEnabled">그 프리셋의 키 편집 버튼을 켤지(캐릭터가 비었을 때만 끔, 명세 10 §3.1a)</param>
     public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied, Func<PresetSetting, bool> keyEditEnabled)
     {
         _list.SuspendLayout();

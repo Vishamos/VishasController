@@ -23,6 +23,9 @@ public sealed class KeyEditForm : Form
         public override string ToString() => Text;
     }
 
+    readonly bool _tracking;   // 트래킹이면 할 일은 무기만(§2.15)
+    readonly string[] _doNames;
+    readonly string[] _doValues;
     readonly bool _hasInfo;   // 캐릭터 목록을 받았는지. 아니면 동작·무기 목록에는 저장된 값만 있다(§2.6)
     readonly List<WhatItem> _actionItems;
     readonly List<WhatItem> _weaponItems;
@@ -41,10 +44,14 @@ public sealed class KeyEditForm : Form
 
     /// <param name="preset">키를 고칠 프리셋(제목에 이름·캐릭터를 쓰고, 저장된 키를 처음 줄로 보인다)</param>
     /// <param name="info">캐릭터 목록의 그 캐릭터. 목록을 못 받았으면 null</param>
+    /// <param name="motion">프리셋의 쓰는 움직임(명세 10 §1.3b). 트래킹이면 할 일은 무기만이고 저장된 동작·이동 줄은 흐리게 보인다(§2.15)</param>
     /// <param name="save">고친 키 줄을 프리셋에 저장하고 저장했으면 true(§2.12)</param>
     /// <param name="detectNames">감지 키 코드 → 그 키를 쓰는 항목 이름(§2.8). 감지 키 목록에 함께 보인다</param>
-    public KeyEditForm(PresetSetting preset, VishamosCharacter? info, Func<List<PresetKey>, bool> save, IReadOnlyDictionary<int, string> detectNames)
+    public KeyEditForm(PresetSetting preset, VishamosCharacter? info, string motion, Func<List<PresetKey>, bool> save, IReadOnlyDictionary<int, string> detectNames)
     {
+        _tracking = motion == VishamosMotion.Tracking;
+        _doNames = _tracking ? ["무기"] : DoNames;
+        _doValues = _tracking ? [PresetKey.DoWeapon] : DoValues;
         _hasInfo = info != null;
         _save = save;
         _detectNames = detectNames;
@@ -70,7 +77,7 @@ public sealed class KeyEditForm : Form
         var add = new Button { Text = "+", AutoSize = true };
         add.Click += (_, _) =>
         {
-            var row = AddRow(new PresetKey { Code = NoCode });
+            var row = AddRow(new PresetKey { Code = NoCode, Do = _doValues[0] });   // 트래킹이면 처음 값도 "무기"
             SelectRow(row);
             _list.ScrollControlIntoView(row);
         };
@@ -248,6 +255,7 @@ public sealed class KeyEditForm : Form
     sealed class KeyRow : TableLayoutPanel
     {
         readonly KeyEditForm _form;
+        readonly PresetKey? _locked;   // 트래킹에서 쓰지 않는 저장된 동작·이동 줄. 흐리게 보이고 고칠 수 없으며 저장 때 그대로 유지한다(§2.15)
         readonly ComboBox _input = Combo(76);
         readonly Button _key = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
         readonly ComboBox _mouse = Combo(130);
@@ -266,11 +274,25 @@ public sealed class KeyEditForm : Form
             Padding = new Padding(1);
             for (var i = 0; i < Widths.Length; i++) ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Widths[i] + 4));
 
+            if (form._tracking && k.Do != PresetKey.DoWeapon)
+            {
+                _locked = k.Clone();
+                var label = new Label
+                {
+                    Text = Summary(k), ForeColor = SystemColors.GrayText, UseMnemonic = false, AutoEllipsis = true,
+                    Dock = DockStyle.Fill, Height = _input.Height + 4, Margin = new Padding(2), TextAlign = ContentAlignment.MiddleLeft,
+                };
+                label.MouseDown += (_, _) => _form.SelectRow(this);   // 삭제하려고 고를 수는 있다
+                SetColumnSpan(label, Widths.Length);
+                Controls.Add(label);
+                return;
+            }
+
             _input.Items.AddRange(["키", "마우스", "감지"]);
             _mouse.Items.AddRange(Enumerable.Range(1, 5).Select(n => (object)$"마우스 {n}").ToArray());
             _detect.Items.AddRange(Enumerable.Range(PresetKey.DetectFirst, PresetKey.DetectLast - PresetKey.DetectFirst + 1).Select(c => (object)(form._detectNames.TryGetValue(c, out var used) ? $"{KeyName(c)} ({used})" : KeyName(c))).ToArray());
             _detect.DropDownWidth = 260;
-            _do.Items.AddRange(DoNames);
+            _do.Items.AddRange(form._doNames);
             _how.Items.AddRange(["한 번", "누르는 동안"]);
 
             var slot = new Panel { Size = new Size(130, _input.Height), Margin = new Padding(2) };
@@ -287,8 +309,8 @@ public sealed class KeyEditForm : Form
             _code = k.Input == PresetKey.InputKey ? k.Code : NoCode;
             _mouse.SelectedIndex = k.Input == PresetKey.InputMouse && k.Code is >= 1 and <= 5 ? k.Code - 1 : 0;
             _detect.SelectedIndex = isDetect ? k.Code - PresetKey.DetectFirst : 0;
-            _do.SelectedIndex = Math.Max(0, Array.IndexOf(DoValues, k.Do));
-            FillWhat(k);
+            _do.SelectedIndex = Math.Max(0, Array.IndexOf(form._doValues, k.Do));
+            FillWhat(k.Code == NoCode ? null : k);   // 새 줄은 내용을 비워 둔다
             _how.SelectedIndex = k.Type == PresetKey.TypeHold ? 1 : 0;
             UpdateInput();
             UpdateDo();
@@ -318,7 +340,15 @@ public sealed class KeyEditForm : Form
         static ComboBox Combo(int width) =>
             new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = width, Margin = new Padding(2) };
 
-        string Kind => DoValues[_do.SelectedIndex];
+        string Kind => _form._doValues[_do.SelectedIndex];
+
+        /// <summary>흐린 줄에 보일 한 줄 요약: 입력, 키, 할 일, 내용</summary>
+        string Summary(PresetKey k)
+        {
+            var input = k.Input == PresetKey.InputMouse ? $"마우스 {k.Code}" : KeyName(k.Code);
+            var kind = DoNames[Math.Max(0, Array.IndexOf(DoValues, k.Do))];
+            return $"{input}  |  {kind}  |  {ItemOf(k)?.Text ?? ""}  (트래킹에서는 쓰지 않음)";
+        }
 
         /// <summary>내용 목록을 할 일에 맞게 바꾸고, own이 있으면 그 저장값을 고른다</summary>
         void FillWhat(PresetKey? own)
@@ -352,6 +382,7 @@ public sealed class KeyEditForm : Form
         /// <summary>저장 전 검사(§2.11). 문제가 없으면 null, 있으면 "<칸>을 넣으세요" 꼴의 안내</summary>
         public string? Problem()
         {
+            if (_locked != null) return null;   // 흐린 줄은 검사에서 뺀다(§2.15)
             if (_input.SelectedIndex == 0 && _code == NoCode) return "키를 넣으세요";
             if (_input.SelectedIndex == 1 && Kind == PresetKey.DoMove) return "이동에는 마우스를 쓸 수 없습니다";
             if (_what.SelectedItem is not WhatItem) return "내용을 넣으세요";
@@ -360,6 +391,7 @@ public sealed class KeyEditForm : Form
 
         public PresetKey ToKey()
         {
+            if (_locked != null) return _locked.Clone();
             var k = new PresetKey { Do = Kind };
             switch (_input.SelectedIndex)
             {

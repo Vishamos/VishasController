@@ -21,8 +21,8 @@ public sealed class VishamosCharacterTab : UserControl
     /// <summary>config.get을 보내 달라는 요청(탭이 보일 때, 연결이 생길 때, ⟳)</summary>
     public event Action? GetRequested;
 
-    /// <summary>캐릭터 목록에서 지금과 다른 줄을 골랐을 때. 인자는 캐릭터 id(§1.2b)</summary>
-    public event Action<string>? CharacterChosen;
+    /// <summary>캐릭터 목록에서 지금과 다른 줄을 골랐을 때. 인자는 캐릭터 id와 움직임(§1.2b)</summary>
+    public event Action<string, string>? CharacterChosen;
 
     public VishamosCharacterTab()
     {
@@ -98,20 +98,19 @@ public sealed class VishamosCharacterTab : UserControl
         _list.RowStyles.Clear();
         if (_characters is { } characters)
         {
+            // (체형, 움직임) 쌍마다 한 줄. motions가 빈 캐릭터(규약 위반)는 트래킹 한 줄로 보인다
             foreach (var c in characters)
-            {
-                var kind = c.IsGame ? "애니메이터" : c.IsTracking ? "트래킹" : "";
-                AddRow(c.Id, $"{c.Id,-16} {kind}".TrimEnd(), config, enabled);
-            }
+                foreach (var motion in c.Motions.Count > 0 ? c.Motions : [VishamosMotion.Tracking])
+                    AddRow(c.Id, motion, $"{c.Id,-16} {VishamosMotion.Label(motion)}", config, enabled);
         }
-        else if (config?.Character is { } only) AddRow(only, only, config, enabled);
-        else AddRow(null, "캐릭터 목록을 받지 못했습니다", config, enabled);
+        else if (config?.Character is { } only) AddRow(only, config.Motion, $"{only,-16} {(config.Motion == null ? "" : VishamosMotion.Label(config.Motion))}".TrimEnd(), config, enabled);
+        else AddRow(null, null, "캐릭터 목록을 받지 못했습니다", config, enabled);
         _list.ResumeLayout();
     }
 
-    void AddRow(string? id, string text, VishamosConfig? config, bool enabled)
+    void AddRow(string? id, string? motion, string text, VishamosConfig? config, bool enabled)
     {
-        bool current = id != null && id == config?.Character;
+        bool current = id != null && id == config?.Character && motion == config.Motion;   // 캐릭터와 움직임이 모두 같은 줄(§1.2a)
         var row = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1,
@@ -119,8 +118,8 @@ public sealed class VishamosCharacterTab : UserControl
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize), Enabled = enabled && id != null && !current };
-        go.Click += (_, _) => { if (id != null) CharacterChosen?.Invoke(id); };   // 줄 자체를 누르는 것은 아무것도 보내지 않는다(§1.2b)
+        var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize), Enabled = enabled && id != null && motion != null && !current };
+        go.Click += (_, _) => { if (id != null && motion != null) CharacterChosen?.Invoke(id, motion); };   // 줄 자체를 누르는 것은 아무것도 보내지 않는다(§1.2b)
         row.Controls.Add(go, 0, 0);
         row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 1, 0);
         _list.Controls.Add(row);

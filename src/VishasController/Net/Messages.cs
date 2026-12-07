@@ -60,10 +60,10 @@ public sealed record DeviceLog(LogLevel Level, string Message, DateTimeOffset Ti
 /// RootLockedPresent는 root_locked 키가 있었는지(없으면 캐릭터 없음).
 /// </summary>
 /// <remarks>
-/// Character는 character 키가 문자열일 때만 값. 답에 든 game·키 목록·무기는 쓰지 않는다(키는 프리셋이 기준, 명세 11 §1.7).
+/// Character는 character 키가 문자열일 때만 값. Motion은 motion 키가 tracking·animator일 때만 값(캐릭터가 있을 때만 옴). 답에 든 game·키 목록·무기는 쓰지 않는다(키는 프리셋이 기준, 명세 11 §1.7).
 /// </remarks>
 public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeoutSec, bool RootLockedPresent, bool? RootLocked, bool? BodyStats,
-    string? Character = null, string? Outfit = null, string? Space = null, VishamosSpacePose? SpacePose = null);
+    string? Character = null, string? Outfit = null, string? Space = null, VishamosSpacePose? SpacePose = null, string? Motion = null);
 
 /// <summary>config.get 답의 space_pose(규약 §2): 지금 공간 안 캐릭터 위치(미터)와 Y축 회전(도). 네 값이 모두 숫자일 때만 만든다.</summary>
 public sealed record VishamosSpacePose(double X, double Y, double Z, double Yaw);
@@ -78,8 +78,30 @@ public sealed record VishamosSpace(string Id);
 public sealed record VishamosCharacterSet(int Set, string Name, IReadOnlyList<(string Layer, string State)> Actions,
     string? Weapon = null, string Slot = "", bool AllowSub = true);
 
-/// <summary>Vishamos characters.get 답의 캐릭터 하나(규약 §2.3). 이 컨트롤러는 id·mode·outfits·sets를 쓴다. IsGame은 mode가 "game"인지, IsTracking은 "tracking"인지(둘 다 아니면 모르는 모드).</summary>
-public sealed record VishamosCharacter(string Id, bool IsGame, IReadOnlyList<string> Outfits, IReadOnlyList<VishamosCharacterSet>? Sets = null, bool IsTracking = false);
+/// <summary>Vishamos characters.get 답의 캐릭터 하나(규약 §2.3). 이 컨트롤러는 id·motions·outfits·sets를 쓴다. Motions는 지원하는 움직임(트래킹 먼저). 비었으면 모르는 것으로 보고 둘 다 지원한다고 본다.</summary>
+public sealed record VishamosCharacter(string Id, IReadOnlyList<string> Motions, IReadOnlyList<string> Outfits, IReadOnlyList<VishamosCharacterSet>? Sets = null)
+{
+    public bool Supports(string motion) => Motions.Count == 0 || Motions.Contains(motion);
+}
+
+/// <summary>움직임 값(규약 §2 motion)과 "쓰는 움직임" 계산(명세 10 §1.3b). 보내기·키 편집·키 저장이 모두 Effective를 쓴다.</summary>
+public static class VishamosMotion
+{
+    public const string Tracking = "tracking";
+    public const string Animator = "animator";
+
+    /// <summary>값이 없거나 틀리면 트래킹</summary>
+    public static string Normalize(string? motion) => motion == Animator ? Animator : Tracking;
+
+    /// <summary>쓰는 움직임: 저장값을 체형이 지원하지 않으면 지원하는 쪽, 체형 목록을 모르면(null) 저장값</summary>
+    public static string Effective(string? stored, VishamosCharacter? character)
+    {
+        var motion = Normalize(stored);
+        return character == null || character.Supports(motion) ? motion : character.Motions[0];
+    }
+
+    public static string Label(string motion) => motion == Animator ? "애니메이터" : "트래킹";
+}
 
 /// <summary>chzzk.chat의 data.</summary>
 public sealed record ChzzkChat(
@@ -166,13 +188,18 @@ public static class MessageParser
         {
             if (c.ValueKind != JsonValueKind.Object || !c.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String
                 || id.GetString() is not { Length: > 0 } idText) continue;
-            var isGame = c.TryGetProperty("mode", out var mode) && mode.ValueKind == JsonValueKind.String && mode.GetString() == "game";
             var outfits = new List<string>();
             if (c.TryGetProperty("outfits", out var o) && o.ValueKind == JsonValueKind.Array)
                 foreach (var item in o.EnumerateArray())
                     if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } name) outfits.Add(name);
-            var isTracking = mode.ValueKind == JsonValueKind.String && mode.GetString() == "tracking";
-            list.Add(new VishamosCharacter(idText, isGame, outfits, ParseSets(c), isTracking));
+            var motions = new List<string>();   // 트래킹 먼저(규약 순서와 관계없이)
+            if (c.TryGetProperty("motions", out var m) && m.ValueKind == JsonValueKind.Array)
+            {
+                var names = m.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()).ToList();
+                if (names.Contains(VishamosMotion.Tracking)) motions.Add(VishamosMotion.Tracking);
+                if (names.Contains(VishamosMotion.Animator)) motions.Add(VishamosMotion.Animator);
+            }
+            list.Add(new VishamosCharacter(idText, motions, outfits, ParseSets(c)));
         }
         return list;
     }
@@ -224,7 +251,8 @@ public static class MessageParser
             GetString(data, "character") is { Length: > 0 } character ? character : null,
             GetString(data, "outfit") is { Length: > 0 } outfit ? outfit : null,
             GetString(data, "space") is { Length: > 0 } space ? space : null,
-            ParseSpacePose(data));
+            ParseSpacePose(data),
+            GetString(data, "motion") is var motion && motion is VishamosMotion.Tracking or VishamosMotion.Animator ? motion : null);
     }
 
     /// <summary>space_pose 객체. x·y·z·yaw 네 값이 모두 숫자가 아니면 null(위치 칸 비활성, 명세 12 §2.7)</summary>
