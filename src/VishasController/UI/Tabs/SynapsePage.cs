@@ -17,6 +17,9 @@ public sealed class SynapsePage : UserControl
     /// <summary>프리셋 하위 탭 줄의 ⚙️를 눌렀을 때</summary>
     public event Action<PresetSetting>? PresetEditClicked;
 
+    /// <summary>프리셋 하위 탭 줄의 키 편집 버튼을 눌렀을 때</summary>
+    public event Action<PresetSetting>? PresetKeyEditClicked;
+
     /// <summary>프리셋 하위 탭 줄의 ▶를 눌렀을 때</summary>
     public event Action<PresetSetting>? PresetApplyClicked;
 
@@ -34,12 +37,14 @@ public sealed class SynapsePage : UserControl
         _status.SettingsClicked += m => SettingsClicked?.Invoke(m);
         _status.RunClicked += m => RunClicked?.Invoke(m);
         _presets.EditClicked += p => PresetEditClicked?.Invoke(p);
+        _presets.KeyEditClicked += p => PresetKeyEditClicked?.Invoke(p);
         _presets.ApplyClicked += p => PresetApplyClicked?.Invoke(p);
         _presets.AddClicked += () => PresetAddClicked?.Invoke();
     }
 
     /// <summary>프리셋 하위 탭 목록을 다시 그린다(명세 10 §3.1).</summary>
-    public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied) => _presets.SetPresets(presets, lastApplied);
+    public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied, Func<PresetSetting, bool> keyEditEnabled) =>
+        _presets.SetPresets(presets, lastApplied, keyEditEnabled);
 
     static void AddPage(TabControl tabs, string title, UserControl content)
     {

@@ -56,6 +56,7 @@ public sealed class AppSettings
                 s.Vishamos ??= new();
                 s.Obs ??= new();
                 s.Presets = s.Presets?.Where(p => p != null).ToList() ?? new();
+                foreach (var p in s.Presets) p.Keys = p.Keys?.Where(PresetKey.IsValid).ToList();   // 깨진 키 줄은 버린다(명세 10 §1.4)
                 s.Obs.Scenes = s.Obs.Scenes?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value) ?? new();
                 if (string.IsNullOrWhiteSpace(s.Obs.Url) || !TryParseServerUrl(s.Obs.Url, out _)) s.Obs.Url = ObsSettings.DefaultUrl;
                 s.Vishamos.Path ??= "";   // "Path": null이면 Refresh마다 예외가 나지 않게
@@ -103,10 +104,61 @@ public sealed class PresetSetting
     public string SceneName { get; set; } = "";   // 표시용. OBS에서 이름이 바뀌면 고친다
     public string WatchUuid { get; set; } = "";   // 감시 장면 sceneUuid(명세 10 §2.4b). 장면이 게임일 때만 저장, 비면 연결을 바꾸지 않음
     public string Character { get; set; } = "";
-    public string? Game { get; set; }             // 비우면 null(캐릭터별 키 목록, 명세 10 §1.5)
     public string Outfit { get; set; } = "";
     public string Space { get; set; } = "";       // Vishamos 공간 id(명세 10 §1.6). 비우면 공간을 바꾸지 않음
     public bool Start { get; set; }               // "시작 시"(명세 10 §2.2). 프리셋 중 하나만 true
+    /// <summary>키 표(명세 10 §1.4, 11 §2.14). 줄 순서대로 저장한다. null이면 저장된 키가 없는 것(이동 WASD, §1.4b). 옛 파일의 "Game"은 읽어도 쓰지 않는다</summary>
+    public List<PresetKey>? Keys { get; set; }
+
+    /// <summary>저장된 키 표. 없으면 새 프리셋과 같은 이동 WASD 네 줄(명세 10 §1.4b)</summary>
+    public List<PresetKey> KeysOrDefault() => Keys ?? PresetKey.DefaultKeys();
+}
+
+/// <summary>키 표의 한 줄(명세 11 §2.3, §2.14): 입력 하나와 할 일 하나. 감지 키는 Input이 "key"이고 코드가 F13∼F24(124∼135)다.</summary>
+public sealed class PresetKey
+{
+    public const string InputKey = "key";
+    public const string InputMouse = "mouse";
+    public const string DoAction = "action";
+    public const string DoWeapon = "weapon";
+    public const string DoMove = "move";
+    public const string TypeOnce = "once";
+    public const string TypeHold = "hold";
+    /// <summary>F13 키 코드. F13∼F24가 감지 키다(명세 11 §2.8)</summary>
+    public const int DetectFirst = 124;
+    public const int DetectLast = 135;
+    public static readonly string[] Directions = ["forward", "back", "left", "right"];
+
+    public string Input { get; set; } = InputKey;   // key | mouse
+    public int Code { get; set; }                   // 키 0∼255, 마우스 1∼5
+    public string Do { get; set; } = DoAction;      // action | weapon | move
+    // 동작
+    public string Layer { get; set; } = "";
+    public string State { get; set; } = "";
+    public string Type { get; set; } = TypeOnce;    // once | hold
+    // 무기: 주무기·보조무기 id. null은 맨손·없음
+    public string? Weapon { get; set; }
+    public string? SubWeapon { get; set; }
+    // 이동: forward | back | left | right
+    public string Direction { get; set; } = "";
+
+    public PresetKey Clone() => (PresetKey)MemberwiseClone();
+
+    /// <summary>settings.json에서 읽은 줄이 쓸 수 있는 형식인지</summary>
+    public static bool IsValid(PresetKey? k) =>
+        k != null && k.Input is InputKey or InputMouse && k.Do is DoAction or DoWeapon or DoMove
+        && (k.Input == InputKey ? k.Code is >= 0 and <= 255 : k.Code is >= 1 and <= 5)
+        && (k.Do != DoMove || (k.Input == InputKey && Directions.Contains(k.Direction)))
+        && (k.Do != DoAction || (k.Type is TypeOnce or TypeHold && k.Layer != null && k.State != null));
+
+    /// <summary>새 프리셋의 키: 이동 WASD 네 줄(명세 10 §1.4b)</summary>
+    public static List<PresetKey> DefaultKeys() =>
+    [
+        new() { Do = DoMove, Direction = "forward", Code = 'W' },
+        new() { Do = DoMove, Direction = "back", Code = 'S' },
+        new() { Do = DoMove, Direction = "left", Code = 'A' },
+        new() { Do = DoMove, Direction = "right", Code = 'D' },
+    ];
 }
 
 /// <summary>OBS 직접 연결 설정(명세 08 §2.2). 비밀번호는 여기 두지 않고 .env의 OBS_PASSWORD에 둔다.</summary>

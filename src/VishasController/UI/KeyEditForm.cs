@@ -1,32 +1,36 @@
+using System.Text.Json;
 using VishasController.Net;
 
 namespace VishasController.UI;
 
-/// <summary>키 편집 창의 감지 칸 목록 한 묶음(명세 11 §2.8). Values는 그 묶음 항목의 보낼 값</summary>
-public sealed record DetectGroupChoice(string Name, IReadOnlyList<string> Values);
-
 /// <summary>
-/// 키 편집 창(모달, 명세 11 §2): 동작 키·구성 키·이동 키 세 탭. 키는 눌러서 받고(Windows 가상 키 코드),
-/// 레이어·상태·구성·감지 묶음은 목록에서 고르거나 직접 입력한다. 저장은 send(config.set의 data JSON)로 넘기고, 보냈으면 닫는다.
+/// 키 편집 창(모달, 명세 11 §2): 프리셋에 저장된 키를 표 하나로 편집한다. 한 줄 = 입력 하나와 할 일 하나(이동·동작·무기).
+/// 내용은 목록에서 고르기만 한다. 저장은 save 콜백(프리셋에 넣고 settings.json에 저장, 성공이면 true)에 넘기고, 성공하면 닫는다.
 /// </summary>
 public sealed class KeyEditForm : Form
 {
-    const string NoneText = "(없음)";       // 보낼 값·이전 값 null
-    const string UnusedText = "(안 씀)";    // 이전 값: from 키를 넣지 않음
-    const int NoCode = -1;                  // 아직 키를 받지 않은 줄
+    const int NoCode = -1;   // 아직 키를 받지 않은 줄
+    static readonly int[] Widths = [76, 130, 76, 230, 110];
+    static readonly string[] Heads = ["입력", "키", "할 일", "내용", "방식"];
+    static readonly string[] DoNames = ["이동", "동작", "무기"];
+    static readonly string[] DoValues = [PresetKey.DoMove, PresetKey.DoAction, PresetKey.DoWeapon];
+    static readonly string[] DirNames = ["앞", "뒤", "왼쪽", "오른쪽"];
+    static readonly Color SelectedBack = Color.FromArgb(214, 232, 255);
 
-    readonly string _character;
-    readonly string? _game;
-    readonly IReadOnlyList<DetectGroupChoice> _groups;
-    readonly string[] _layers;
-    readonly IReadOnlyList<VishamosCharacterSet> _sets;
-    readonly Func<VishamosConfig?> _current;
-    readonly Func<string, bool> _send;
-    readonly EntryTable _action;
-    readonly EntryTable _setKeys;
-    readonly Dictionary<string, (List<int> Codes, TextBox Text)> _move = new();
-    readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
-    readonly Label _message = new() { AutoSize = true, ForeColor = Color.Firebrick, Dock = DockStyle.Fill, Margin = new Padding(6, 8, 3, 3) };
+    /// <summary>내용 칸 항목. 동작은 A=레이어·B=상태, 무기는 A=주무기·B=보조무기(null은 맨손·없음), 이동은 A=방향</summary>
+    sealed record WhatItem(string Text, string? A, string? B)
+    {
+        public override string ToString() => Text;
+    }
+
+    readonly bool _hasInfo;   // 캐릭터 목록을 받았는지. 아니면 동작·무기 목록에는 저장된 값만 있다(§2.6)
+    readonly List<WhatItem> _actionItems;
+    readonly List<WhatItem> _weaponItems;
+    readonly List<PresetKey> _stored;
+    readonly Func<List<PresetKey>, bool> _save;
+    readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
+    readonly Label _message = new() { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(6, 8, 3, 3) };
+    KeyRow? _selected;
     string _initialJson = "";
     bool _saved;
 
@@ -34,116 +38,144 @@ public sealed class KeyEditForm : Form
     Action<int>? _onKey;
     Action? _onEnd;
 
-    /// <param name="character">창을 열 때의 캐릭터(§2.2)</param>
-    /// <param name="game">창을 열 때의 게임. null이면 캐릭터별</param>
-    /// <param name="info">캐릭터 목록의 그 캐릭터. 목록을 못 받았으면 null(레이어·상태·구성은 직접 입력만)</param>
-    /// <param name="groups">지금 적용한 프리셋의 감시 장면 감지 묶음. 없으면 빈 목록</param>
-    /// <param name="current">저장 직전의 마지막 config.get 답(§2.12). 연결이 없으면 null</param>
-    /// <param name="send">config.set의 data를 보내고 보냈으면 true. 연결이 없어 못 보내면 false</param>
-    public KeyEditForm(string character, string? game, KeyLists lists, VishamosCharacter? info, IReadOnlyList<DetectGroupChoice> groups,
-        Func<VishamosConfig?> current, Func<string, bool> send)
+    /// <param name="preset">키를 고칠 프리셋(제목에 이름·캐릭터를 쓰고, 저장된 키를 처음 줄로 보인다)</param>
+    /// <param name="info">캐릭터 목록의 그 캐릭터. 목록을 못 받았으면 null</param>
+    /// <param name="save">고친 키 줄을 프리셋에 저장하고 저장했으면 true(§2.12)</param>
+    public KeyEditForm(PresetSetting preset, VishamosCharacter? info, Func<List<PresetKey>, bool> save)
     {
-        _character = character;
-        _game = game;
-        _groups = groups;
-        _sets = info?.Sets ?? [];
-        _layers = _sets.SelectMany(s => s.Actions).Select(a => a.Layer).Distinct().ToArray();
-        _current = current;
-        _send = send;
+        _hasInfo = info != null;
+        _save = save;
+        _stored = preset.KeysOrDefault();
+        _actionItems = (info?.Sets ?? []).SelectMany(s => s.Actions).Distinct().Select(a => ActionItem(a.Layer, a.State)).ToList();
+        _weaponItems = WeaponCombos.Build(info).Select(c => new WhatItem(c.Text, c.Weapon, c.SubWeapon)).ToList();
 
-        Text = $"키 편집 — {character} / {game ?? "캐릭터별"}";
+        Text = $"키 편집 — {preset.Name} ({preset.Character})";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Font;
         ShowInTaskbar = false;
-        ClientSize = new Size(820, 440);
+        ClientSize = new Size(700, 400);
 
-        _action = new EntryTable(this, isAction: true);
-        _setKeys = new EntryTable(this, isAction: false);
-        foreach (var e in lists.Action) _action.Add(e);
-        foreach (var e in lists.Set) _setKeys.Add(e);
-        _action.ClearSelection();
-        _setKeys.ClearSelection();
+        var head = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = Widths.Length, Padding = new Padding(3, 3, 0, 0) };
+        for (var i = 0; i < Widths.Length; i++)
+        {
+            head.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Widths[i] + 4));
+            head.Controls.Add(new Label { Text = Heads[i], AutoSize = true, Margin = new Padding(2, 0, 2, 3) });
+        }
 
-        _tabs.TabPages.Add(Page("동작 키", _action));
-        _tabs.TabPages.Add(Page("구성 키", _setKeys));
-        _tabs.TabPages.Add(Page("이동 키", BuildMovePage(lists)));
-        _tabs.SelectedIndexChanged += (_, _) => EndCapture();
+        var add = new Button { Text = "+", AutoSize = true };
+        add.Click += (_, _) =>
+        {
+            var row = AddRow(new PresetKey { Code = NoCode });
+            SelectRow(row);
+            _list.ScrollControlIntoView(row);
+        };
+        var remove = new Button { Text = "−", AutoSize = true };
+        remove.Click += (_, _) =>
+        {
+            if (_selected == null) return;
+            var row = _selected;
+            _selected = null;
+            _list.Controls.Remove(row);
+            row.Dispose();
+        };
+        var tools = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
+        tools.Controls.Add(add);
+        tools.Controls.Add(remove);
 
-        var save = new Button { Text = "저장", AutoSize = true };
-        save.Click += (_, _) => Save();
+        var saveButton = new Button { Text = "저장", AutoSize = true };
+        saveButton.Click += (_, _) => Save();
         var cancel = new Button { Text = "취소", AutoSize = true, DialogResult = DialogResult.Cancel };
         var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(3) };
         buttons.Controls.Add(cancel);
-        buttons.Controls.Add(save);
-
-        var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2 };
+        buttons.Controls.Add(saveButton);
+        var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2 };   // 문구는 왼쪽, 버튼은 오른쪽(§2.13a)
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bottom.Controls.Add(_message, 0, 0);
         bottom.Controls.Add(buttons, 1, 0);
-        Controls.Add(_tabs);
+
+        Controls.Add(_list);
+        Controls.Add(head);
+        Controls.Add(tools);
         Controls.Add(bottom);
         CancelButton = cancel;
 
-        _initialJson = BuildLists().ToJson();
-        MouseDown += (_, _) => EndCapture();   // 다른 곳을 누르면 받기를 취소(§2.7)
+        foreach (var k in _stored) AddRow(k.Clone());
+        _initialJson = Serialize();
+        if (!_hasInfo) ShowMessage("Vishamos를 켜면 동작·무기 목록이 보입니다", error: false);
+
+        Hook(this);   // 다른 곳(머리줄·빈 곳 포함)을 누르면 키 받기를 취소한다(§2.7)
         FormClosing += (_, e) =>
         {
-            if (_saved || !IsDirty) return;
-            // 저장하지 않고 닫을지 묻는다(§2.13)
+            EndCapture();
+            if (_saved || Serialize() == _initialJson) return;
             if (MessageBox.Show(this, "저장하지 않고 닫을까요?", "키 편집", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
                 e.Cancel = true;
         };
     }
 
-    bool IsDirty => BuildLists().ToJson() != _initialJson;
+    // ── 줄 ──────────────────────────────────────────────────
 
-    static TabPage Page(string title, Control content)
+    KeyRow AddRow(PresetKey k)
     {
-        var page = new TabPage(title) { UseVisualStyleBackColor = true };
-        content.Dock = DockStyle.Fill;
-        page.Controls.Add(content);
-        return page;
+        var row = new KeyRow(this, k);
+        _list.Controls.Add(row);
+        Hook(row);
+        return row;
     }
 
-    // ── 이동 키(§2.6) ───────────────────────────────────────
-
-    Control BuildMovePage(KeyLists lists)
+    void SelectRow(KeyRow row)
     {
-        var table = new TableLayoutPanel { ColumnCount = 4, AutoSize = true, Padding = new Padding(9) };
-        var names = new Dictionary<string, string> { ["forward"] = "앞", ["back"] = "뒤", ["left"] = "왼쪽", ["right"] = "오른쪽" };
-        foreach (var dir in KeyLists.Directions)
+        if (_selected == row) return;
+        if (_selected != null) _selected.BackColor = Color.Transparent;
+        _selected = row;
+        row.BackColor = SelectedBack;
+    }
+
+    void Hook(Control c)
+    {
+        c.MouseDown += (_, _) => EndCapture();
+        foreach (Control child in c.Controls) Hook(child);
+    }
+
+    void ShowMessage(string text, bool error)
+    {
+        _message.ForeColor = error ? Color.Firebrick : SystemColors.GrayText;
+        _message.Text = text;
+    }
+
+    // ── 내용 칸 목록(§2.5, §2.6) ────────────────────────────
+
+    static WhatItem ActionItem(string layer, string state) => new($"{layer} / {state}", layer, state);
+
+    static WhatItem WeaponItem(string? weapon, string? sub) =>
+        new((weapon ?? "맨손") + (sub != null ? $" + {sub}" : ""), weapon, sub);
+
+    static WhatItem? ItemOf(PresetKey k) => k.Do switch
+    {
+        PresetKey.DoAction => ActionItem(k.Layer, k.State),
+        PresetKey.DoWeapon => WeaponItem(k.Weapon, k.SubWeapon),
+        _ => Array.IndexOf(PresetKey.Directions, k.Direction) is var i and >= 0 ? new WhatItem(DirNames[i], k.Direction, null) : null,
+    };
+
+    /// <summary>할 일에 맞는 내용 목록. 목록에 없는 저장값(own)은 그대로 보이고 유지된다. 캐릭터 목록이 없으면 저장된 값만 보인다(맨손 포함)</summary>
+    List<WhatItem> WhatItems(string kind, PresetKey? own)
+    {
+        var items = kind switch
         {
-            var codes = new List<int>(lists.Move[dir]);
-            var text = new TextBox { ReadOnly = true, Width = 420, Margin = new Padding(3, 5, 3, 3) };
-            var add = new Button { Text = "+", AutoSize = true };
-            var clear = new Button { Text = "×", AutoSize = true };
-            _move[dir] = (codes, text);
-            RefreshMoveText(dir);
-            add.Click += (_, _) =>
-            {
-                BeginCapture(code => { if (!codes.Contains(code)) codes.Add(code); }, () => { add.Text = "+"; RefreshMoveText(dir); });
-                add.Text = "키를 누르세요";
-            };
-            add.LostFocus += (_, _) => EndCapture();
-            clear.Click += (_, _) => { codes.Clear(); RefreshMoveText(dir); };
-            table.Controls.Add(new Label { Text = names[dir], AutoSize = true, Margin = new Padding(3, 8, 9, 3) });
-            table.Controls.Add(text);
-            table.Controls.Add(add);
-            table.Controls.Add(clear);
-        }
-        var panel = new Panel { AutoScroll = true };
-        panel.Controls.Add(table);
-        panel.MouseDown += (_, _) => EndCapture();
-        return panel;
-    }
-
-    void RefreshMoveText(string dir)
-    {
-        var (codes, text) = _move[dir];
-        text.Text = string.Join(", ", codes.Select(KeyName));
+            PresetKey.DoAction => new List<WhatItem>(_actionItems),
+            PresetKey.DoWeapon => new List<WhatItem>(_weaponItems),
+            _ => DirNames.Select((n, i) => new WhatItem(n, PresetKey.Directions[i], null)).ToList(),
+        };
+        if (kind == PresetKey.DoWeapon && !_hasInfo) items.Add(WeaponItem(null, null));
+        var extras = new List<PresetKey>();
+        if (!_hasInfo) extras.AddRange(_stored.Where(k => k.Do == kind));
+        else if (own != null && own.Do == kind) extras.Add(own);
+        foreach (var k in extras)
+            if (ItemOf(k) is { } item && !items.Any(x => x.A == item.A && x.B == item.B)) items.Add(item);
+        return items;
     }
 
     // ── 키 받기 ─────────────────────────────────────────────
@@ -181,197 +213,89 @@ public sealed class KeyEditForm : Form
 
     // ── 저장(§2.11, §2.12) ──────────────────────────────────
 
-    KeyLists BuildLists()
-    {
-        var lists = new KeyLists();
-        lists.Action.AddRange(_action.Entries());
-        lists.Set.AddRange(_setKeys.Entries());
-        foreach (var dir in KeyLists.Directions) lists.Move[dir].AddRange(_move[dir].Codes);
-        return lists;
-    }
+    List<PresetKey> BuildKeys() => _list.Controls.OfType<KeyRow>().Select(r => r.ToKey()).ToList();
+
+    string Serialize() => JsonSerializer.Serialize(BuildKeys());
 
     void Save()
     {
         EndCapture();
-        _message.Text = "";
-        foreach (var (title, table, index) in new[] { ("동작 키", _action, 0), ("구성 키", _setKeys, 1) })
+        ShowMessage("", error: false);
+        var rows = _list.Controls.OfType<KeyRow>().ToList();
+        for (var i = 0; i < rows.Count; i++)
         {
-            var rows = table.Rows.ToList();
-            for (var i = 0; i < rows.Count; i++)
-            {
-                if (rows[i].Missing() is not { } missing) continue;
-                _tabs.SelectedIndex = index;
-                table.SelectRow(rows[i]);
-                _message.Text = $"{title} {i + 1}번 줄: {missing} 넣으세요";
-                return;
-            }
-        }
-
-        var current = _current();
-        if (current != null && (current.Character != _character || (current.GamePresent ? current.Game : null) != _game))
-        {
-            MessageBox.Show(this, "Vishamos 캐릭터·게임이 바뀌어 저장하지 않았습니다. 창을 다시 여세요", "키 편집", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (rows[i].Problem() is not { } problem) continue;
+            SelectRow(rows[i]);
+            _list.ScrollControlIntoView(rows[i]);
+            ShowMessage($"{i + 1}번 줄: {problem}", error: true);
             return;
         }
-        if (!_send(BuildLists().ToJson()))
+        if (!_save(BuildKeys()))
         {
-            MessageBox.Show(this, "Vishamos가 연결돼 있지 않아 저장하지 못했습니다", "키 편집", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ShowMessage("설정 파일에 저장하지 못했습니다", error: true);   // 닫지 않는다(§2.12)
             return;
         }
         _saved = true;
         DialogResult = DialogResult.OK;
     }
 
-    // ── 목록 칸 ─────────────────────────────────────────────
+    // ── 표의 한 줄 ──────────────────────────────────────────
 
-    IEnumerable<string> StatesOf(string layer) =>
-        _sets.SelectMany(s => s.Actions).Where(a => a.Layer == layer).Select(a => a.State).Distinct();
-
-    string SetText(int set) => _sets.FirstOrDefault(s => s.Set == set) is { } s ? $"{s.Set} {s.Name}".TrimEnd() : set.ToString();
-
-    // ── 동작 키·구성 키 표 ──────────────────────────────────
-
-    /// <summary>줄 목록과 아래의 [+] [−]. 줄을 누르면 그 줄이 선택된다(§2.4)</summary>
-    sealed class EntryTable : Panel
-    {
-        static readonly string[] ActionHeads = ["입력", "키 / 묶음", "보낼 값", "이전 값", "레이어", "상태", "방식"];
-        static readonly string[] SetHeads = ["입력", "키 / 묶음", "보낼 값", "이전 값", "구성"];
-        static readonly int[] ActionWidths = [70, 120, 110, 110, 110, 110, 70];
-        static readonly int[] SetWidths = [70, 120, 110, 110, 230];
-
-        readonly KeyEditForm _form;
-        readonly bool _isAction;
-        readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
-        EntryRow? _selected;
-
-        public EntryTable(KeyEditForm form, bool isAction)
-        {
-            _form = form;
-            _isAction = isAction;
-            var widths = isAction ? ActionWidths : SetWidths;
-            var head = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = widths.Length, Padding = new Padding(3, 3, 0, 0) };
-            for (var i = 0; i < widths.Length; i++)
-            {
-                head.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, widths[i] + 4));
-                head.Controls.Add(new Label { Text = (isAction ? ActionHeads : SetHeads)[i], AutoSize = true, Margin = new Padding(2, 0, 2, 3) });
-            }
-            var add = new Button { Text = "+", AutoSize = true };
-            add.Click += (_, _) =>
-            {
-                var row = AddRow(new KeyEntry { Code = NoCode });
-                SelectRow(row);
-                _list.ScrollControlIntoView(row);
-            };
-            var remove = new Button { Text = "−", AutoSize = true };
-            remove.Click += (_, _) =>
-            {
-                if (_selected == null) return;
-                _list.Controls.Remove(_selected);
-                _selected.Dispose();
-                _selected = null;
-            };
-            var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
-            buttons.Controls.Add(add);
-            buttons.Controls.Add(remove);
-            Controls.Add(_list);
-            Controls.Add(head);
-            Controls.Add(buttons);
-            _list.MouseDown += (_, _) => _form.EndCapture();
-        }
-
-        public IEnumerable<EntryRow> Rows => _list.Controls.OfType<EntryRow>();
-
-        public IEnumerable<KeyEntry> Entries() => Rows.Select(r => r.ToEntry());
-
-        public void Add(KeyEntry entry) => AddRow(entry);
-
-        EntryRow AddRow(KeyEntry entry)
-        {
-            var row = new EntryRow(_form, _isAction, entry, this);
-            _list.Controls.Add(row);
-            return row;
-        }
-
-        public void SelectRow(EntryRow row)
-        {
-            if (_selected == row) return;
-            _selected?.ResetBackColor();
-            _selected = row;
-            row.BackColor = Color.FromArgb(214, 232, 255);
-        }
-
-        public void ClearSelection()
-        {
-            _selected?.ResetBackColor();
-            _selected = null;
-        }
-    }
-
-    /// <summary>표의 한 줄(항목 하나). 입력 종류에 따라 키 받기 칸·마우스 목록·감지 묶음 칸 중 하나만 보인다(§2.7)</summary>
-    sealed class EntryRow : TableLayoutPanel
+    /// <summary>한 줄: 입력(키·마우스·감지), 키 칸, 할 일, 내용, 방식. 입력 종류에 따라 키 받기 칸·마우스 목록·감지 키 목록 중 하나만 보인다(§2.7)</summary>
+    sealed class KeyRow : TableLayoutPanel
     {
         readonly KeyEditForm _form;
-        readonly bool _isAction;
-        readonly ComboBox _input = Combo(ComboBoxStyle.DropDownList, 70);
+        readonly ComboBox _input = Combo(76);
         readonly Button _key = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
-        readonly ComboBox _mouse = Combo(ComboBoxStyle.DropDownList, 120);
-        readonly ComboBox _group = Combo(ComboBoxStyle.DropDown, 120);
-        readonly ComboBox _value = Combo(ComboBoxStyle.DropDown, 110);
-        readonly ComboBox _from = Combo(ComboBoxStyle.DropDown, 110);
-        readonly ComboBox _layer = Combo(ComboBoxStyle.DropDown, 110);
-        readonly ComboBox _state = Combo(ComboBoxStyle.DropDown, 110);
-        readonly ComboBox _type = Combo(ComboBoxStyle.DropDownList, 70);
-        readonly ComboBox _set = Combo(ComboBoxStyle.DropDown, 230);
+        readonly ComboBox _mouse = Combo(130);
+        readonly ComboBox _detect = Combo(130);
+        readonly ComboBox _do = Combo(76);
+        readonly ComboBox _what = Combo(230);
+        readonly ComboBox _how = Combo(110);
         int _code = NoCode;
 
-        public EntryRow(KeyEditForm form, bool isAction, KeyEntry e, EntryTable table)
+        public KeyRow(KeyEditForm form, PresetKey k)
         {
             _form = form;
-            _isAction = isAction;
             AutoSize = true;
-            ColumnCount = isAction ? 7 : 5;
-            Margin = new Padding(0);
+            ColumnCount = Widths.Length;
+            Margin = Padding.Empty;
             Padding = new Padding(1);
+            for (var i = 0; i < Widths.Length; i++) ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Widths[i] + 4));
 
             _input.Items.AddRange(["키", "마우스", "감지"]);
             _mouse.Items.AddRange(Enumerable.Range(1, 5).Select(n => (object)$"마우스 {n}").ToArray());
-            _group.Items.AddRange(form._groups.Select(g => (object)g.Name).ToArray());
-            _layer.Items.AddRange(form._layers);
-            _type.Items.AddRange(["once", "hold"]);
-            _set.Items.AddRange(form._sets.Select(s => (object)form.SetText(s.Set)).ToArray());
+            _detect.Items.AddRange(Enumerable.Range(PresetKey.DetectFirst, PresetKey.DetectLast - PresetKey.DetectFirst + 1).Select(c => (object)KeyName(c)).ToArray());
+            _do.Items.AddRange(DoNames);
+            _how.Items.AddRange(["한 번", "누르는 동안"]);
 
-            var slot = new Panel { Size = new Size(120, _group.Height), Margin = new Padding(2) };
-            _key.Height = _group.Height;
+            var slot = new Panel { Size = new Size(130, _input.Height), Margin = new Padding(2) };
+            _key.Height = _input.Height;
             slot.Controls.Add(_key);
             slot.Controls.Add(_mouse);
-            slot.Controls.Add(_group);
-            _mouse.Dock = _group.Dock = DockStyle.Fill;
+            slot.Controls.Add(_detect);
+            _mouse.Dock = _detect.Dock = DockStyle.Fill;
+            foreach (var c in new Control[] { _input, slot, _do, _what, _how }) Controls.Add(c);
 
-            var cells = new List<Control> { _input, slot, _value, _from };
-            if (isAction) cells.AddRange([_layer, _state, _type]);
-            else cells.Add(_set);
-            foreach (var c in cells) Controls.Add(c);
-
-            // 값 채우기
-            _input.SelectedIndex = e.Input switch { KeyEntry.InputMouse => 1, KeyEntry.InputDetect => 2, _ => 0 };
-            _code = e.Input == KeyEntry.InputKey ? e.Code : NoCode;
-            _mouse.SelectedIndex = e.Input == KeyEntry.InputMouse && e.Code is >= 1 and <= 5 ? e.Code - 1 : 0;
-            _group.Text = e.Group;
-            _value.Text = e.Value ?? NoneText;
-            _from.Text = e.HasFrom ? e.From ?? NoneText : UnusedText;
-            _layer.Text = e.Layer;
-            _state.Text = e.State;
-            _type.SelectedItem = e.Type == "hold" ? "hold" : "once";
-            _set.Text = form.SetText(e.Set);
-
-            RefreshGroupValues();
-            RefreshStates();
+            // 값 채우기. F13∼F24 키는 감지로 보인다(§2.8)
+            var isDetect = k.Input == PresetKey.InputKey && k.Code is >= PresetKey.DetectFirst and <= PresetKey.DetectLast;
+            _input.SelectedIndex = k.Input == PresetKey.InputMouse ? 1 : isDetect ? 2 : 0;
+            _code = k.Input == PresetKey.InputKey ? k.Code : NoCode;
+            _mouse.SelectedIndex = k.Input == PresetKey.InputMouse && k.Code is >= 1 and <= 5 ? k.Code - 1 : 0;
+            _detect.SelectedIndex = isDetect ? k.Code - PresetKey.DetectFirst : 0;
+            _do.SelectedIndex = Math.Max(0, Array.IndexOf(DoValues, k.Do));
+            FillWhat(k);
+            _how.SelectedIndex = k.Type == PresetKey.TypeHold ? 1 : 0;
             UpdateInput();
+            UpdateDo();
             UpdateKeyText();
 
             _input.SelectedIndexChanged += (_, _) => UpdateInput();
-            _group.TextChanged += (_, _) => RefreshGroupValues();
-            _layer.TextChanged += (_, _) => RefreshStates();
+            _do.SelectedIndexChanged += (_, _) =>
+            {
+                FillWhat(null);   // 할 일을 바꾸면 내용을 비운다(§2.5)
+                UpdateDo();
+            };
             _key.Click += (_, _) =>
             {
                 _form.BeginCapture(code => _code = code, UpdateKeyText);
@@ -380,15 +304,27 @@ public sealed class KeyEditForm : Form
             _key.LostFocus += (_, _) => _form.EndCapture();
 
             // 줄 안의 어느 칸을 눌러도 그 줄이 선택된다
-            foreach (var c in cells.Concat([_key, _mouse, _group]))
+            foreach (var c in new Control[] { _input, _key, _mouse, _detect, _do, _what, _how })
             {
-                c.Enter += (_, _) => table.SelectRow(this);
-                c.MouseDown += (_, _) => table.SelectRow(this);
+                c.Enter += (_, _) => _form.SelectRow(this);
+                c.MouseDown += (_, _) => _form.SelectRow(this);
             }
         }
 
-        static ComboBox Combo(ComboBoxStyle style, int width) =>
-            new() { DropDownStyle = style, Width = width, Margin = new Padding(2) };
+        static ComboBox Combo(int width) =>
+            new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = width, Margin = new Padding(2) };
+
+        string Kind => DoValues[_do.SelectedIndex];
+
+        /// <summary>내용 목록을 할 일에 맞게 바꾸고, own이 있으면 그 저장값을 고른다</summary>
+        void FillWhat(PresetKey? own)
+        {
+            _what.Items.Clear();
+            var items = _form.WhatItems(Kind, own);
+            _what.Items.AddRange(items.Cast<object>().ToArray());
+            var selected = own != null && ItemOf(own) is { } item ? items.FindIndex(x => x.A == item.A && x.B == item.B) : -1;
+            _what.SelectedIndex = selected;
+        }
 
         void UpdateKeyText() => _key.Text = _code == NoCode ? "(눌러서 입력)" : KeyName(_code);
 
@@ -397,86 +333,53 @@ public sealed class KeyEditForm : Form
             var kind = _input.SelectedIndex;
             _key.Visible = kind == 0;
             _mouse.Visible = kind == 1;
-            _group.Visible = kind == 2;
-            _value.Enabled = _from.Enabled = kind == 2;
+            _detect.Visible = kind == 2;
         }
 
-        /// <summary>고른 묶음의 보낼 값 목록으로 바꾼다. 입력한 글자는 유지한다(§2.8)</summary>
-        void RefreshGroupValues()
+        /// <summary>방식은 동작일 때만 고른다. 무기·이동은 빈칸으로 비활성(§2.9)</summary>
+        void UpdateDo()
         {
-            var values = _form._groups.FirstOrDefault(g => g.Name == _group.Text.Trim())?.Values ?? [];
-            var value = _value.Text;
-            var from = _from.Text;
-            _value.Items.Clear();
-            _value.Items.Add(NoneText);
-            _value.Items.AddRange(values.Cast<object>().ToArray());
-            _from.Items.Clear();
-            _from.Items.Add(UnusedText);
-            _from.Items.Add(NoneText);
-            _from.Items.AddRange(values.Cast<object>().ToArray());
-            _value.Text = value;
-            _from.Text = from;
+            var action = Kind == PresetKey.DoAction;
+            _how.Enabled = action;
+            if (!action) _how.SelectedIndex = -1;
+            else if (_how.SelectedIndex < 0) _how.SelectedIndex = 0;
         }
 
-        /// <summary>고른 레이어의 상태 목록으로 바꾼다. 입력한 글자는 유지한다(§2.10)</summary>
-        void RefreshStates()
+        /// <summary>저장 전 검사(§2.11). 문제가 없으면 null, 있으면 "<칸>을 넣으세요" 꼴의 안내</summary>
+        public string? Problem()
         {
-            var state = _state.Text;
-            _state.Items.Clear();
-            _state.Items.AddRange(_form.StatesOf(_layer.Text.Trim()).Cast<object>().ToArray());
-            _state.Text = state;
-        }
-
-        /// <summary>빠진 칸 이름과 조사(예: "키를"). 없으면 null(§2.11)</summary>
-        public string? Missing()
-        {
-            switch (_input.SelectedIndex)
-            {
-                case 0 when _code == NoCode: return "키를";
-                case 2 when _group.Text.Trim() == "": return "묶음 이름을";
-                case 2 when _value.Text.Trim() == "": return "보낼 값을";
-            }
-            if (_isAction)
-            {
-                if (_layer.Text.Trim() == "") return "레이어를";
-                if (_state.Text.Trim() == "") return "상태를";
-            }
-            else if (SetNumber() == null) return "구성 번호를";
+            if (_input.SelectedIndex == 0 && _code == NoCode) return "키를 넣으세요";
+            if (_input.SelectedIndex == 1 && Kind == PresetKey.DoMove) return "이동에는 마우스를 쓸 수 없습니다";
+            if (_what.SelectedItem is not WhatItem) return "내용을 넣으세요";
             return null;
         }
 
-        /// <summary>구성 칸의 번호. 목록 항목이면 그 번호, 아니면 0 이상 정수. 아니면 null</summary>
-        int? SetNumber()
+        public PresetKey ToKey()
         {
-            var text = _set.Text.Trim();
-            if (_form._sets.FirstOrDefault(s => _form.SetText(s.Set) == text) is { } s) return s.Set;
-            return int.TryParse(text, out var n) && n >= 0 ? n : null;
-        }
-
-        public KeyEntry ToEntry()
-        {
-            var e = new KeyEntry { Input = _input.SelectedIndex switch { 1 => KeyEntry.InputMouse, 2 => KeyEntry.InputDetect, _ => KeyEntry.InputKey } };
+            var k = new PresetKey { Do = Kind };
             switch (_input.SelectedIndex)
             {
-                case 0: e.Code = _code; break;
-                case 1: e.Code = _mouse.SelectedIndex + 1; break;
+                case 1: k.Input = PresetKey.InputMouse; k.Code = _mouse.SelectedIndex + 1; break;
+                case 2: k.Code = PresetKey.DetectFirst + _detect.SelectedIndex; break;
+                default: k.Code = _code; break;
+            }
+            var what = _what.SelectedItem as WhatItem;
+            switch (k.Do)
+            {
+                case PresetKey.DoAction:
+                    k.Layer = what?.A ?? "";
+                    k.State = what?.B ?? "";
+                    k.Type = _how.SelectedIndex == 1 ? PresetKey.TypeHold : PresetKey.TypeOnce;
+                    break;
+                case PresetKey.DoWeapon:
+                    k.Weapon = what?.A;
+                    k.SubWeapon = what?.B;
+                    break;
                 default:
-                    e.Group = _group.Text.Trim();
-                    var value = _value.Text.Trim();
-                    e.Value = value == NoneText ? null : value;
-                    var from = _from.Text.Trim();
-                    e.HasFrom = from != "" && from != UnusedText;
-                    e.From = e.HasFrom && from != NoneText ? from : null;
+                    k.Direction = what?.A ?? "";
                     break;
             }
-            if (_isAction)
-            {
-                e.Layer = _layer.Text.Trim();
-                e.State = _state.Text.Trim();
-                e.Type = _type.SelectedItem as string ?? "once";
-            }
-            else e.Set = SetNumber() ?? 0;
-            return e;
+            return k;
         }
     }
 }

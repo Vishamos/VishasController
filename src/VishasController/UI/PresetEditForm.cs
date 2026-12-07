@@ -3,7 +3,7 @@ using VishasController.Net;
 namespace VishasController.UI;
 
 /// <summary>
-/// 프리셋 편집 창(모달, 명세 10 §3.4). 이름, OBS 장면, 감시 장면(게임 장면일 때만), 캐릭터·의상(목록에서 고르거나 직접 입력), 게임(글자 칸), 공간(목록 또는 직접 입력, 비우면 바꾸지 않음), "시작 시", 삭제.
+/// 프리셋 편집 창(모달, 명세 10 §3.4). 이름, OBS 장면, 감시 장면(게임 장면일 때만), 캐릭터·의상(목록에서 고르거나 직접 입력), 공간(목록 또는 직접 입력, 비우면 바꾸지 않음), "시작 시", 삭제.
 /// 새로 추가할 때는 삭제 버튼을 숨긴다. 삭제하면 DialogResult.Abort로 닫힌다.
 /// </summary>
 public sealed class PresetEditForm : Form
@@ -21,7 +21,6 @@ public sealed class PresetEditForm : Form
     readonly IReadOnlyList<ObsSceneInfo> _watchers;
     readonly string _initialSceneUuid;
     readonly string _initialWatchUuid;
-    readonly TextBox _game = new() { Dock = DockStyle.Fill };
     readonly ComboBox _outfit = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
     readonly ComboBox _space = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
     const string NoSpace = "(바꾸지 않음)";   // 공간 칸의 빈 값 항목(명세 10 §3.4)
@@ -91,7 +90,6 @@ public sealed class PresetEditForm : Form
         {
             _name.Text = preset.Name;
             _character.Text = DisplayOf(preset.Character);
-            _game.Text = preset.Game ?? "";
             _outfit.Text = preset.Outfit;
             _space.Text = preset.Space == "" ? NoSpace : preset.Space;
             _start.Checked = preset.Start;
@@ -104,14 +102,13 @@ public sealed class PresetEditForm : Form
         RefreshOutfits();
         _character.TextChanged += (_, _) => RefreshOutfits();
         AddRow(layout, "캐릭터", _character);
-        AddRow(layout, "게임 (비워도 됨)", _game);
         AddRow(layout, "의상", _outfit);
         _space.Items.Add(NoSpace);
         foreach (var s in spaces ?? []) _space.Items.Add(s.Id);
         if (preset == null) _space.Text = NoSpace;
         AddRow(layout, "공간", _space);
-        layout.Controls.Add(new Label(), 0, 7);
-        layout.Controls.Add(_start, 1, 7);
+        layout.Controls.Add(new Label(), 0, 6);
+        layout.Controls.Add(_start, 1, 6);
 
         var ok = new Button { Text = "확인", AutoSize = true, DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "취소", AutoSize = true, DialogResult = DialogResult.Cancel };
@@ -129,7 +126,7 @@ public sealed class PresetEditForm : Form
             };
             buttons.Controls.Add(delete);
         }
-        layout.Controls.Add(buttons, 0, 8);
+        layout.Controls.Add(buttons, 0, 7);
         layout.SetColumnSpan(buttons, 2);
 
         AcceptButton = ok;
@@ -206,7 +203,6 @@ public sealed class PresetEditForm : Form
         preset.SceneName = scene is { Uuid: not "" } ? scene.Name : "";
         preset.WatchUuid = _watch.Enabled ? (_watch.SelectedItem as SceneChoice)?.Uuid ?? "" : "";
         preset.Character = CharacterId();
-        preset.Game = _game.Text.Trim() is { Length: > 0 } g ? g : null;
         preset.Outfit = _outfit.Text.Trim();
         preset.Space = _space.Text.Trim() is { Length: > 0 } sp && sp != NoSpace ? sp : "";
         preset.Start = _start.Checked;

@@ -60,12 +60,10 @@ public sealed record DeviceLog(LogLevel Level, string Message, DateTimeOffset Ti
 /// RootLockedPresent는 root_locked 키가 있었는지(없으면 캐릭터 없음).
 /// </summary>
 /// <remarks>
-/// Character는 character 키가 문자열일 때만 값, GamePresent는 game 키가 문자열 또는 null로 있었는지(Game이 null이면 "캐릭터별"),
-/// KeysPresent는 세 키 목록이 모두 있었는지, Keys는 규약 형식에 맞게 읽었을 때만 값(명세 11 §2.9).
+/// Character는 character 키가 문자열일 때만 값. 답에 든 game·키 목록·무기는 쓰지 않는다(키는 프리셋이 기준, 명세 11 §1.7).
 /// </remarks>
 public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeoutSec, bool RootLockedPresent, bool? RootLocked, bool? BodyStats,
-    string? Character = null, bool GamePresent = false, string? Game = null, bool KeysPresent = false, KeyLists? Keys = null, string? Outfit = null,
-    string? Space = null, VishamosSpacePose? SpacePose = null);
+    string? Character = null, string? Outfit = null, string? Space = null, VishamosSpacePose? SpacePose = null);
 
 /// <summary>config.get 답의 space_pose(규약 §2): 지금 공간 안 캐릭터 위치(미터)와 Y축 회전(도). 네 값이 모두 숫자일 때만 만든다.</summary>
 public sealed record VishamosSpacePose(double X, double Y, double Z, double Yaw);
@@ -73,8 +71,12 @@ public sealed record VishamosSpacePose(double X, double Y, double Z, double Yaw)
 /// <summary>spaces.get 답의 공간 하나(규약 §2.4). 이 컨트롤러는 id만 쓴다.</summary>
 public sealed record VishamosSpace(string Id);
 
-/// <summary>characters.get 답의 구성 하나(규약 §2.3). Actions는 그 구성에서 action_keys에 쓸 수 있는 (레이어, 상태).</summary>
-public sealed record VishamosCharacterSet(int Set, string Name, IReadOnlyList<(string Layer, string State)> Actions);
+/// <summary>
+/// characters.get 답의 구성(무기) 하나(규약 §2.3). Actions는 그 구성에서 action_keys에 쓸 수 있는 (레이어, 상태).
+/// Weapon은 weapon 키에 넣을 값(null은 맨손), Slot은 main·sub·both(그 밖은 ""), AllowSub는 주무기로 들 때 보조무기를 함께 들 수 있는지.
+/// </summary>
+public sealed record VishamosCharacterSet(int Set, string Name, IReadOnlyList<(string Layer, string State)> Actions,
+    string? Weapon = null, string Slot = "", bool AllowSub = true);
 
 /// <summary>Vishamos characters.get 답의 캐릭터 하나(규약 §2.3). 이 컨트롤러는 id·mode·outfits·sets를 쓴다. IsGame은 mode가 "game"인지, IsTracking은 "tracking"인지(둘 다 아니면 모르는 모드).</summary>
 public sealed record VishamosCharacter(string Id, bool IsGame, IReadOnlyList<string> Outfits, IReadOnlyList<VishamosCharacterSet>? Sets = null, bool IsTracking = false);
@@ -188,7 +190,9 @@ public static class MessageParser
             if (s.TryGetProperty("actions", out var acts) && acts.ValueKind == JsonValueKind.Array)
                 foreach (var a in acts.EnumerateArray())
                     if (GetString(a, "layer") is { Length: > 0 } layer && GetString(a, "state") is { Length: > 0 } state) actions.Add((layer, state));
-            sets.Add(new VishamosCharacterSet(setNo, GetString(s, "name"), actions));
+            var weapon = s.TryGetProperty("weapon", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() : null;
+            var allowSub = !(s.TryGetProperty("allow_sub", out var allow) && allow.ValueKind == JsonValueKind.False);
+            sets.Add(new VishamosCharacterSet(setNo, GetString(s, "name"), actions, weapon, GetString(s, "slot"), allowSub));
         }
         return sets;
     }
@@ -211,10 +215,6 @@ public static class MessageParser
         bool? Flag(string key) =>
             data.TryGetProperty(key, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null;
 
-        var gamePresent = data.TryGetProperty("game", out var game) && game.ValueKind is JsonValueKind.String or JsonValueKind.Null;
-        var keysPresent = data.TryGetProperty("action_keys", out var action) & data.TryGetProperty("set_keys", out var set)
-            & data.TryGetProperty("move_keys", out var move);
-
         return new VishamosConfig(
             Number(ReconnectSecKey),
             Number(RegisterTimeoutSecKey),
@@ -222,10 +222,6 @@ public static class MessageParser
             Flag(RootLockedKey),
             Flag(BodyStatsKey),
             GetString(data, "character") is { Length: > 0 } character ? character : null,
-            gamePresent,
-            gamePresent && game.ValueKind == JsonValueKind.String ? game.GetString() : null,
-            keysPresent,
-            keysPresent ? KeyLists.Parse(action, set, move) : null,
             GetString(data, "outfit") is { Length: > 0 } outfit ? outfit : null,
             GetString(data, "space") is { Length: > 0 } space ? space : null,
             ParseSpacePose(data));

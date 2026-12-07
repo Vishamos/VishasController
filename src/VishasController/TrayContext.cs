@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Media;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using VishasController.Detect;
 using VishasController.Net;
 using VishasController.UI;
@@ -115,7 +116,7 @@ public sealed class TrayContext : ApplicationContext
         _detect.StatusChanged += text => _ui.Post(_ => _mainForm.SetObsDetectStatus(text), null);   // 백그라운드에서 불릴 수 있어 UI로 넘긴다
         _mainForm.VishamosConfigGetRequested += () => _ = SendVishamosAsync(c => c.RequestVishamosConfigAsync());
         _mainForm.VishamosConfigSetRequested += data => _ = SendVishamosAsync(c => c.SetVishamosConfigAsync(data));
-        _mainForm.VishamosKeyEditRequested += OpenKeyEdit;
+        _mainForm.PresetKeyEditRequested += OpenKeyEdit;
 
         // 빠른 설정(명세 02 §1.2). 창 열기는 왼쪽 클릭과 같아 메뉴에 두지 않는다.
         _balloonItem = new ToolStripMenuItem("알림", null, (_, _) => ToggleBalloon())
@@ -210,13 +211,14 @@ public sealed class TrayContext : ApplicationContext
 
     PresetSetting? _selection;   // 사용자 선택 값(명세 10 §2.1). 저장하지 않는다. UI 스레드에서만 접근
 
-    /// <summary>프리셋 목록의 적용 표시와 캐릭터 목록의 [P]·[*] 표시를 맞춘다(명세 10 §3.3·§3.3a)</summary>
-    void UpdatePresetViews()
-    {
-        _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset);
-        _mainForm.SetVishamosMarks(_lastAppliedPreset?.Character, _selection?.Character);
-        _mainForm.SetVishamosSpaceMarks(_lastAppliedPreset?.Space, _selection?.Space);
-    }
+    /// <summary>프리셋 목록의 적용 표시와 키 편집 버튼을 맞춘다(명세 10 §3.1a·§3.3)</summary>
+    void UpdatePresetViews() => _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset, CanEditKeys);
+
+    /// <summary>그 캐릭터가 트래킹이면 true. 목록을 아직 못 받았으면 false(모르면 키를 넣는다, 명세 10 §2.3a)</summary>
+    bool IsTracking(string character) => _characters?.FirstOrDefault(c => c.Id == character)?.IsTracking == true;
+
+    /// <summary>키 편집 버튼을 켤 프리셋: 캐릭터가 있고 트래킹이 아닐 때(명세 10 §3.1a)</summary>
+    bool CanEditKeys(PresetSetting p) => p.Character != "" && !IsTracking(p.Character);
 
     /// <summary>공간 목록에서 ▶를 눌렀다: 확인 없이 space만 보내고 선택 값의 공간을 바꾼다. 프리셋은 고치지 않는다. 감지 상태는 다시 보내지 않는다.
     /// 기다리던 위치(pose)가 있으면 그것을 먼저 보낸 뒤 space를 보낸다(명세 12 §2.3)</summary>
@@ -226,11 +228,7 @@ public sealed class TrayContext : ApplicationContext
         {
             var client = _client;
             if (client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
-            if (_selection == null)
-            {
-                var last = _mainForm.VishamosLastConfig;
-                _selection = new PresetSetting { Game = last is { GamePresent: true } ? last.Game : null };
-            }
+            _selection ??= new PresetSetting();
             _selection.Space = id;
             UpdatePresetViews();
             _lastVishamosSend = Environment.TickCount64;
@@ -251,17 +249,14 @@ public sealed class TrayContext : ApplicationContext
         try
         {
             if (_client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
-            if (_selection == null)
-            {
-                var last = _mainForm.VishamosLastConfig;
-                _selection = new PresetSetting { Game = last is { GamePresent: true } ? last.Game : null };
-            }
+            _selection ??= new PresetSetting();
             _selection.Character = id;
             _selection.Outfit = "";   // 답이 오면 Vishamos가 고른 의상으로 맞춘다
             _pendingSwitchCharacter = id;
             UpdatePresetViews();
             _lastVishamosSend = Environment.TickCount64;
-            if (!await _client.SetVishamosConfigAsync(new System.Text.Json.Nodes.JsonObject { ["character"] = id }.ToJsonString()))
+            // 키는 선택 값 그대로 함께 보낸다(공간은 뺀다, 명세 11 §1.2b·10 §2.3a)
+            if (!await _client.SetVishamosConfigAsync(BuildCharacterData(_selection).ToJsonString()))
             {
                 _pendingSwitchCharacter = null;
                 _mainForm.AddLog(Module.Vishamos, "캐릭터 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
@@ -274,7 +269,8 @@ public sealed class TrayContext : ApplicationContext
 
     static PresetSetting CopyValues(PresetSetting p) => new()
     {
-        SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Game = p.Game, Outfit = p.Outfit, Space = p.Space,
+        SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Outfit = p.Outfit, Space = p.Space,
+        Keys = p.Keys?.Select(k => k.Clone()).ToList(),
     };
 
     /// <summary>▶: 사용자 선택 값을 프리셋 값으로 바꾸고 연결된 모듈에 보낸다(명세 10 §2.4·§2.5).</summary>
@@ -318,19 +314,23 @@ public sealed class TrayContext : ApplicationContext
         catch (Exception e) { _mainForm.AddLog(Module.Obs, $"프리셋 장면 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
     }
 
-    /// <summary>Vishamos에 연결돼 있으면 character·game·outfit을 한 config.set으로 보내고, 감지 상태를 다시 보낸다(명세 10 §1.5, §2.7). 목록은 보내지 않는다.</summary>
+    /// <summary>캐릭터와 함께 보낼 config.set 내용(명세 10 §2.3a): character, game(항상 null), 키 목록 셋, outfit(있을 때). 트래킹 캐릭터에는 키 목록 셋을 빼고, 모르면 넣는다. 공간은 호출한 쪽이 더한다</summary>
+    JsonObject BuildCharacterData(PresetSetting s)
+    {
+        var data = new JsonObject { ["character"] = s.Character, ["game"] = null };
+        if (!IsTracking(s.Character)) KeyLists.AddTo(data, s.KeysOrDefault());
+        if (s.Outfit != "") data["outfit"] = s.Outfit;
+        return data;
+    }
+
+    /// <summary>Vishamos에 연결돼 있으면 character·game·키 목록 셋·outfit·space를 한 config.set으로 보내고, 감지 상태를 다시 보낸다(명세 10 §2.3a, §2.7).</summary>
     async Task SendVishamosSelectionAsync()
     {
         var s = _selection;
         if (s == null || (s.Character == "" && s.Space == "")) return;
         if (_client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
-        var data = new System.Text.Json.Nodes.JsonObject();
-        if (s.Character != "")   // 캐릭터가 비면 character·game·outfit은 보내지 않고 공간만 보낸다(명세 10 §1.6)
-        {
-            data["character"] = s.Character;
-            data["game"] = s.Game;
-            if (s.Outfit != "") data["outfit"] = s.Outfit;
-        }
+        // 캐릭터가 비면 character·game·키·outfit은 보내지 않고 공간만 보낸다(명세 10 §1.6)
+        var data = s.Character != "" ? BuildCharacterData(s) : new JsonObject();
         if (s.Space != "") data["space"] = s.Space;
         _lastVishamosSend = Environment.TickCount64;
         if (!await _client.SetVishamosConfigAsync(data.ToJsonString()))
@@ -586,6 +586,7 @@ public sealed class TrayContext : ApplicationContext
     {
         _characters = list;
         _mainForm.SetVishamosCharacters(list);
+        UpdatePresetViews();   // 트래킹 캐릭터 프리셋은 키 편집 버튼을 끈다(명세 10 §3.1a)
     }
 
     void OnVishamosSpaces(IReadOnlyList<VishamosSpace> list)
@@ -820,6 +821,7 @@ public sealed class TrayContext : ApplicationContext
         {
             _characters = null;
             _mainForm.SetVishamosCharacters(null);
+            UpdatePresetViews();
             _spaces = null;
             _mainForm.SetVishamosSpaces(null);
             return;
@@ -876,31 +878,31 @@ public sealed class TrayContext : ApplicationContext
             _ => VishamosLink.Offline,
         };
 
-    /// <summary>키 편집 창을 연다(명세 11 §2.2). 저장하면 세 목록을 한 config.set으로 보낸다(§2.12).</summary>
-    void OpenKeyEdit(VishamosConfig config)
+    /// <summary>프리셋의 키 편집 창을 연다(명세 11 §2.1·§2.2). 연결과 관계없이 열린다. 저장하면 프리셋에 넣고 settings.json에 저장한다</summary>
+    void OpenKeyEdit(PresetSetting preset)
     {
-        if (config.Character is not { } character || config.Keys is not { } keys) return;
-        using var form = new KeyEditForm(character, config.GamePresent ? config.Game : null, keys,
-            _characters?.FirstOrDefault(c => c.Id == character), KeyEditDetectGroups(),
-            () => _mainForm.VishamosLastConfig,
-            data =>
-            {
-                if (_client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return false;
-                _ = SendVishamosAsync(c => c.SetVishamosConfigAsync(data));
-                return true;
-            });
+        using var form = new KeyEditForm(preset, _characters?.FirstOrDefault(c => c.Id == preset.Character), keys => SavePresetKeys(preset, keys));
         form.ShowDialog(_mainForm);
     }
 
-    /// <summary>지금 적용한 프리셋의 감시 장면 감지 설정에서 묶음 이름과 보낼 값을 모은다(명세 11 §2.8). 프리셋에 감시 장면이 없으면 그 게임 장면에 연결된 감시 장면. 없으면 빈 목록</summary>
-    IReadOnlyList<DetectGroupChoice> KeyEditDetectGroups()
+    /// <summary>키 편집 창의 저장. 파일 저장에 실패하면 프리셋을 되돌리고 false(명세 11 §2.12). 마지막으로 적용한 프리셋이면 선택 값도 바꾸고 키를 바로 보낸다(명세 10 §2.4c)</summary>
+    bool SavePresetKeys(PresetSetting preset, List<PresetKey> keys)
     {
-        var preset = _lastAppliedPreset;
-        if (preset == null) return [];
-        var watch = preset.WatchUuid;
-        if (watch == "" && _settings.Obs.Scenes.TryGetValue(preset.SceneUuid, out var game)) watch = game.Watch ?? "";
-        if (watch == "" || DetectStore.Load(watch) is not { } config) return [];
-        return config.Groups.Select(g => new DetectGroupChoice(g.Name, g.Items.Select(i => i.SendValue).Distinct().ToList())).ToList();
+        var old = preset.Keys;
+        preset.Keys = keys;
+        try { _settings.Save(); }
+        catch (Exception ex)
+        {
+            preset.Keys = old;
+            _mainForm.AddLog(Module.Vishamos, $"프리셋 키를 저장하지 못함 ({ex.GetType().Name})", LogLevel.Warn);   // 경로가 섞일 수 있어 예외 종류만
+            return false;
+        }
+        if (preset != _lastAppliedPreset || _selection == null) return true;
+        _selection.Keys = keys.Select(k => k.Clone()).ToList();
+        // 선택 값의 캐릭터가 바뀌었거나(캐릭터 탭에서 전환) 트래킹이면 보내지 않는다
+        if (_selection.Character == preset.Character && preset.Character != "" && !IsTracking(preset.Character))
+            _ = SendVishamosAsync(c => c.SetVishamosConfigAsync(KeyLists.ToJson(_selection.KeysOrDefault())));
+        return true;
     }
 
     /// <summary>Vishamos에 config.get·config.set을 보낸다. 11 연결이 없으면 보내지 않는다(명세 07 §2.5).</summary>

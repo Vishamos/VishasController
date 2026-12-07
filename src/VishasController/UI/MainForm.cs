@@ -63,13 +63,10 @@ public sealed class MainForm : Form
     /// <summary>비샤모스 › 설정의 ⏻(Vishamos 실행)를 눌렀을 때</summary>
     public event Action? VishamosRunRequested;
 
-    /// <summary>비샤모스 › 캐릭터의 "키 편집"을 눌렀을 때(마지막 config.get 답)</summary>
-    public event Action<VishamosConfig>? VishamosKeyEditRequested;
+    /// <summary>프리셋 탭 줄의 키 편집 버튼을 눌렀을 때(명세 10 §3.1a)</summary>
+    public event Action<PresetSetting>? PresetKeyEditRequested;
     public event Action<string>? VishamosCharacterChosen;   // 캐릭터 목록에서 줄을 골랐을 때(명세 11 §1.2b)
     public event Action<string, string?>? VishamosSpaceChosen;   // 공간 목록에서 ▶를 눌렀을 때. 기다리던 위치 JSON을 함께 넘긴다(명세 12 §2.3)
-
-    /// <summary>비샤모스 › 캐릭터가 지금 캐릭터·게임을 알기 위한 마지막 config.get 답(연결이 없으면 null)</summary>
-    public VishamosConfig? VishamosLastConfig => _vishamos.Character.LastConfig;
 
     public MainForm()
     {
@@ -97,7 +94,6 @@ public sealed class MainForm : Form
         _vishamos.Settings.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Settings.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
         _vishamos.Character.GetRequested += () => VishamosConfigGetRequested?.Invoke();
-        _vishamos.Character.KeyEditRequested += config => VishamosKeyEditRequested?.Invoke(config);
         _vishamos.Character.CharacterChosen += id => VishamosCharacterChosen?.Invoke(id);
         _vishamos.Space.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Space.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
@@ -107,6 +103,7 @@ public sealed class MainForm : Form
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
         _synapse.RunClicked += m => ModuleRunRequested?.Invoke(m);
         _synapse.PresetEditClicked += p => PresetEditRequested?.Invoke(p);
+        _synapse.PresetKeyEditClicked += p => PresetKeyEditRequested?.Invoke(p);
         _synapse.PresetApplyClicked += p => PresetApplyRequested?.Invoke(p);
         _synapse.PresetAddClicked += () => PresetAddRequested?.Invoke();
         _chat.AuthClicked += () => ChzzkAuthRequested?.Invoke();
@@ -144,7 +141,8 @@ public sealed class MainForm : Form
     public void SetChzzkAuth(bool available) => _chat.SetAuthAvailable(available);
 
     /// <summary>프리셋 목록을 다시 그린다(명세 10 §3.1).</summary>
-    public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied) => _synapse.SetPresets(presets, lastApplied);
+    public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied, Func<PresetSetting, bool> keyEditEnabled) =>
+        _synapse.SetPresets(presets, lastApplied, keyEditEnabled);
 
     /// <summary>OBS 탭 점과 상태 글자를 바꾼다(명세 08 §2.5).</summary>
     public void SetObs(ObsLink link)
@@ -187,14 +185,8 @@ public sealed class MainForm : Form
     /// <summary>Vishamos 공간 목록(연결이 없어 비웠으면 null)을 비샤모스 › 공간에 알린다(명세 12 §2.2).</summary>
     public void SetVishamosSpaces(IReadOnlyList<VishamosSpace>? spaces) => _vishamos.Space.SetSpaces(spaces);
 
-    /// <summary>공간 목록의 [P](적용한 프리셋의 공간)·[*](사용자 선택 값의 공간) 표시를 바꾼다(명세 12 §2.2).</summary>
-    public void SetVishamosSpaceMarks(string? applied, string? selected) => _vishamos.Space.SetMarks(applied, selected);
-
     /// <summary>Vishamos 캐릭터 목록(연결이 없어 비웠으면 null)을 비샤모스 › 캐릭터에 알린다(명세 11 §1.2).</summary>
     public void SetVishamosCharacters(IReadOnlyList<VishamosCharacter>? characters) => _vishamos.Character.SetCharacters(characters);
-
-    /// <summary>캐릭터 목록의 [P](적용한 프리셋의 캐릭터)·[*](사용자 선택 값의 캐릭터) 표시를 바꾼다(명세 11 §1.2a).</summary>
-    public void SetVishamosMarks(string? applied, string? selected) => _vishamos.Character.SetMarks(applied, selected);
 
     /// <summary>비샤모스 › 설정의 ⏻를 누를 수 있게 하거나 막는다(명세 05 §1.10).</summary>
     public void SetVishamosRunEnabled(bool enabled) => _vishamos.Settings.SetRunEnabled(enabled);

@@ -2,7 +2,7 @@ namespace VishasController.UI.Tabs;
 
 /// <summary>
 /// 시냅스 › 프리셋 하위 탭: 프리셋 목록과 "+ 프리셋 추가"(명세 10 §3.1·§3.3).
-/// 줄 = ▶ 적용 버튼, 이름과 구성, 시작 프리셋이면 S 블록, ⚙️.
+/// 줄 = ▶ 적용 버튼, 이름과 구성, 키 편집 버튼, 시작 프리셋이면 S 블록, ⚙️.
 /// </summary>
 public sealed class PresetTab : UserControl
 {
@@ -13,6 +13,9 @@ public sealed class PresetTab : UserControl
 
     /// <summary>줄의 ⚙️를 눌렀을 때</summary>
     public event Action<PresetSetting>? EditClicked;
+
+    /// <summary>줄의 키 편집 버튼을 눌렀을 때(명세 10 §3.1a)</summary>
+    public event Action<PresetSetting>? KeyEditClicked;
 
     /// <summary>줄의 ▶를 눌렀을 때(명세 10 §2.8)</summary>
     public event Action<PresetSetting>? ApplyClicked;
@@ -29,25 +32,27 @@ public sealed class PresetTab : UserControl
     }
 
     /// <summary>목록을 다시 그린다. lastApplied 줄은 배경색을 바꾼다(Mod-19가 적용한 프리셋을 넘긴다).</summary>
-    public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied)
+    /// <param name="keyEditEnabled">그 프리셋의 키 편집 버튼을 켤지(캐릭터가 비었거나 트래킹이면 끔, 명세 10 §3.1a)</param>
+    public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied, Func<PresetSetting, bool> keyEditEnabled)
     {
         _list.SuspendLayout();
         // Dispose가 컬렉션에서 빼므로 foreach로 돌면 하나씩 건너뛴다(#14)
         while (_list.Controls.Count > 0) _list.Controls[0].Dispose();
         // Dock.Top은 나중에 넣은 것이 위에 오므로 거꾸로 넣는다
-        for (var i = presets.Count - 1; i >= 0; i--) _list.Controls.Add(CreateRow(presets[i], presets[i] == lastApplied));
+        for (var i = presets.Count - 1; i >= 0; i--) _list.Controls.Add(CreateRow(presets[i], presets[i] == lastApplied, keyEditEnabled(presets[i])));
         _list.ResumeLayout();
     }
 
-    Control CreateRow(PresetSetting p, bool applied)
+    Control CreateRow(PresetSetting p, bool applied, bool keyEditEnabled)
     {
         var row = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, RowCount = 1,
+            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 5, RowCount = 1,
             BackColor = applied ? AppliedBack : Color.Transparent,
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
 
@@ -56,23 +61,27 @@ public sealed class PresetTab : UserControl
         row.Controls.Add(apply, 0, 0);
 
         var scene = p.SceneName == "" ? "(없음)" : p.SceneName;
-        var vm = p.Game == null ? p.Character : $"{p.Character} · {p.Game}";
         row.Controls.Add(new Label
         {
-            Text = $"{p.Name}  [OBS - {scene} / Vm - {vm}{(p.Space == "" ? "" : $" / Sp - {p.Space}")}]",
+            Text = $"{p.Name}  [OBS - {scene} / Vm - {p.Character}{(p.Space == "" ? "" : $" / Sp - {p.Space}")}]",
             Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
         }, 1, 0);
+
+        var keys = new Button { Text = "K", Size = new Size(SquareSize, SquareSize), Enabled = keyEditEnabled };
+        new ToolTip().SetToolTip(keys, "키 편집");
+        keys.Click += (_, _) => KeyEditClicked?.Invoke(p);
+        row.Controls.Add(keys, 2, 0);
 
         if (p.Start)
             row.Controls.Add(new Label
             {
                 Text = "S", Size = new Size(SquareSize, SquareSize), TextAlign = ContentAlignment.MiddleCenter,
                 BorderStyle = BorderStyle.FixedSingle,   // 표시만 하는 장식(클릭 동작 없음, §3.3)
-            }, 2, 0);
+            }, 3, 0);
 
         var edit = new Button { Text = "⚙️", Size = new Size(SquareSize, SquareSize) };
         edit.Click += (_, _) => EditClicked?.Invoke(p);
-        row.Controls.Add(edit, 3, 0);
+        row.Controls.Add(edit, 4, 0);
         return row;
     }
 }

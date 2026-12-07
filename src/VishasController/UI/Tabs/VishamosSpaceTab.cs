@@ -44,9 +44,6 @@ public sealed class VishamosSpaceTab : UserControl
     readonly Button _reset = new() { Text = "0으로", AutoSize = true };
     readonly System.Windows.Forms.Timer _sendTimer = new() { Interval = SendDelayMs };   // 값이 바뀔 때만 돈다(상시 폴링 아님)
 
-    string? _appliedSpace;    // [P]: 마지막으로 적용한 프리셋의 공간(§2.2)
-    string? _selectedSpace;   // [*]: 사용자 선택 값의 공간
-
     VishamosLink _link = VishamosLink.NotLinked;
     VishamosConfig? _config;   // 지금 연결에서 받은 마지막 config.get 답. 연결이 없어지면 null(§2.7)
     IReadOnlyList<VishamosSpace>? _spaces;
@@ -159,14 +156,6 @@ public sealed class VishamosSpaceTab : UserControl
         UpdateView(!skipPose);
     }
 
-    /// <summary>[P]·[*] 표시를 바꾼다(§2.2). 프리셋 적용·사용자 선택 값이 바뀔 때 부른다</summary>
-    public void SetMarks(string? applied, string? selected)
-    {
-        _appliedSpace = applied is { Length: > 0 } ? applied : null;
-        _selectedSpace = selected is { Length: > 0 } ? selected : null;
-        UpdateView(false);
-    }
-
     /// <summary>spaces.get 답(연결이 없어 비웠으면 null). 공간 목록을 맞춘다(§2.2)</summary>
     public void SetSpaces(IReadOnlyList<VishamosSpace>? spaces)
     {
@@ -212,13 +201,9 @@ public sealed class VishamosSpaceTab : UserControl
         _list.RowStyles.Clear();
         if (_spaces is { } spaces)
         {
-            foreach (var s in spaces)
-            {
-                var mark = s.Id == _selectedSpace ? "[*]" : s.Id == _appliedSpace ? "[P]" : "   ";
-                AddRow(s.Id, $"{mark} {s.Id}", config, enabled);
-            }
+            foreach (var s in spaces) AddRow(s.Id, s.Id, config, enabled);
         }
-        else if (config?.Space is { } only) AddRow(only, $"    {only}", config, enabled);
+        else if (config?.Space is { } only) AddRow(only, only, config, enabled);
         else AddRow(null, "공간 목록을 받지 못했습니다", config, enabled);
         _list.ResumeLayout();
     }
