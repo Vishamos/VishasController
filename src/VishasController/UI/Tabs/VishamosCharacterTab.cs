@@ -10,7 +10,8 @@ public sealed class VishamosCharacterTab : UserControl
 {
     static readonly Color CurrentBack = Color.FromArgb(214, 232, 252);   // 지금 Vishamos 캐릭터 줄 배경(프리셋 탭 적용 줄과 같은 색)
     const int SquareSize = 28;   // 프리셋 탭 ▶ 버튼과 같은 크기
-    readonly TableLayoutPanel _list = new() { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, Margin = new Padding(9, 3, 9, 3) };
+    // Dock이 Fill이면 탭의 남는 높이를 받아 마지막 줄이 늘어난다
+    readonly TableLayoutPanel _list = new() { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Margin = new Padding(9, 3, 9, 3) };
     readonly Font _rowFont = new(FontFamily.GenericMonospace, Control.DefaultFont.SizeInPoints);
     readonly Button _refresh;
 
