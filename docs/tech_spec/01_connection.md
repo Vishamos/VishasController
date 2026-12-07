@@ -13,7 +13,7 @@
 |---|---|---|---|
 | 1.1 기술 | C# .NET 10 WinForms 트레이 상주 앱(`NotifyIcon`). 창 없이 시작 | 확정(대화) | 2026-11-22 |
 | 1.2 연결 방식 | VishaSynapse의 WebSocket 클라이언트, 시그니처 41, JSON | 확정 | 규약 §2, §5a |
-| 1.3 보내는 메시지 | 서버(to 0): `client.register`(§2.4), `server.shutdown`·`config.get`·`config.set`(명세 05 §4). 비샤모스(to 11): `config.get`·`config.set`(명세 07·10·11·12), `characters.get`(명세 10 §1.5c), `spaces.get`(명세 12 §1.1), `keys.get`·`keys.set`(명세 11 §2), `detect.state`(명세 08 §6). 모두 `"from":41`을 넣는다(규약 `@ca67815`: 서버로 가는 명령도 `from`이 등록 시그니처와 다르면 400) | 확정 | 시작자료 §2, 규약 §10 |
+| 1.3 보내는 메시지 | 서버(to 0): `client.register`(§2.4), `server.shutdown`·`config.get`·`config.set`(명세 05 §4). 비샤모스(to 11): `config.get`·`config.set`(명세 07·10·11·12), `characters.get`(명세 10 §1.5c), `spaces.get`(명세 12 §1.1), `detect.state`(개편 뒤 `obs.input.key`로 바뀜, 명세 08 §6). 모두 `"from":41`을 넣는다(규약 `@ca67815`: 서버로 가는 명령도 `from`이 등록 시그니처와 다르면 400) | 확정 | 시작자료 §2, 규약 §10 |
 | 1.4 한 번만 실행 | 이미 실행 중이면 안내 창을 띄우고 끝낸다(트레이 아이콘 중복 방지) | 확정(대화) | 2026-11-30 |
 
 ## 2. 접속·등록
