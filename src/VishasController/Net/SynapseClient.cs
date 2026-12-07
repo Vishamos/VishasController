@@ -302,6 +302,7 @@ public sealed class SynapseClient
                     {
                         if (from == 0)
                         {
+                            if (MessageParser.IsStatsLog(data)) break;   // 1분 통계는 버린다(명세 03 §4)
                             var log = MessageParser.ParseServerLog(data);
                             Post(() => ServerLogReceived?.Invoke(log));
                         }

@@ -307,6 +307,9 @@ public static class MessageParser
     const int MaxLogMessage = 200;
     static readonly Regex Ipv4 = new(@"\d{1,3}(?:\.\d{1,3}){3}", RegexOptions.Compiled);
 
+    /// <summary>1분 통계 로그(OBS_INPUT_COUNT, CHZZK_CHAT_COUNT)인지. 로그 탭에 넣지 않는다(명세 03 §4)</summary>
+    public static bool IsStatsLog(JsonElement data) => GetString(data, "code") is "OBS_INPUT_COUNT" or "CHZZK_CHAT_COUNT";
+
     /// <summary>서버 로그 해석. message의 IPv4 모양은 가리고(방송 화면 노출) 200자에서 자른다(명세 03 §5.2·§5.3).</summary>
     public static ServerLog ParseServerLog(JsonElement data)
     {
