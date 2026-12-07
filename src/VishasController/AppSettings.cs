@@ -35,9 +35,9 @@ public sealed class AppSettings
 
     public static AppSettings Load()
     {
+        var source = FilePath;
         try
         {
-            var source = FilePath;
             if (!File.Exists(FilePath) && File.Exists(OldFilePath))
             {
                 try
@@ -65,7 +65,12 @@ public sealed class AppSettings
                 return s;
             }
         }
-        catch { /* 깨진 파일이면 기본값 */ }
+        catch
+        {
+            // 깨진 파일이면 기본값. 다음 저장이 원본을 덮어쓰므로 먼저 .bak으로 남긴다(명세 06 §3)
+            try { File.Copy(source, FilePath + ".bak", overwrite: true); }
+            catch { /* 백업을 못 해도 기본값으로 시작한다 */ }
+        }
         return new();
     }
 

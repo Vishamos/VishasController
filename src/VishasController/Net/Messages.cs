@@ -329,16 +329,17 @@ public static class MessageParser
     }
 
     const int MaxLogMessage = 200;
+    const int MaxLogCode = 64;
     static readonly Regex Ipv4 = new(@"\d{1,3}(?:\.\d{1,3}){3}", RegexOptions.Compiled);
 
     /// <summary>1분 통계 로그(OBS_INPUT_COUNT, CHZZK_CHAT_COUNT)인지. 로그 탭에 넣지 않는다(명세 03 §4)</summary>
     public static bool IsStatsLog(JsonElement data) => GetString(data, "code") is "OBS_INPUT_COUNT" or "CHZZK_CHAT_COUNT";
 
-    /// <summary>서버 로그 해석. message의 IPv4 모양은 가리고(방송 화면 노출) 200자에서 자른다(명세 03 §5.2·§5.3).</summary>
+    /// <summary>서버 로그 해석. code·message의 IPv4 모양은 가리고(방송 화면 노출) 64자·200자에서 자른다(명세 03 §4).</summary>
     public static ServerLog ParseServerLog(JsonElement data)
     {
         var level = ParseLevel(data);
-        return new ServerLog(level, $"[{LevelLabel(level)}] {GetString(data, "code")} {SanitizeMessage(data)}", ParseTime(data));
+        return new ServerLog(level, $"[{LevelLabel(level)}] {Sanitize(GetString(data, "code"), MaxLogCode)} {SanitizeMessage(data)}", ParseTime(data));
     }
 
     /// <summary>기기(Vishamos) 로그 해석(규약 §5b, code 없음). message는 서버 로그와 같이 가리고 자른다(명세 07 §3.1).</summary>
@@ -354,11 +355,13 @@ public static class MessageParser
 
     public static string LevelLabel(LogLevel level) => level switch { LogLevel.Error => "에러", LogLevel.Warn => "경고", _ => "정보" };
 
-    static string SanitizeMessage(JsonElement data)
+    /// <summary>data의 message를 로그 탭에 넣을 글자로. 서버 로그·기기 로그·서버 에러가 함께 쓴다(명세 03 §4)</summary>
+    public static string SanitizeMessage(JsonElement data) => Sanitize(GetString(data, "message"), MaxLogMessage);
+
+    static string Sanitize(string text, int maxLength)
     {
-        var message = Ipv4.Replace(GetString(data, "message"), "*.*.*.*")
-            .Replace('\r', ' ').Replace('\n', ' ');
-        return message.Length > MaxLogMessage ? message[..MaxLogMessage] : message;
+        text = Ipv4.Replace(text, "*.*.*.*").Replace('\r', ' ').Replace('\n', ' ');
+        return text.Length > maxLength ? text[..maxLength] : text;
     }
 
     // DateTimeOffset이 표현할 수 있는 Unix ms 범위(0001-01-01 ∼ 9999-12-31). 밖이면 FromUnixTimeMilliseconds가 예외를 던진다

@@ -251,13 +251,14 @@ public sealed class SynapseClient
             {
                 case "client.registered":
                     Volatile.Write(ref registered, true);
-                    var index = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("index", out var i) ? i.ToString() : "?";
+                    var index = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("index", out var i)
+                        && i.ValueKind == JsonValueKind.Number && i.TryGetInt32(out var number) ? number.ToString() : "?";
                     RaiseLink(LinkState.Registered, $"연결 번호 {index}");
                     break;
 
                 case "error":
                     int code = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("code", out var c) && c.TryGetInt32(out var n) ? n : 0;
-                    var message = MessageParser.GetString(data, "message");
+                    var message = MessageParser.SanitizeMessage(data);
                     // 등록 전 404 = 서버가 시그니처 41을 모름
                     if (!registered)
                     {

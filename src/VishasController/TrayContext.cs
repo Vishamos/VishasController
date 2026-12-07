@@ -537,21 +537,33 @@ public sealed class TrayContext : ApplicationContext
     {
         _settings.ShowBalloon = !_settings.ShowBalloon;
         _balloonItem.Checked = _settings.ShowBalloon;
-        _settings.Save();
+        SaveQuickSettings();
     }
 
     void ToggleStatusAlerts()
     {
         _settings.ShowStatusAlerts = !_settings.ShowStatusAlerts;
         _statusAlertItem.Checked = _settings.ShowStatusAlerts;
-        _settings.Save();
+        SaveQuickSettings();
     }
 
     void ToggleSound()
     {
         _settings.PlaySound = !_settings.PlaySound;
         _soundItem.Checked = _settings.PlaySound;
-        _settings.Save();
+        SaveQuickSettings();
+    }
+
+    /// <summary>빠른 설정 저장. 실패해도 바꾼 값은 앱을 끌 때까지 쓴다(명세 02 §1.5)</summary>
+    void SaveQuickSettings()
+    {
+        try { _settings.Save(); }
+        catch (Exception ex)
+        {
+            // 경로가 섞일 수 있어 예외 종류만 보여 준다. 메인 창이 숨어 있을 수 있어 부모 창은 지정하지 않는다.
+            MessageBox.Show($"설정을 저장하지 못했습니다. ({ex.GetType().Name})", "빠른 설정",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     // ── 서버 연결 ───────────────────────────────────────────
