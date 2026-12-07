@@ -66,7 +66,7 @@ public sealed class MainForm : Form
     /// <summary>프리셋 탭 줄의 키 편집 버튼을 눌렀을 때(명세 10 §3.1a)</summary>
     public event Action<PresetSetting>? PresetKeyEditRequested;
     public event Action<string, string>? VishamosCharacterChosen;   // 캐릭터 목록에서 줄을 골랐을 때: 캐릭터 id, 움직임(명세 11 §1.2b)
-    public event Action<string, string?>? VishamosSpaceChosen;   // 공간 목록에서 ▶를 눌렀을 때. 기다리던 위치 JSON을 함께 넘긴다(명세 12 §2.3)
+    public event Action<string>? VishamosSpaceChosen;   // 공간 목록에서 ▶를 눌렀을 때(명세 12 §2.3)
 
     public MainForm()
     {
@@ -97,7 +97,7 @@ public sealed class MainForm : Form
         _vishamos.Character.CharacterChosen += (id, motion) => VishamosCharacterChosen?.Invoke(id, motion);
         _vishamos.Space.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Space.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
-        _vishamos.Space.SpaceChosen += (id, pose) => VishamosSpaceChosen?.Invoke(id, pose);
+        _vishamos.Space.SpaceChosen += id => VishamosSpaceChosen?.Invoke(id);
         _vishamos.Settings.SettingsClicked += () => ModuleSettingsRequested?.Invoke(Module.Vishamos);
         _vishamos.Settings.RunClicked += () => VishamosRunRequested?.Invoke();
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
@@ -168,9 +168,10 @@ public sealed class MainForm : Form
     /// <summary>바디·페이스 줄 점을 바꾼다(명세 03 §2.6).</summary>
     public void SetDevices(Health body, Health face) => _synapse.SetDevices(body, face);
 
-    /// <summary>비샤모스 연결 상태를 탭 점과 비샤모스 › 설정에 알린다(명세 03 §2.6, 명세 07 §1.2).</summary>
-    public void SetVishamosLink(VishamosLink link)
+    /// <summary>비샤모스 연결 상태를 탭 점과 비샤모스 › 설정에 알린다(명세 03 §2.6, 명세 07 §1.2). connections는 11 연결 수(명세 07 §1.9).</summary>
+    public void SetVishamosLink(VishamosLink link, int connections)
     {
+        _vishamos.SetConnections(connections);
         SetDot(_vishamosPage, link switch
         {
             VishamosLink.Connected => Health.Ok,

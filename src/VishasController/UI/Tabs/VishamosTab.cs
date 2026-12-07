@@ -14,6 +14,19 @@ public sealed class VishamosTab : UserControl
     /// <summary>"설정" 하위 탭</summary>
     public VishamosSettingsTab Settings { get; } = new() { Dock = DockStyle.Fill };
 
+    readonly Label _notice = new()
+    {
+        Dock = DockStyle.Top, AutoSize = true, Visible = false, Padding = new Padding(6, 4, 6, 4),
+        BackColor = Color.FromArgb(255, 244, 206),
+    };
+
+    /// <summary>Vishamos(11) 연결 수. 둘 이상이면 하위 탭 위에 한 줄을 보이고 아니면 숨긴다(명세 07 §1.9)</summary>
+    public void SetConnections(int count)
+    {
+        _notice.Text = $"Vishamos {count}개 연결됨: 값이 섞여 보일 수 있습니다";
+        _notice.Visible = count >= 2;
+    }
+
     public VishamosTab()
     {
         var sub = new TabControl { Dock = DockStyle.Fill };
@@ -31,5 +44,6 @@ public sealed class VishamosTab : UserControl
         sub.TabPages.Add(space);
         sub.TabPages.Add(settings);
         Controls.Add(sub);
+        Controls.Add(_notice);   // 위쪽 도킹은 나중에 넣은 것이 먼저 자리를 잡는다(하위 탭 위에 놓임)
     }
 }

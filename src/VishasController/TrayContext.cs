@@ -221,8 +221,8 @@ public sealed class TrayContext : ApplicationContext
     bool CanEditKeys(PresetSetting p) => p.Character != "";
 
     /// <summary>공간 목록에서 ▶를 눌렀다: 확인 없이 space만 보내고 선택 값의 공간을 바꾼다. 프리셋은 고치지 않는다. 감지 상태는 다시 보내지 않는다.
-    /// 기다리던 위치(pose)가 있으면 그것을 먼저 보낸 뒤 space를 보낸다(명세 12 §2.3)</summary>
-    async void OnVishamosSpaceChosen(string id, string? pose)
+    /// 위치 창이 열려 있으면 ▶를 누를 수 없고 창을 닫을 때 위치를 보내므로 여기서는 space만 보낸다(명세 12 §2.3)</summary>
+    async void OnVishamosSpaceChosen(string id)
     {
         try
         {
@@ -232,9 +232,6 @@ public sealed class TrayContext : ApplicationContext
             _selection.Space = id;
             UpdatePresetViews();
             _lastVishamosSend = Environment.TickCount64;
-            // 같은 연결로 차례로 보낸다: 위치 전송이 끝난 뒤 space를 보낸다
-            if (pose != null && !await client.SetVishamosConfigAsync(pose))
-                _mainForm.AddLog(Module.Vishamos, "비샤모스 설정 요청을 보내지 못함");
             if (!await client.SetVishamosConfigAsync(new System.Text.Json.Nodes.JsonObject { ["space"] = id }.ToJsonString()))
                 _mainForm.AddLog(Module.Vishamos, "공간 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
@@ -1117,7 +1114,7 @@ public sealed class TrayContext : ApplicationContext
 
         _mainForm.SetDevices(DeviceHealth(SynapseClient.BodySignature), DeviceHealth(SynapseClient.FaceSignature));
         var vishamosLink = VishamosLinkState();
-        _mainForm.SetVishamosLink(vishamosLink);
+        _mainForm.SetVishamosLink(vishamosLink, _devices.Values.Count(d => d.Signature == SynapseClient.VishamosSignature));
         // ⏻ 실행: 경로가 쓸 수 있고, 11이 연결돼 있지 않고, 띄운 프로세스가 살아 있지 않을 때만(명세 05 §1.10)
         _mainForm.SetVishamosRunEnabled(vishamosLink is not (VishamosLink.Connected or VishamosLink.Delay)
             && !_vishamosProcess.IsRunning && ServerProcess.IsUsableExecutable(_settings.Vishamos.Path));
