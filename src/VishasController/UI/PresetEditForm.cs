@@ -3,8 +3,9 @@ using VishasController.Net;
 namespace VishasController.UI;
 
 /// <summary>
-/// 프리셋 편집 창(모달, 명세 10 §3.4). 이름, OBS 장면, 감시 장면(게임 장면일 때만), 캐릭터·의상(목록에서 고르거나 직접 입력), 공간(목록 또는 직접 입력, 비우면 바꾸지 않음), "시작 시", 삭제.
-/// 새로 추가할 때는 삭제 버튼을 숨긴다. 삭제하면 DialogResult.Abort로 닫힌다.
+/// 프리셋 편집 창(모달, 명세 10 §3.4). 이름, OBS 장면, 감시 장면(게임 장면일 때만), 캐릭터 묶음(체형·움직임 표시·주무기·보조무기, 목록에서 고르기만),
+/// 의상(Vishamos에 의상이 생기면), 공간(고르기만, 비우면 바꾸지 않음), "시작 시", 삭제, 복사.
+/// 새로 추가할 때는 삭제·복사 버튼을 숨긴다. 삭제하면 DialogResult.Abort, 복사하면 DialogResult.Retry로 닫힌다(Retry는 확인과 같이 값을 저장한 뒤 복사본을 만든다, 명세 10 §3.4d).
 /// </summary>
 public sealed class PresetEditForm : Form
 {
@@ -13,32 +14,42 @@ public sealed class PresetEditForm : Form
         public override string ToString() => Name;
     }
 
+    /// <summary>체형 항목. Source가 null이면 "(없음)"이거나 목록에 없는 저장값(명세 10 §3.4c)</summary>
+    sealed record BodyChoice(string Id, VishamosCharacter? Source)
+    {
+        public override string ToString() => Id == "" ? "(없음)" : Id;
+    }
+
+    /// <summary>무기 항목. Value는 weapon·sub_weapon에 넣을 값(null은 맨손·없음)</summary>
+    sealed record WeaponChoice(string? Value, string Text)
+    {
+        public override string ToString() => Text;
+    }
+
     readonly TextBox _name = new() { Dock = DockStyle.Fill };
     readonly ComboBox _scene = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-    readonly ComboBox _character = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
+    readonly ComboBox _body = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+    readonly Label _motion = new() { AutoSize = true, Margin = new Padding(3, 7, 3, 3) };
+    readonly ComboBox _main = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+    readonly ComboBox _sub = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly ComboBox _watch = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly IReadOnlyDictionary<string, ObsSceneSetting> _sceneSettings;
     readonly IReadOnlyList<ObsSceneInfo> _watchers;
     readonly string _initialSceneUuid;
     readonly string _initialWatchUuid;
     readonly ComboBox _outfit = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
-    readonly ComboBox _space = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
+    readonly bool _showOutfit;   // 모든 캐릭터의 outfits가 비어 있으면 의상 칸을 숨기고 저장된 값은 그대로 둔다(명세 10 §3.4b)
+    readonly ComboBox _space = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     const string NoSpace = "(바꾸지 않음)";   // 공간 칸의 빈 값 항목(명세 10 §3.4)
-    readonly IReadOnlyList<CharacterChoice> _characters;
-
-    /// <summary>캐릭터 목록 항목. 보이는 글자는 `id (대화)`/`id (게임)`, 저장·전송은 Id만(명세 10 §3.4)</summary>
-    sealed record CharacterChoice(VishamosCharacter Source)
-    {
-        public string Id => Source.Id;
-        public override string ToString() => $"{Source.Id} ({(Source.IsGame ? "게임" : "대화")})";
-    }
+    readonly IReadOnlyList<VishamosCharacter> _characters;
+    bool _filling;   // 칸을 채우는 동안 바뀜 이벤트를 무시
 
     readonly CheckBox _start = new() { Text = "시작 시", AutoSize = true };
 
     /// <param name="preset">고칠 프리셋. 새로 추가하면 null</param>
     /// <param name="scenes">지금 OBS에서 받은 장면 목록(연결이 없으면 비어 있다)</param>
-    /// <param name="characters">Vishamos 캐릭터 목록. 연결이 없어 받지 못했으면 null(직접 입력만 된다)</param>
-    /// <param name="spaces">Vishamos 공간 목록. 연결이 없어 받지 못했으면 null(직접 입력만 된다)</param>
+    /// <param name="characters">Vishamos 캐릭터 목록. 연결이 없어 받지 못했으면 null(저장값만 보인다)</param>
+    /// <param name="spaces">Vishamos 공간 목록. 연결이 없어 받지 못했으면 null(저장값만 보인다)</param>
     /// <param name="sceneSettings">장면 종류·감시 장면 연결(명세 08 §3.6). 감시 장면 칸이 쓴다</param>
     /// <param name="watchers">감시용 장면 목록(감시 장면 칸의 항목)</param>
     public PresetEditForm(PresetSetting? preset, IReadOnlyList<ObsSceneInfo> scenes, IReadOnlyList<VishamosCharacter>? characters = null,
@@ -49,7 +60,8 @@ public sealed class PresetEditForm : Form
         _watchers = watchers ?? [];
         _initialSceneUuid = preset?.SceneUuid ?? "";
         _initialWatchUuid = preset?.WatchUuid ?? "";
-        _characters = (characters ?? []).Select(c => new CharacterChoice(c)).ToList();
+        _characters = characters ?? [];
+        _showOutfit = _characters.Any(c => c.Outfits.Count > 0);
         Text = preset == null ? "프리셋 추가" : "프리셋 편집";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
@@ -89,26 +101,52 @@ public sealed class PresetEditForm : Form
         if (preset != null)
         {
             _name.Text = preset.Name;
-            _character.Text = DisplayOf(preset.Character);
             _outfit.Text = preset.Outfit;
-            _space.Text = preset.Space == "" ? NoSpace : preset.Space;
             _start.Checked = preset.Start;
         }
+
+        // 체형: 목록에서 고르기만. 목록에 없는 저장값은 항목으로 더해 그대로 보인다(명세 10 §3.4c)
+        _body.Items.Add(new BodyChoice("", null));
+        foreach (var c in _characters) _body.Items.Add(new BodyChoice(c.Id, c));
+        var wantBody = preset?.Character ?? "";
+        if (wantBody != "" && !_characters.Any(c => c.Id == wantBody)) _body.Items.Add(new BodyChoice(wantBody, null));
+        _body.SelectedIndex = Math.Max(0, _body.Items.Cast<BodyChoice>().ToList().FindIndex(b => b.Id == wantBody));
+        _filling = true;
+        RefreshOutfits();
+        RefreshWeapons(preset?.Weapon, preset?.SubWeapon, keepUnknown: true);
+        _filling = false;
+        _body.SelectedIndexChanged += (_, _) =>
+        {
+            _filling = true;
+            RefreshOutfits();
+            RefreshWeapons(SelectedValue(_main), SelectedValue(_sub), keepUnknown: false);   // 새 체형에 없는 무기는 맨손·없음(명세 10 §3.4c)
+            _filling = false;
+        };
+        _main.SelectedIndexChanged += (_, _) =>
+        {
+            if (_filling) return;
+            _filling = true;
+            RefreshSub(SelectedValue(_sub), keepUnknown: true);
+            _filling = false;
+        };
+
+        _space.Items.Add(NoSpace);
+        foreach (var s in spaces ?? []) _space.Items.Add(s.Id);
+        var wantSpace = preset?.Space ?? "";
+        if (wantSpace != "" && !_space.Items.Contains(wantSpace)) _space.Items.Add(wantSpace);
+        _space.SelectedItem = wantSpace == "" ? NoSpace : wantSpace;
 
         AddRow(layout, "이름", _name);
         AddRow(layout, "OBS 장면", _scene);
         AddRow(layout, "감시 장면", _watch);
-        _character.Items.AddRange(_characters.Cast<object>().ToArray());
-        RefreshOutfits();
-        _character.TextChanged += (_, _) => RefreshOutfits();
-        AddRow(layout, "캐릭터", _character);
-        AddRow(layout, "의상", _outfit);
-        _space.Items.Add(NoSpace);
-        foreach (var s in spaces ?? []) _space.Items.Add(s.Id);
-        if (preset == null) _space.Text = NoSpace;
+        AddRow(layout, "체형", _body);
+        AddRow(layout, "움직임", _motion);
+        AddRow(layout, "주무기", _main);
+        AddRow(layout, "보조무기", _sub);
+        if (_showOutfit) AddRow(layout, "의상", _outfit);
         AddRow(layout, "공간", _space);
-        layout.Controls.Add(new Label(), 0, 6);
-        layout.Controls.Add(_start, 1, 6);
+        layout.Controls.Add(new Label());
+        layout.Controls.Add(_start);
 
         var ok = new Button { Text = "확인", AutoSize = true, DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "취소", AutoSize = true, DialogResult = DialogResult.Cancel };
@@ -125,8 +163,10 @@ public sealed class PresetEditForm : Form
                     DialogResult = DialogResult.Abort;
             };
             buttons.Controls.Add(delete);
+            var copy = new Button { Text = "복사", AutoSize = true, DialogResult = DialogResult.Retry };
+            buttons.Controls.Add(copy);
         }
-        layout.Controls.Add(buttons, 0, 7);
+        layout.Controls.Add(buttons);
         layout.SetColumnSpan(buttons, 2);
 
         AcceptButton = ok;
@@ -135,7 +175,7 @@ public sealed class PresetEditForm : Form
 
         FormClosing += (_, e) =>
         {
-            if (DialogResult != DialogResult.OK) return;
+            if (DialogResult is not (DialogResult.OK or DialogResult.Retry)) return;
             if (_name.Text.Trim() == "")
             {
                 MessageBox.Show(this, "이름을 입력하세요.", "프리셋", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -167,25 +207,67 @@ public sealed class PresetEditForm : Form
         _watch.SelectedIndex = index;
     }
 
-    /// <summary>목록에 있는 캐릭터 id면 `id (대화)` 꼴로, 없으면 그대로(목록에 없는 저장값도 보인다)</summary>
-    string DisplayOf(string id) => _characters.FirstOrDefault(c => c.Id == id)?.ToString() ?? id;
+    /// <summary>고른 체형의 목록 항목. 없음·목록에 없는 저장값이면 null</summary>
+    VishamosCharacter? CurrentCharacter => (_body.SelectedItem as BodyChoice)?.Source;
 
-    /// <summary>칸의 글자를 캐릭터 id로 되돌린다. 목록 항목의 보이는 글자면 id, 아니면 직접 입력한 글자</summary>
-    string CharacterId()
-    {
-        var text = _character.Text.Trim();
-        return _characters.FirstOrDefault(c => c.ToString() == text)?.Id ?? text;
-    }
+    static string? SelectedValue(ComboBox box) => (box.SelectedItem as WeaponChoice)?.Value;
 
-    /// <summary>고른 캐릭터의 의상 목록으로 바꾼다. 입력한 의상 글자는 유지한다</summary>
+    /// <summary>고른 체형의 의상 목록으로 바꾼다. 입력한 의상 글자는 유지한다. 움직임 표시도 함께 맞춘다(명세 10 §1.3b)</summary>
     void RefreshOutfits()
     {
-        var id = CharacterId();
+        var c = CurrentCharacter;
+        _motion.Text = c == null ? "" : c.IsTracking ? "트래킹" : c.IsGame ? "애니메이터" : "";
         var text = _outfit.Text;
         _outfit.Items.Clear();
-        if (_characters.FirstOrDefault(c => c.Id == id) is { } c)
-            _outfit.Items.AddRange(c.Source.Outfits.Cast<object>().ToArray());
+        if (c != null) _outfit.Items.AddRange(c.Outfits.Cast<object>().ToArray());
         _outfit.Text = text;
+    }
+
+    /// <summary>
+    /// 체형의 sets로 주무기·보조무기 칸을 채운다(명세 10 §1.3d). 목록에 없는 값은 keepUnknown이거나 체형을 모를 때(없음·목록에 없음·Vishamos 꺼짐) 항목으로 더해 유지하고,
+    /// 아니면 맨손·없음으로 바꾼다(§3.4c).
+    /// </summary>
+    void RefreshWeapons(string? main, string? sub, bool keepUnknown)
+    {
+        var c = CurrentCharacter;
+        var keep = keepUnknown || c == null;
+        _main.Items.Clear();
+        _main.Items.Add(new WeaponChoice(null, "맨손"));
+        foreach (var s in WeaponCombos.MainSets(c).Where(s => s.Weapon != null))
+            if (!_main.Items.Cast<WeaponChoice>().Any(x => x.Value == s.Weapon)) _main.Items.Add(new WeaponChoice(s.Weapon, s.Name));
+        SelectWeapon(_main, main, keep);
+        RefreshSub(sub, keep);
+    }
+
+    /// <summary>보조무기 칸: 고른 주무기의 allow_sub가 false면 끄고 "없음"으로 둔다</summary>
+    void RefreshSub(string? sub, bool keepUnknown)
+    {
+        var c = CurrentCharacter;
+        var mainValue = SelectedValue(_main);
+        var mainSet = mainValue == null ? null : WeaponCombos.MainSets(c).FirstOrDefault(s => s.Weapon == mainValue);
+        var allowed = mainSet is not { AllowSub: false };
+        _sub.Items.Clear();
+        _sub.Items.Add(new WeaponChoice(null, "없음"));
+        _sub.Enabled = allowed;
+        if (allowed)
+        {
+            foreach (var s in WeaponCombos.SubSets(c))
+                if (!_sub.Items.Cast<WeaponChoice>().Any(x => x.Value == s.Weapon)) _sub.Items.Add(new WeaponChoice(s.Weapon, s.Name));
+            SelectWeapon(_sub, sub, keepUnknown);
+        }
+        else _sub.SelectedIndex = 0;
+    }
+
+    static void SelectWeapon(ComboBox box, string? want, bool keepUnknown)
+    {
+        var items = box.Items.Cast<WeaponChoice>().ToList();
+        var index = items.FindIndex(x => x.Value == want);
+        if (index < 0 && want != null && keepUnknown)
+        {
+            box.Items.Add(new WeaponChoice(want, want));
+            index = box.Items.Count - 1;
+        }
+        box.SelectedIndex = Math.Max(0, index);
     }
 
     static void AddRow(TableLayoutPanel layout, string label, Control input)
@@ -194,7 +276,7 @@ public sealed class PresetEditForm : Form
         layout.Controls.Add(input);
     }
 
-    /// <summary>입력한 값을 프리셋에 넣는다(확인으로 닫았을 때 부른다). "시작 시"는 호출한 쪽이 다른 프리셋과 맞춘다.</summary>
+    /// <summary>입력한 값을 프리셋에 넣는다(확인·복사로 닫았을 때 부른다). "시작 시"는 호출한 쪽이 다른 프리셋과 맞춘다.</summary>
     public void WriteTo(PresetSetting preset)
     {
         preset.Name = _name.Text.Trim();
@@ -202,9 +284,11 @@ public sealed class PresetEditForm : Form
         preset.SceneUuid = scene?.Uuid ?? "";
         preset.SceneName = scene is { Uuid: not "" } ? scene.Name : "";
         preset.WatchUuid = _watch.Enabled ? (_watch.SelectedItem as SceneChoice)?.Uuid ?? "" : "";
-        preset.Character = CharacterId();
-        preset.Outfit = _outfit.Text.Trim();
-        preset.Space = _space.Text.Trim() is { Length: > 0 } sp && sp != NoSpace ? sp : "";
+        preset.Character = (_body.SelectedItem as BodyChoice)?.Id ?? "";
+        preset.Weapon = SelectedValue(_main);
+        preset.SubWeapon = _sub.Enabled ? SelectedValue(_sub) : null;
+        if (_showOutfit) preset.Outfit = _outfit.Text.Trim();   // 칸이 숨겨져 있으면 저장된 의상을 그대로 둔다(명세 10 §3.4b)
+        preset.Space = _space.SelectedItem is string sp && sp != NoSpace ? sp : "";
         preset.Start = _start.Checked;
     }
 }

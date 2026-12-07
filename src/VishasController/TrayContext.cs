@@ -252,6 +252,10 @@ public sealed class TrayContext : ApplicationContext
             _selection ??= new PresetSetting();
             _selection.Character = id;
             _selection.Outfit = "";   // 답이 오면 Vishamos가 고른 의상으로 맞춘다
+            // 무기는 새 캐릭터 목록에 있으면 유지, 없으면 맨손·없음(명세 11 §1.2b)
+            var next = _characters?.FirstOrDefault(c => c.Id == id);
+            if (_selection.Weapon != null && !WeaponCombos.MainSets(next).Any(w => w.Weapon == _selection.Weapon)) _selection.Weapon = null;
+            if (_selection.SubWeapon != null && !WeaponCombos.SubSets(next).Any(w => w.Weapon == _selection.SubWeapon)) _selection.SubWeapon = null;
             _pendingSwitchCharacter = id;
             UpdatePresetViews();
             _lastVishamosSend = Environment.TickCount64;
@@ -270,6 +274,7 @@ public sealed class TrayContext : ApplicationContext
     static PresetSetting CopyValues(PresetSetting p) => new()
     {
         SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Outfit = p.Outfit, Space = p.Space,
+        Weapon = p.Weapon, SubWeapon = p.SubWeapon,
         Keys = p.Keys?.Select(k => k.Clone()).ToList(),
     };
 
@@ -319,6 +324,8 @@ public sealed class TrayContext : ApplicationContext
     {
         var data = new JsonObject { ["character"] = s.Character, ["game"] = null };
         if (!IsTracking(s.Character)) KeyLists.AddTo(data, s.KeysOrDefault());
+        data["weapon"] = s.Weapon;   // 맨손·없음은 null(트래킹 캐릭터에도 보낸다)
+        data["sub_weapon"] = s.SubWeapon;
         if (s.Outfit != "") data["outfit"] = s.Outfit;
         return data;
     }
@@ -374,27 +381,38 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>프리셋 편집 창을 연다. null이면 새로 추가한다(명세 10 §3.4).</summary>
     void EditPreset(PresetSetting? preset)
     {
-        using var form = new PresetEditForm(preset, _obsScenes.Where(s =>
+        PresetSetting? copy = null;
+        using (var form = new PresetEditForm(preset, _obsScenes.Where(s =>
             !(_settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher)).ToList(), _characters,
-            _settings.Obs.Scenes, _obsScenes.Where(s => _settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher).ToList(), _spaces);   // 감시용 장면은 뺀다(명세 10 §3.4)
-        var result = form.ShowDialog(_mainForm);
-        if (result == DialogResult.Abort && preset != null)
+            _settings.Obs.Scenes, _obsScenes.Where(s => _settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher).ToList(), _spaces))   // 감시용 장면은 뺀다(명세 10 §3.4)
         {
-            _settings.Presets.Remove(preset);
-            if (_lastAppliedPreset == preset) _lastAppliedPreset = null;
+            var result = form.ShowDialog(_mainForm);
+            if (result == DialogResult.Abort && preset != null)
+            {
+                _settings.Presets.Remove(preset);
+                if (_lastAppliedPreset == preset) _lastAppliedPreset = null;
+            }
+            else if (result is DialogResult.OK or DialogResult.Retry)
+            {
+                var target = preset ?? new PresetSetting();
+                form.WriteTo(target);
+                if (preset == null) _settings.Presets.Add(target);
+                if (target == _lastAppliedPreset) _selection = CopyValues(target);   // 적용한 프리셋을 고치면 선택 값도 새 값으로. 바로 보내지는 않는다(명세 10 §2.4a)
+                if (target.Start)   // "시작 시"는 하나만(명세 10 §2.2)
+                    foreach (var other in _settings.Presets.Where(o => o != target)) other.Start = false;
+                if (result == DialogResult.Retry)   // 복사: 고치던 내용을 원본에 저장한 뒤 키까지 복사해 끝에 더한다(명세 10 §3.4d)
+                {
+                    copy = target.Clone();
+                    copy.Name = $"{target.Name} 복사";
+                    copy.Start = false;
+                    _settings.Presets.Add(copy);
+                }
+            }
+            else return;
         }
-        else if (result == DialogResult.OK)
-        {
-            var target = preset ?? new PresetSetting();
-            form.WriteTo(target);
-            if (preset == null) _settings.Presets.Add(target);
-            if (target == _lastAppliedPreset) _selection = CopyValues(target);   // 적용한 프리셋을 고치면 선택 값도 새 값으로. 바로 보내지는 않는다(명세 10 §2.4a)
-            if (target.Start)   // "시작 시"는 하나만(명세 10 §2.2)
-                foreach (var other in _settings.Presets.Where(o => o != target)) other.Start = false;
-        }
-        else return;
         SaveObsScenes();
         UpdatePresetViews();
+        if (copy != null) EditPreset(copy);
     }
 
     void OnObsSceneKindChosen(string uuid, ObsSceneKind kind)
