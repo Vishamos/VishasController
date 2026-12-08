@@ -126,7 +126,7 @@ public sealed class TrayContext : ApplicationContext
         _soundItem = new ToolStripMenuItem("알림 소리", null, (_, _) => ToggleSound())
         { Checked = _settings.PlaySound };
 
-        var menu = new ContextMenuStrip();
+        var menu = new TrayMenu();
         menu.Items.Add(_balloonItem);
         menu.Items.Add(_statusAlertItem);
         menu.Items.Add(_soundItem);
