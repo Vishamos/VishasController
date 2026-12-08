@@ -14,13 +14,13 @@ public sealed class PresetEditForm : Form
         public override string ToString() => Name;
     }
 
-    /// <summary>체형 항목. Source가 null이면 "(없음)"이거나 목록에 없는 저장값(명세 10 §3.4c)</summary>
+    /// <summary>체형 항목. Source가 null이면 "(현재 유지)"이거나 목록에 없는 저장값(명세 10 §3.4c)</summary>
     sealed record BodyChoice(string Id, VishamosCharacter? Source)
     {
-        public override string ToString() => Id == "" ? "(없음)" : Id;
+        public override string ToString() => Id == "" ? NoChange : Id;
     }
 
-    /// <summary>무기 항목. Value는 weapon·sub_weapon에 넣을 값(null은 맨손·없음). Keep이면 "(바꾸지 않음)"(명세 10 §1.3e)</summary>
+    /// <summary>무기 항목. Value는 weapon·sub_weapon에 넣을 값(null은 맨손·없음). Keep이면 "(현재 유지)"(명세 10 §1.3e)</summary>
     sealed record WeaponChoice(string? Value, string Text, bool Keep = false)
     {
         public override string ToString() => Text;
@@ -42,7 +42,7 @@ public sealed class PresetEditForm : Form
     readonly ComboBox _outfit = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly bool _showOutfit;   // 모든 캐릭터의 outfits가 비어 있으면 의상 칸을 숨기고 저장된 값은 그대로 둔다(명세 10 §3.4b)
     readonly ComboBox _space = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-    const string NoChange = "(바꾸지 않음)";   // 감시 장면·무기·의상·공간 칸의 맨 위 항목(명세 10 §3.4)
+    internal const string NoChange = "(현재 유지)";   // 장면·감시 장면·체형·무기·의상·공간 칸의 맨 위 항목(명세 10 §3.4)
     readonly IReadOnlyList<VishamosCharacter> _characters;
     bool _filling;   // 칸을 채우는 동안 바뀜 이벤트를 무시
 
@@ -83,7 +83,7 @@ public sealed class PresetEditForm : Form
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
 
-        _scene.Items.Add(new SceneChoice("", "(없음)"));
+        _scene.Items.Add(new SceneChoice("", NoChange));
         foreach (var s in scenes) _scene.Items.Add(new SceneChoice(s.Uuid, s.Name));
         var index = 0;
         if (preset != null && preset.SceneUuid != "")
@@ -122,7 +122,7 @@ public sealed class PresetEditForm : Form
         _body.SelectedIndexChanged += (_, _) =>
         {
             _filling = true;
-            RefreshOutfits(SelectedOutfit, keepUnknown: false);   // 새 체형에 없는 의상은 "(바꾸지 않음)"(명세 10 §3.4c)
+            RefreshOutfits(SelectedOutfit, keepUnknown: false);   // 새 체형에 없는 의상은 "(현재 유지)"(명세 10 §3.4c)
             RefreshMotion(_animator.Checked ? VishamosMotion.Animator : VishamosMotion.Tracking);
             RefreshWeapons(KeepWeapon, SelectedValue(_main),SelectedValue(_sub), keepUnknown: false);   // 새 체형에 없는 무기는 맨손·없음(명세 10 §3.4c)
             _filling = false;
@@ -217,10 +217,10 @@ public sealed class PresetEditForm : Form
 
     static string? SelectedValue(ComboBox box) => (box.SelectedItem as WeaponChoice)?.Value;
 
-    /// <summary>주무기 칸이 "(바꾸지 않음)"인지. 주무기와 보조무기를 함께 바꾸지 않는다(명세 10 §1.3e)</summary>
+    /// <summary>주무기 칸이 "(현재 유지)"인지. 주무기와 보조무기를 함께 바꾸지 않는다(명세 10 §1.3e)</summary>
     bool KeepWeapon => _main.SelectedItem is WeaponChoice { Keep: true };
 
-    /// <summary>고른 의상 id. "(바꾸지 않음)"이면 ""</summary>
+    /// <summary>고른 의상 id. "(현재 유지)"이면 ""</summary>
     string SelectedOutfit => _outfit.SelectedItem is string id && id != NoChange ? id : "";
 
     /// <summary>고른 체형이 지원하지 않는 움직임은 끄고 지원하는 쪽을 고른다. 체형이 비었거나 목록에 없으면 둘 다 켠다(명세 10 §3.4c)</summary>
@@ -234,7 +234,7 @@ public sealed class PresetEditForm : Form
         _animator.Checked = motion == VishamosMotion.Animator;
     }
 
-    /// <summary>고른 체형의 의상 목록으로 바꾼다. 맨 위는 "(바꾸지 않음)". 목록에 없는 값은 keepUnknown이거나 체형을 모를 때만 항목으로 더해 유지한다(명세 10 §3.4c)</summary>
+    /// <summary>고른 체형의 의상 목록으로 바꾼다. 맨 위는 "(현재 유지)". 목록에 없는 값은 keepUnknown이거나 체형을 모를 때만 항목으로 더해 유지한다(명세 10 §3.4c)</summary>
     void RefreshOutfits(string want, bool keepUnknown)
     {
         var c = CurrentCharacter;
@@ -263,7 +263,7 @@ public sealed class PresetEditForm : Form
         RefreshSub(sub, keep);
     }
 
-    /// <summary>보조무기 칸: 주무기가 "(바꾸지 않음)"이면 끄고 같은 글자로, 고른 주무기의 allow_sub가 false면 끄고 "없음"으로 둔다</summary>
+    /// <summary>보조무기 칸: 주무기가 "(현재 유지)"이면 끄고 같은 글자로, 고른 주무기의 allow_sub가 false면 끄고 "없음"으로 둔다</summary>
     void RefreshSub(string? sub, bool keepUnknown)
     {
         if (KeepWeapon)

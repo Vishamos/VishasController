@@ -60,10 +60,11 @@ public sealed class PresetTab : UserControl
         apply.Click += (_, _) => ApplyClicked?.Invoke(p);
         row.Controls.Add(apply, 0, 0);
 
-        var scene = p.SceneName == "" ? "(없음)" : p.SceneName;
+        var scene = p.SceneName == "" ? PresetEditForm.NoChange : p.SceneName;
+        var character = p.Character == "" ? PresetEditForm.NoChange : p.Character;
         row.Controls.Add(new Label
         {
-            Text = $"{p.Name}  [OBS - {scene} / Vm - {p.Character}{(p.Space == "" ? "" : $" / Sp - {p.Space}")}]",
+            Text = $"{p.Name}  [OBS - {scene} / Vm - {character}{(p.Space == "" ? "" : $" / Sp - {p.Space}")}]",
             Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
         }, 1, 0);
 

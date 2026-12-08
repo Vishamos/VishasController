@@ -314,7 +314,7 @@ public sealed class TrayContext : ApplicationContext
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"캐릭터 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
     }
 
-    /// <summary>프리셋을 적용한 뒤의 사용자 선택 값. 무기가 "(바꾸지 않음)"이거나 캐릭터가 비어 무기를 보내지 않는 프리셋이면 지금 선택 값의 무기를 이어받는다(명세 10 §1.3e)</summary>
+    /// <summary>프리셋을 적용한 뒤의 사용자 선택 값. 무기가 "(현재 유지)"이거나 캐릭터가 비어 무기를 보내지 않는 프리셋이면 지금 선택 값의 무기를 이어받는다(명세 10 §1.3e)</summary>
     PresetSetting NextSelection(PresetSetting p)
     {
         var next = new PresetSetting
