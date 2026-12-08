@@ -23,8 +23,20 @@ if not defined VISHAS_CONTROLLER_BUILD_DIR (
 echo 복사 중: VISHAS_CONTROLLER_BUILD_DIR 폴더
 if not exist "%VISHAS_CONTROLLER_BUILD_DIR%\" mkdir "%VISHAS_CONTROLLER_BUILD_DIR%"
 call :copyretry
-if errorlevel 1 goto copyfail
+if errorlevel 1 goto copynew
+rem 전에 옆에 둔 새 파일이 있으면 이제 필요 없다.
+del "%VISHAS_CONTROLLER_BUILD_DIR%\VishasController_new.exe" >nul 2>nul
 echo 복사했습니다.
+goto done
+
+rem 앱이 켜져 있으면 덮을 수 없으므로 옆에 두고, 앱이 다음에 시작할 때 교체한다(SelfUpdate.cs).
+rem 복사 도중의 파일을 앱이 켜지 않게 다른 이름으로 복사한 뒤 이름을 바꾼다.
+:copynew
+copy /y "publish\VishasController.exe" "%VISHAS_CONTROLLER_BUILD_DIR%\VishasController_new.tmp" >nul 2>nul
+if errorlevel 1 goto copyfail
+move /y "%VISHAS_CONTROLLER_BUILD_DIR%\VishasController_new.tmp" "%VISHAS_CONTROLLER_BUILD_DIR%\VishasController_new.exe" >nul 2>nul
+if errorlevel 1 goto copyfail
+echo 앱이 켜져 있어 VishasController_new.exe로 두었습니다. 앱을 껐다 켜면 새 버전으로 바뀝니다.
 goto done
 
 rem 방금 만든 exe를 백신이 몇 초 검사하며 잠그는 일이 있어, 실패하면 2초 쉬고 최대 3번 시도한다.
