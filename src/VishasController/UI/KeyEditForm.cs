@@ -33,7 +33,7 @@ public sealed class KeyEditForm : Form
     readonly Func<List<PresetKey>, bool> _save;
     readonly IReadOnlyDictionary<int, string> _detectNames;
     readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
-    readonly Label _message = new() { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(6, 8, 3, 3) };
+    readonly Label _message = new() { AutoSize = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(6, 3, 3, 3) };
     KeyRow? _selected;
     string _initialJson = "";
     bool _saved;
@@ -90,25 +90,27 @@ public sealed class KeyEditForm : Form
             _list.Controls.Remove(row);
             row.Dispose();
         };
-        var tools = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
+        // WrapContents를 끄지 않으면 AutoSize 열에서 버튼이 두 줄로 나뉜다
+        var tools = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
         tools.Controls.Add(add);
         tools.Controls.Add(remove);
 
         var saveButton = new Button { Text = "저장", AutoSize = true };
         saveButton.Click += (_, _) => Save();
         var cancel = new Button { Text = "취소", AutoSize = true, DialogResult = DialogResult.Cancel };
-        var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(3) };
-        buttons.Controls.Add(cancel);
+        var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
         buttons.Controls.Add(saveButton);
-        var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2 };   // 문구는 왼쪽, 버튼은 오른쪽(§2.13a)
+        buttons.Controls.Add(cancel);
+        var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 3, RowCount = 1 };   // + −, 문구, 저장·취소를 한 줄에(§2.13a)
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        bottom.Controls.Add(_message, 0, 0);
-        bottom.Controls.Add(buttons, 1, 0);
+        bottom.Controls.Add(tools, 0, 0);
+        bottom.Controls.Add(_message, 1, 0);
+        bottom.Controls.Add(buttons, 2, 0);
 
         Controls.Add(_list);
         Controls.Add(head);
-        Controls.Add(tools);
         Controls.Add(bottom);
         CancelButton = cancel;
 
