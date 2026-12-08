@@ -48,13 +48,21 @@ public sealed record WeaponCombo(string? Weapon, string? SubWeapon, string Text)
 /// </summary>
 public static class WeaponCombos
 {
-    /// <summary>주무기 후보: slot이 main·both. name이 ""인 항목은 뺀다</summary>
+    /// <summary>주무기 후보: slot이 main·both. name이 ""인 항목은 뺀다. 같은 weapon은 첫 항목만(명세 10 §1.3d)</summary>
     public static IReadOnlyList<VishamosCharacterSet> MainSets(VishamosCharacter? c) =>
-        (c?.Sets ?? []).Where(s => s.Name != "" && s.Slot is "main" or "both").ToList();
+        FirstPerWeapon((c?.Sets ?? []).Where(s => s.Name != "" && s.Slot is "main" or "both"));
 
-    /// <summary>보조무기 후보: slot이 sub·both. name이 ""이거나 weapon이 null인 항목은 뺀다</summary>
+    /// <summary>보조무기 후보: slot이 sub·both. name이 ""이거나 weapon이 null인 항목은 뺀다. 같은 weapon은 첫 항목만</summary>
     public static IReadOnlyList<VishamosCharacterSet> SubSets(VishamosCharacter? c) =>
-        (c?.Sets ?? []).Where(s => s.Name != "" && s.Weapon != null && s.Slot is "sub" or "both").ToList();
+        FirstPerWeapon((c?.Sets ?? []).Where(s => s.Name != "" && s.Weapon != null && s.Slot is "sub" or "both"));
+
+    static IReadOnlyList<VishamosCharacterSet> FirstPerWeapon(IEnumerable<VishamosCharacterSet> sets)
+    {
+        var result = new List<VishamosCharacterSet>();
+        foreach (var s in sets)
+            if (!result.Any(x => x.Weapon == s.Weapon)) result.Add(s);
+        return result;
+    }
 
     /// <summary>가능한 조합 전부(주무기 단독, 그리고 allow_sub가 true인 주무기 + 보조무기). 같은 (주, 보조)는 첫 항목만</summary>
     public static IReadOnlyList<WeaponCombo> Build(VishamosCharacter? c)

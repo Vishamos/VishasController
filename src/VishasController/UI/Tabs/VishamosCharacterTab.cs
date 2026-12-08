@@ -18,12 +18,16 @@ public sealed class VishamosCharacterTab : UserControl
     VishamosLink _link = VishamosLink.NotLinked;
     VishamosConfig? _config;   // 지금 연결에서 받은 마지막 config.get 답. 연결이 없어지면 null(§1.5)
     IReadOnlyList<VishamosCharacter>? _characters;
+    string? _listKey;   // 지금 그려진 목록의 내용 요약. 같으면 다시 그리지 않는다(§1.4a)
 
     /// <summary>config.get을 보내 달라는 요청(탭이 보일 때, 연결이 생길 때, ⟳)</summary>
     public event Action? GetRequested;
 
     /// <summary>캐릭터 목록에서 지금과 다른 줄을 골랐을 때. 인자는 캐릭터 id와 움직임(§1.2b)</summary>
     public event Action<string, string>? CharacterChosen;
+
+    /// <summary>무기 목록에서 ▶를 눌렀을 때. 인자는 누른 뒤의 주무기·보조무기(null은 맨손·없음)와 주무기 쪽을 눌렀는지(§1.4b)</summary>
+    public event Action<string?, string?, bool>? WeaponChosen;
 
     public VishamosCharacterTab()
     {
@@ -90,9 +94,20 @@ public sealed class VishamosCharacterTab : UserControl
         if (IsConnected) GetRequested?.Invoke();
     }
 
-    /// <summary>§1.2a 캐릭터 목록. 줄마다 ▶ 전환 버튼(프리셋 탭 ▶와 같은 모양), 지금 Vishamos 캐릭터 줄은 배경을 바꾸고 버튼을 막는다. enabled가 false면 버튼 모두 비활성(§1.5)</summary>
+    /// <summary>§1.2a 캐릭터 목록과 §1.4 무기 목록. 줄마다 ▶ 버튼(프리셋 탭 ▶와 같은 모양), 지금 Vishamos 값의 줄은 배경을 바꾼다. enabled가 false면 버튼 모두 비활성(§1.5).
+    /// 보이는 것이 전과 같으면 다시 그리지 않는다(§1.4a)</summary>
     void UpdateList(VishamosConfig? config, bool enabled)
     {
+        var currentChar = _characters?.FirstOrDefault(c => c.Id == config?.Character);
+        var mains = WeaponCombos.MainSets(currentChar).Where(s => s.Weapon != null).ToList();   // 맨손은 맨 위에 따로 둔다
+        var subs = WeaponCombos.SubSets(currentChar);
+        var key = string.Join("|", enabled, config?.Character, config?.Motion, config?.WeaponPresent, config?.Weapon, config?.SubWeaponPresent, config?.SubWeapon,
+            _characters == null ? "-" : string.Join("\n", _characters.Select(c => $"{c.Id}:{string.Join(",", c.Motions)}")),
+            currentChar == null ? "-" : string.Join("\n", mains.Select(s => $"{s.Name}:{s.Weapon}:{s.AllowSub}")),
+            currentChar == null ? "-" : string.Join("\n", subs.Select(s => $"{s.Name}:{s.Weapon}")));
+        if (key == _listKey) return;
+        _listKey = key;
+
         _list.SuspendLayout();
         // Dispose가 컬렉션에서 빼므로 foreach로 돌면 하나씩 건너뛴다(#14)
         while (_list.Controls.Count > 0) _list.Controls[0].Dispose();
@@ -106,12 +121,50 @@ public sealed class VishamosCharacterTab : UserControl
         }
         else if (config?.Character is { } only) AddRow(only, config.Motion, $"{only,-16} {(config.Motion == null ? "" : VishamosMotion.Label(config.Motion))}".TrimEnd(), config, enabled);
         else AddRow(null, null, "캐릭터 목록을 받지 못했습니다", config, enabled);
+
+        if (currentChar == null)
+        {
+            AddItemRow("무기 목록을 받지 못했습니다", false, false, null);
+        }
+        else
+        {
+            var curMain = config?.Weapon;
+            var curSub = config?.SubWeapon;
+            // 강조된 주무기가 보조무기를 들 수 없으면 보조무기 ▶는 모두 비활성(§1.4b). 맨손이거나 목록에 없으면 들 수 있다고 본다
+            bool subAllowed = curMain == null || (mains.FirstOrDefault(s => s.Weapon == curMain)?.AllowSub ?? true);
+
+            AddHeader("주무기");
+            AddItemRow("맨손", config?.WeaponPresent == true && curMain == null, enabled, () => WeaponChosen?.Invoke(null, curSub, true));
+            foreach (var m in mains)
+            {
+                var weapon = m.Weapon;
+                AddItemRow(m.Name, config?.WeaponPresent == true && curMain == weapon, enabled, () => WeaponChosen?.Invoke(weapon, m.AllowSub ? curSub : null, true));
+            }
+
+            AddHeader("보조무기");
+            AddItemRow("없음", config?.SubWeaponPresent == true && curSub == null, enabled && subAllowed, () => WeaponChosen?.Invoke(curMain, null, false));
+            foreach (var s in subs)
+            {
+                var weapon = s.Weapon;
+                AddItemRow(s.Name, config?.SubWeaponPresent == true && curSub == weapon, enabled && subAllowed, () => WeaponChosen?.Invoke(curMain, weapon, false));
+            }
+        }
         _list.ResumeLayout();
     }
+
+    void AddHeader(string text) =>
+        _list.Controls.Add(new Label { Text = text, AutoSize = true, Margin = new Padding(3, 8, 3, 3) });
 
     void AddRow(string? id, string? motion, string text, VishamosConfig? config, bool enabled)
     {
         bool current = id != null && id == config?.Character && motion == config.Motion;   // 캐릭터와 움직임이 모두 같은 줄(§1.2a)
+        AddItemRow(text, current, enabled && id != null && motion != null && !current,
+            () => { if (id != null && motion != null) CharacterChosen?.Invoke(id, motion); });   // 줄 자체를 누르는 것은 아무것도 보내지 않는다(§1.2b)
+    }
+
+    /// <summary>목록 한 줄: 왼쪽 ▶ 버튼과 글자. current면 배경을 바꾼다</summary>
+    void AddItemRow(string text, bool current, bool buttonEnabled, Action? click)
+    {
         var row = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1,
@@ -119,8 +172,8 @@ public sealed class VishamosCharacterTab : UserControl
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize), Enabled = enabled && id != null && motion != null && !current };
-        go.Click += (_, _) => { if (id != null && motion != null) CharacterChosen?.Invoke(id, motion); };   // 줄 자체를 누르는 것은 아무것도 보내지 않는다(§1.2b)
+        var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize), Enabled = buttonEnabled };
+        go.Click += (_, _) => click?.Invoke();
         row.Controls.Add(go, 0, 0);
         row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 1, 0);
         _list.Controls.Add(row);

@@ -107,6 +107,7 @@ public sealed class TrayContext : ApplicationContext
         UpdatePresetViews();
         _mainForm.VishamosCharacterChosen += OnVishamosCharacterChosen;
         _mainForm.VishamosSpaceChosen += OnVishamosSpaceChosen;
+        _mainForm.VishamosWeaponChosen += OnVishamosWeaponChosen;
         _mainForm.SetPoseRange(_settings.PoseRange);
         _mainForm.PoseRangeChanged += () => SaveQuickSettings("위치");
         _mainForm.ObsDetectSettingsRequested += OpenDetectSettings;
@@ -238,6 +239,28 @@ public sealed class TrayContext : ApplicationContext
                 _mainForm.AddLog(Module.Vishamos, "공간 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"공간 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
+    }
+
+    /// <summary>무기 목록에서 ▶를 눌렀다: 확인 없이 무기만 보내고 선택 값의 주무기·보조무기를 누른 뒤의 값으로 바꾼다. 프리셋은 고치지 않는다.
+    /// 주무기 쪽이면 weapon과 sub_weapon을 함께, 보조무기 쪽이면 sub_weapon만 보낸다. 감지 키는 다시 누르지 않는다(명세 11 §1.4b·§1.4c)</summary>
+    async void OnVishamosWeaponChosen(string? weapon, string? subWeapon, bool mainChosen)
+    {
+        try
+        {
+            var client = _client;
+            if (client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
+            _selection ??= new PresetSetting();
+            _selection.Weapon = weapon;
+            _selection.SubWeapon = subWeapon;
+            UpdatePresetViews();
+            var data = new System.Text.Json.Nodes.JsonObject();
+            if (mainChosen) data["weapon"] = weapon;
+            data["sub_weapon"] = subWeapon;
+            _lastVishamosSend = Environment.TickCount64;
+            if (!await client.SetVishamosConfigAsync(data.ToJsonString()))
+                _mainForm.AddLog(Module.Vishamos, "무기 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
+        }
+        catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"무기 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
     }
 
     (string Character, string Motion)? _pendingSwitch;   // 목록에서 전환을 보낸 캐릭터와 움직임. 그 config.get 답의 outfit으로 선택 값 의상을 맞춘다(명세 11 §1.2b)
