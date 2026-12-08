@@ -59,11 +59,15 @@ public sealed class SpacePoseForm : Form
         /// <summary>값 위치로 옮긴다. 범위 밖이면 끝에 붙는다(§2.4b)</summary>
         public void MoveTo(decimal value) => Value = Math.Clamp(ToTick(value), Minimum, Maximum);
 
+        /// <summary>값이 슬라이더 양 끝 안에 있는지</summary>
+        public bool Contains(decimal value) => value >= Minimum * _step && value <= Maximum * _step;
+
         int ToTick(decimal value) => (int)Math.Round(value / _step);
     }
 
     const int SendIntervalMs = 150;   // 값이 계속 바뀌는 동안 이 간격으로 한 번씩 보낸다(§2.5)
     const decimal PoseStep = 0.05m;
+    static readonly Color OutOfRangeBack = Color.FromArgb(255, 224, 224);   // 슬라이더 범위 밖 값 칸 배경(§2.4b)
 
     readonly string _spaceId;
     readonly Action<string> _send;
@@ -130,7 +134,7 @@ public sealed class SpacePoseForm : Form
             slider.Scroll += (_, _) => box.Value = slider.Position;   // Scroll은 사용자가 움직일 때만 온다
             box.ValueChanged += (_, _) =>
             {
-                slider.MoveTo(box.Value);
+                ShowOnSlider(slider, box);
                 if (!_applying) _sendTimer.Start();   // 이미 돌고 있으면 그대로 둬, 끄는 중에도 150ms마다 보낸다(§2.5)
             };
         }
@@ -176,7 +180,7 @@ public sealed class SpacePoseForm : Form
             min.Maximum = max.Value - AxisRange.MinGap;
             max.Minimum = min.Value + AxisRange.MinGap;
             slider.SetLimits(min.Value, max.Value);
-            slider.MoveTo(box.Value);
+            ShowOnSlider(slider, box);
         }
         Apply();
         void OnChanged(object? sender, EventArgs e)
@@ -191,6 +195,15 @@ public sealed class SpacePoseForm : Form
         _rangeBoxes.Add(min);
         _rangeBoxes.Add(max);
         AddRow(panel, label, min, slider, max, box);
+    }
+
+    /// <summary>슬라이더를 칸 값에 맞추고, 값이 슬라이더 범위 밖이면 칸을 빨갛게 표시한다(§2.4b)</summary>
+    static void ShowOnSlider(PoseSlider slider, CommitBox box)
+    {
+        slider.MoveTo(box.Value);
+        var inside = slider.Contains(box.Value);
+        box.ForeColor = inside ? SystemColors.WindowText : Color.Firebrick;
+        box.BackColor = inside ? SystemColors.Window : OutOfRangeBack;
     }
 
     static void AddRow(TableLayoutPanel panel, string label, Control min, PoseSlider slider, Control max, CommitBox box)
