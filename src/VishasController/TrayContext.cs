@@ -496,16 +496,12 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>OBS 탭 감시용 장면의 "⚙ 감지 설정": 모달 창(명세 08 §7). 창이 열려 있는 동안만 실시간 점수를 낸다.</summary>
     void OpenDetectSettings(string sceneUuid)
     {
-        var scenes = _settings.Obs.Scenes;
         var name = _obsScenes.FirstOrDefault(s => s.Uuid == sceneUuid)?.Name ?? "";
-        var usedBy = scenes.Where(kv => kv.Value.Kind == ObsSceneKind.Game && kv.Value.Watch == sceneUuid)
-            .Select(kv => _obsScenes.FirstOrDefault(s => s.Uuid == kv.Key)?.Name ?? kv.Value.Name)
-            .ToList();
         // 창이 열려 있는 동안 감지를 멈춘다(동시 캡처 부담·편집 중 전송 방지). 닫으면 저장된 설정으로 이어 간다
         _detect.Suspend();
         try
         {
-            using var form = new DetectSettingsForm(sceneUuid, name, usedBy, _obs);
+            using var form = new DetectSettingsForm(sceneUuid, name, _obs);
             form.ShowDialog(_mainForm);
         }
         finally { _detect.Resume(); }

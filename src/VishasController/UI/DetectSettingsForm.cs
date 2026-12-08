@@ -45,7 +45,7 @@ public sealed class DetectSettingsForm : Form
     };
     readonly Button _refresh = new() { Text = "스냅샷 새로 고침", AutoSize = true };
 
-    public DetectSettingsForm(string sceneUuid, string sceneName, IReadOnlyList<string> usedBy, ObsConnection obs)
+    public DetectSettingsForm(string sceneUuid, string sceneName, ObsConnection obs)
     {
         _sceneUuid = sceneUuid;
         _obs = obs;
@@ -64,7 +64,7 @@ public sealed class DetectSettingsForm : Form
         AutoScaleMode = AutoScaleMode.Font;
         ShowInTaskbar = false;
 
-        // 맨 위 한 줄(§7.0): 왼쪽 스냅샷 도구, 오른쪽 쓰는 게임 장면·저장·닫기
+        // 맨 위 한 줄(§7.0): 왼쪽 스냅샷 도구, 오른쪽 저장·닫기
         var tools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(0) };
         _refresh.Click += async (_, _) => await RefreshSnapshotAsync();
         var zoomOut = new Button { Text = "−", AutoSize = true };
@@ -84,26 +84,18 @@ public sealed class DetectSettingsForm : Form
         var close = new Button { Text = "닫기", AutoSize = true };
         save.Click += (_, _) => Save();
         close.Click += (_, _) => Close();
-        var usedText = "쓰는 게임 장면: " + (usedBy.Count > 0 ? string.Join(", ", usedBy) : "(없음)");
-        var used = new Label
-        {
-            Text = usedText, Dock = DockStyle.Fill, AutoSize = false, AutoEllipsis = true,
-            TextAlign = ContentAlignment.MiddleRight, Margin = new Padding(12, 0, 6, 0),
-        };
-        new ToolTip().SetToolTip(used, usedText);   // 말줄임일 때 전체 이름(폼과 함께 해제됨)
+        // 도구 칸이 남는 너비를 모두 가져, 좌표 글자 길이가 바뀌어도 저장·닫기가 움직이지 않는다
         var top = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, RowCount = 1, Padding = new Padding(3),
+            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3, RowCount = 1, Padding = new Padding(3),
         };
-        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         top.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         top.Controls.Add(tools, 0, 0);
-        top.Controls.Add(used, 1, 0);
-        top.Controls.Add(save, 2, 0);
-        top.Controls.Add(close, 3, 0);
+        top.Controls.Add(save, 1, 0);
+        top.Controls.Add(close, 2, 0);
 
         // 왼쪽 스냅샷 | 조절 막대(§7.0a) | 오른쪽 묶음. 창 크기가 바뀌면 스냅샷 쪽만 늘고 줄어든다
         var body = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel2 };
