@@ -67,6 +67,7 @@ public sealed class MainForm : Form
     public event Action<PresetSetting>? PresetKeyEditRequested;
     public event Action<string, string>? VishamosCharacterChosen;   // 캐릭터 목록에서 줄을 골랐을 때: 캐릭터 id, 움직임(명세 11 §1.2b)
     public event Action<string>? VishamosSpaceChosen;   // 공간 목록에서 ▶를 눌렀을 때(명세 12 §2.3)
+    public event Action? PoseRangeChanged;   // 위치 창에서 슬라이더 범위를 고쳤을 때(명세 12 §2.4b)
 
     public MainForm()
     {
@@ -98,6 +99,7 @@ public sealed class MainForm : Form
         _vishamos.Space.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Space.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
         _vishamos.Space.SpaceChosen += id => VishamosSpaceChosen?.Invoke(id);
+        _vishamos.Space.PoseRangeChanged += () => PoseRangeChanged?.Invoke();
         _vishamos.Settings.SettingsClicked += () => ModuleSettingsRequested?.Invoke(Module.Vishamos);
         _vishamos.Settings.RunClicked += () => VishamosRunRequested?.Invoke();
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
@@ -129,6 +131,9 @@ public sealed class MainForm : Form
     }
 
     public void AddChat(ChzzkChat chat) => _chat.AddChat(chat);
+
+    /// <summary>공간 위치 창의 슬라이더 범위(명세 12 §2.4b)</summary>
+    public void SetPoseRange(PoseRangeSettings range) => _vishamos.Space.SetPoseRange(range);
 
     /// <summary>시냅스 탭 점과 상태 하위 탭의 시냅스 줄을 바꾼다. registered면 바디·페이스 줄을 보인다.</summary>
     public void SetSynapse(Health health, string status, bool registered, bool runEnabled)

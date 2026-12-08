@@ -107,6 +107,8 @@ public sealed class TrayContext : ApplicationContext
         UpdatePresetViews();
         _mainForm.VishamosCharacterChosen += OnVishamosCharacterChosen;
         _mainForm.VishamosSpaceChosen += OnVishamosSpaceChosen;
+        _mainForm.SetPoseRange(_settings.PoseRange);
+        _mainForm.PoseRangeChanged += () => SaveQuickSettings("위치");
         _mainForm.ObsDetectSettingsRequested += OpenDetectSettings;
         _mainForm.ObsMakeWatchRequested += OnObsMakeWatch;
         _mainForm.ObsSceneKindChosen += OnObsSceneKindChosen;
@@ -547,14 +549,14 @@ public sealed class TrayContext : ApplicationContext
         SaveQuickSettings();
     }
 
-    /// <summary>빠른 설정 저장. 실패해도 바꾼 값은 앱을 끌 때까지 쓴다(명세 02 §1.5)</summary>
-    void SaveQuickSettings()
+    /// <summary>빠른 설정·위치 창 슬라이더 범위 저장. 실패해도 바꾼 값은 앱을 끌 때까지 쓴다(명세 02 §1.5, 12 §2.4b)</summary>
+    void SaveQuickSettings(string title = "빠른 설정")
     {
         try { _settings.Save(); }
         catch (Exception ex)
         {
             // 경로가 섞일 수 있어 예외 종류만 보여 준다. 메인 창이 숨어 있을 수 있어 부모 창은 지정하지 않는다.
-            MessageBox.Show($"설정을 저장하지 못했습니다. ({ex.GetType().Name})", "빠른 설정",
+            MessageBox.Show($"설정을 저장하지 못했습니다. ({ex.GetType().Name})", title,
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }

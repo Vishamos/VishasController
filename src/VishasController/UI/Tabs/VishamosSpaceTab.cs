@@ -22,6 +22,7 @@ public sealed class VishamosSpaceTab : UserControl
     IReadOnlyList<VishamosSpace>? _spaces;
     string? _listKey;   // 지금 그려진 목록의 내용 요약. 같으면 다시 그리지 않는다(§2.2a)
     SpacePoseForm? _poseForm;   // 열려 있는 위치 창(모달)
+    PoseRangeSettings _poseRange = new();   // 위치 창 슬라이더 범위. 설정의 객체를 그대로 받아 창이 고친다
 
     /// <summary>config.get을 보내 달라는 요청(탭이 보일 때, 연결이 생길 때, ⟳)</summary>
     public event Action? GetRequested;
@@ -31,6 +32,9 @@ public sealed class VishamosSpaceTab : UserControl
 
     /// <summary>공간 목록에서 지금과 다른 줄의 ▶를 눌렀을 때. 인자는 공간 id</summary>
     public event Action<string>? SpaceChosen;
+
+    /// <summary>위치 창에서 슬라이더 범위를 고치고 닫았을 때(설정 저장 요청, §2.4b)</summary>
+    public event Action? PoseRangeChanged;
 
     public VishamosSpaceTab()
     {
@@ -61,6 +65,9 @@ public sealed class VishamosSpaceTab : UserControl
     }
 
     // ── 바깥에서 부르는 것 ──────────────────────────────────
+
+    /// <summary>위치 창이 쓰고 고칠 슬라이더 범위(설정 객체)를 정한다(§2.4b)</summary>
+    public void SetPoseRange(PoseRangeSettings range) => _poseRange = range;
 
     /// <summary>서버가 알려 준 11의 연결 상태. 연결이 없다가 생기면 보이는 동안 다시 읽고(§2.8 ②), 없어지면 받은 답을 잊는다(§2.7)</summary>
     public void SetLink(VishamosLink link)
@@ -160,7 +167,7 @@ public sealed class VishamosSpaceTab : UserControl
     {
         if (_poseForm != null || _config?.SpacePose == null || !IsConnected) return;
         var owner = FindForm();
-        using var form = new SpacePoseForm(spaceId, _config, json => SetRequested?.Invoke(json));
+        using var form = new SpacePoseForm(spaceId, _config, _poseRange, json => SetRequested?.Invoke(json), () => PoseRangeChanged?.Invoke());
         _poseForm = form;
         try { form.ShowDialog(owner); }
         finally { _poseForm = null; }

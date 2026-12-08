@@ -21,6 +21,7 @@ public sealed class AppSettings
     public ModuleSettings Vishamos { get; set; } = new();   // Path만 쓴다(명세 06 §2)
     public ObsSettings Obs { get; set; } = new();           // OBS 직접 연결(명세 08 §2). 비밀번호는 .env
     public List<PresetSetting> Presets { get; set; } = new();   // 프리셋 목록(명세 10 §3.4a)
+    public PoseRangeSettings PoseRange { get; set; } = new();   // 공간 위치 창의 슬라이더 범위(명세 12 §2.4b)
 
     static readonly string Dir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VishaSTD", "controller");
@@ -61,6 +62,8 @@ public sealed class AppSettings
                 foreach (var p in s.Presets) p.Keys = p.Keys?.Where(PresetKey.IsValid).ToList();   // 깨진 키 줄은 버린다(명세 10 §1.4)
                 s.Obs.Scenes = s.Obs.Scenes?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value) ?? new();
                 if (string.IsNullOrWhiteSpace(s.Obs.Url) || !TryParseServerUrl(s.Obs.Url, out _)) s.Obs.Url = ObsSettings.DefaultUrl;
+                s.PoseRange ??= new();
+                s.PoseRange.Normalize();
                 s.Vishamos.Path ??= "";   // "Path": null이면 Refresh마다 예외가 나지 않게
                 return s;
             }
@@ -199,6 +202,40 @@ public sealed class ObsSceneSetting
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
     public ObsSceneKind Kind { get; set; } = ObsSceneKind.General;
     public string? Watch { get; set; }       // 종류가 게임일 때 고른 감시 장면의 sceneUuid
+}
+
+/// <summary>공간 위치 창의 x·y·z 슬라이더 범위(명세 12 §2.4b). 모든 공간에 같이 쓴다.</summary>
+public sealed class PoseRangeSettings
+{
+    public AxisRange X { get; set; } = DefaultX();
+    public AxisRange Y { get; set; } = DefaultY();
+    public AxisRange Z { get; set; } = DefaultZ();
+
+    static AxisRange DefaultX() => new() { Min = -3, Max = 3 };
+    static AxisRange DefaultY() => new() { Min = 0, Max = 3 };
+    static AxisRange DefaultZ() => new() { Min = -10, Max = 0 };
+
+    /// <summary>파일에서 읽은 범위가 없거나 틀리면 그 축만 기본값으로 바꾼다</summary>
+    public void Normalize()
+    {
+        if (!AxisRange.IsValid(X)) X = DefaultX();
+        if (!AxisRange.IsValid(Y)) Y = DefaultY();
+        if (!AxisRange.IsValid(Z)) Z = DefaultZ();
+    }
+}
+
+/// <summary>슬라이더 한 축의 최소·최대(미터).</summary>
+public sealed class AxisRange
+{
+    /// <summary>위치 값의 한계(±미터). 숫자 칸과 같다(명세 12 §2.4)</summary>
+    public const decimal Limit = 10m;
+    /// <summary>최소와 최대의 가장 좁은 간격</summary>
+    public const decimal MinGap = 0.5m;
+
+    public decimal Min { get; set; }
+    public decimal Max { get; set; }
+
+    public static bool IsValid(AxisRange? r) => r != null && r.Min >= -Limit && r.Max <= Limit && r.Max - r.Min >= MinGap;
 }
 
 /// <summary>모듈 하나의 ⚙️ 설정.</summary>

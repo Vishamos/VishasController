@@ -34,16 +34,46 @@ public sealed class SpacePoseForm : Form
         }
     }
 
-    const int SendDelayMs = 150;   // 마지막 변경 뒤 이만큼 더 바뀌지 않으면 한 번 보낸다(§2.5)
-    const decimal PoseLimit = 10m;
+    /// <summary>슬라이더. TrackBar는 정수만 다루므로 값 ÷ 한 칸(step)으로 바꿔 쓴다</summary>
+    sealed class PoseSlider : TrackBar
+    {
+        readonly decimal _step;
+
+        public PoseSlider(decimal step)
+        {
+            _step = step;
+            AutoSize = false;
+            Size = new Size(280, 28);
+            TickStyle = TickStyle.None;
+            Anchor = AnchorStyles.Left;
+        }
+
+        public decimal Position => Value * _step;
+
+        public void SetLimits(decimal min, decimal max)
+        {
+            SetRange(ToTick(min), ToTick(max));
+            LargeChange = Math.Max(1, (Maximum - Minimum) / 20);
+        }
+
+        /// <summary>값 위치로 옮긴다. 범위 밖이면 끝에 붙는다(§2.4b)</summary>
+        public void MoveTo(decimal value) => Value = Math.Clamp(ToTick(value), Minimum, Maximum);
+
+        int ToTick(decimal value) => (int)Math.Round(value / _step);
+    }
+
+    const int SendIntervalMs = 150;   // 값이 계속 바뀌는 동안 이 간격으로 한 번씩 보낸다(§2.5)
     const decimal PoseStep = 0.05m;
 
     readonly string _spaceId;
     readonly Action<string> _send;
+    readonly PoseSlider _xSlider = new(PoseStep), _ySlider = new(PoseStep), _zSlider = new(PoseStep), _yawSlider = new(1);
+    readonly List<CommitBox> _rangeBoxes = new();   // 슬라이더 양옆의 최소·최대 칸
+    bool _rangeChanged;
     readonly CommitBox _x = PoseBox(), _y = PoseBox(), _z = PoseBox();
     readonly CommitBox _yaw = new WrapNumericUpDown { Minimum = -180, Maximum = 180, Increment = 5, DecimalPlaces = 0, Width = 60 };
     readonly Button _reset = new() { Text = "0으로", AutoSize = true };
-    readonly System.Windows.Forms.Timer _sendTimer = new() { Interval = SendDelayMs };   // 값이 바뀔 때만 돈다(상시 폴링 아님)
+    readonly System.Windows.Forms.Timer _sendTimer = new() { Interval = SendIntervalMs };   // 값이 바뀔 때만 돈다(상시 폴링 아님)
 
     bool _applying;   // 받은 값으로 칸을 맞추는 중이면 보내지 않는다(§2.5)
     bool _poseEnabled = true;   // 마지막 답에 space_pose가 있는지
@@ -51,12 +81,14 @@ public sealed class SpacePoseForm : Form
     int _unanswered;   // 보냈지만 config.get 답이 아직 안 온 위치 전송 수. 0보다 크면 위치 칸을 덮지 않는다(§2.6)
 
     static CommitBox PoseBox() =>
-        new() { Minimum = -PoseLimit, Maximum = PoseLimit, Increment = PoseStep, DecimalPlaces = 2, Width = 70 };
+        new() { Minimum = -AxisRange.Limit, Maximum = AxisRange.Limit, Increment = PoseStep, DecimalPlaces = 2, Width = 70 };
 
     /// <param name="spaceId">위치를 조정할 지금 공간 id</param>
     /// <param name="config">창을 열 때의 config.get 답(space_pose가 있어야 한다)</param>
+    /// <param name="range">슬라이더 범위. 창에서 고치면 이 객체를 바로 바꾼다</param>
     /// <param name="send">config.set으로 보낼 JSON 객체를 받는 쪽</param>
-    public SpacePoseForm(string spaceId, VishamosConfig config, Action<string> send)
+    /// <param name="saveRange">범위를 고쳤으면 닫을 때 한 번 부른다(설정 저장)</param>
+    public SpacePoseForm(string spaceId, VishamosConfig config, PoseRangeSettings range, Action<string> send, Action saveRange)
     {
         _spaceId = spaceId;
         _send = send;
@@ -70,11 +102,13 @@ public sealed class SpacePoseForm : Form
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Padding = new Padding(9);
 
-        var fields = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Dock = DockStyle.Fill };
-        AddPoseField(fields, "x", _x);
-        AddPoseField(fields, "y", _y);
-        AddPoseField(fields, "z", _z);
-        AddPoseField(fields, "yaw", _yaw);
+        // 줄마다: 이름 | 최소 | 슬라이더 | 최대 | 값
+        var fields = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 5, Dock = DockStyle.Fill };
+        AddAxisRow(fields, "x", _xSlider, _x, range.X);
+        AddAxisRow(fields, "y", _ySlider, _y, range.Y);
+        AddAxisRow(fields, "z", _zSlider, _z, range.Z);
+        _yawSlider.SetLimits(_yaw.Minimum, _yaw.Maximum);
+        AddRow(fields, "yaw", RangeLabel("-180"), _yawSlider, RangeLabel("180"), _yaw);
 
         var close = new Button { Text = "닫기", AutoSize = true, DialogResult = DialogResult.Cancel, Anchor = AnchorStyles.Right };
         CancelButton = close;   // Esc도 닫기
@@ -89,14 +123,17 @@ public sealed class SpacePoseForm : Form
         root.Controls.Add(fields);
         root.Controls.Add(buttons);
         Controls.Add(root);
+        ActiveControl = _xSlider;   // 열자마자 휠을 굴려 최소 칸이 바뀌지 않게
 
-        foreach (var box in new[] { _x, _y, _z, _yaw })
+        foreach (var (slider, box) in new[] { (_xSlider, _x), (_ySlider, _y), (_zSlider, _z), (_yawSlider, _yaw) })
+        {
+            slider.Scroll += (_, _) => box.Value = slider.Position;   // Scroll은 사용자가 움직일 때만 온다
             box.ValueChanged += (_, _) =>
             {
-                if (_applying) return;
-                _sendTimer.Stop();   // 150ms 안에 또 바뀌면 다시 센다(§2.5)
-                _sendTimer.Start();
+                slider.MoveTo(box.Value);
+                if (!_applying) _sendTimer.Start();   // 이미 돌고 있으면 그대로 둬, 끄는 중에도 150ms마다 보낸다(§2.5)
             };
+        }
         _sendTimer.Tick += (_, _) =>
         {
             _sendTimer.Stop();
@@ -113,6 +150,7 @@ public sealed class SpacePoseForm : Form
         // 닫기·Esc·X 모두 여기를 지난다: 입력 중인 값을 확정하고 기다리는 위치를 바로 보낸다(§2.4a)
         FormClosing += (_, _) =>
         {
+            foreach (var box in _rangeBoxes) box.Commit();
             if (_noSend) return;
             foreach (var box in new[] { _x, _y, _z, _yaw }) box.Commit();
             if (_sendTimer.Enabled)
@@ -121,16 +159,58 @@ public sealed class SpacePoseForm : Form
                 SendPose();
             }
         };
+        FormClosed += (_, _) => { if (_rangeChanged) saveRange(); };   // 저장 실패 창이 위치 보내기를 막지 않게 닫은 뒤에
         Disposed += (_, _) => _sendTimer.Dispose();
 
         ApplyConfig(config);
     }
 
-    static void AddPoseField(FlowLayoutPanel panel, string label, NumericUpDown box)
+    /// <summary>x·y·z 한 줄. 최소·최대 칸은 슬라이더 범위만 바꾸고 위치 값은 건드리지 않는다(§2.4b)</summary>
+    void AddAxisRow(TableLayoutPanel panel, string label, PoseSlider slider, CommitBox box, AxisRange range)
     {
-        panel.Controls.Add(new Label { Text = label, AutoSize = true, Margin = new Padding(6, 6, 2, 3) });
+        var min = RangeBox(range.Min);
+        var max = RangeBox(range.Max);
+        void Apply()
+        {
+            // 최소가 최대를 넘지 못하게 서로의 한계를 맞춘다
+            min.Maximum = max.Value - AxisRange.MinGap;
+            max.Minimum = min.Value + AxisRange.MinGap;
+            slider.SetLimits(min.Value, max.Value);
+            slider.MoveTo(box.Value);
+        }
+        Apply();
+        void OnChanged(object? sender, EventArgs e)
+        {
+            Apply();
+            range.Min = min.Value;
+            range.Max = max.Value;
+            _rangeChanged = true;
+        }
+        min.ValueChanged += OnChanged;
+        max.ValueChanged += OnChanged;
+        _rangeBoxes.Add(min);
+        _rangeBoxes.Add(max);
+        AddRow(panel, label, min, slider, max, box);
+    }
+
+    static void AddRow(TableLayoutPanel panel, string label, Control min, PoseSlider slider, Control max, CommitBox box)
+    {
+        box.Anchor = AnchorStyles.Left;
+        panel.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left });
+        panel.Controls.Add(min);
+        panel.Controls.Add(slider);
+        panel.Controls.Add(max);
         panel.Controls.Add(box);
     }
+
+    static CommitBox RangeBox(decimal value) =>
+        new()
+        {
+            Minimum = -AxisRange.Limit, Maximum = AxisRange.Limit, Increment = AxisRange.MinGap, DecimalPlaces = 1,
+            Value = value, Width = 56, Anchor = AnchorStyles.Left,
+        };
+
+    static Label RangeLabel(string text) => new() { Text = text, AutoSize = true, Anchor = AnchorStyles.None };
 
     /// <summary>연결이 끊겨 닫는다. 기다리던 위치는 보내지 않는다(§2.4a)</summary>
     public void CloseWithoutSending()
@@ -157,7 +237,8 @@ public sealed class SpacePoseForm : Form
                 _z.Value = Clamp(pose.Z, _z.Minimum, _z.Maximum);
                 var yaw = (decimal)Math.Round(pose.Yaw);
                 yaw = ((yaw + 180m) % 360m + 360m) % 360m - 180m;   // −180∼180으로 감는다
-                _yaw.Value = yaw;
+                // 180과 −180은 같은 방향이다. 그대로 넣으면 180까지 끈 슬라이더가 반대쪽 끝으로 튄다
+                if ((yaw - _yaw.Value) % 360m != 0) _yaw.Value = yaw;
             }
             finally { _applying = false; }
         }
@@ -165,6 +246,7 @@ public sealed class SpacePoseForm : Form
         // 답에 space_pose가 없으면 위치 칸과 "0으로" 비활성(§2.7)
         _poseEnabled = config.SpacePose != null;
         _x.Enabled = _y.Enabled = _z.Enabled = _yaw.Enabled = _reset.Enabled = _poseEnabled;
+        _xSlider.Enabled = _ySlider.Enabled = _zSlider.Enabled = _yawSlider.Enabled = _poseEnabled;
     }
 
     static decimal Clamp(double v, decimal min, decimal max) => (decimal)Math.Clamp(v, (double)min, (double)max);

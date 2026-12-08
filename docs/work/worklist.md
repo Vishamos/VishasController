@@ -7,7 +7,7 @@
 - 다음: #17 확인 결과 반영 → 실사용 확인 뒤 Vishamos에 옛 키 정리 이슈(10 §4.4). security 450a269까지 통과(2026-12-07, 낮음 2건은 그대로 둠. f0817c4·6bf4aa9는 실행 조건에 해당 없음)
 
 ## 영역
-Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-5, Net-12, UI-16, Mod-37, Admin-5, Proc-6, Test-2
+Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-5, Net-12, UI-16, Mod-38, Admin-5, Proc-6, Test-2
 
 ## Net. 서버 접속
 - [ ] Net-4 [P2] 옛 위치(AppData Roaming) 설정 파일 정리 시점 정하기 — 기획: 없음(security 점검) / 명세: 06 §1 / 보안: UI-7 점검(보고서 파일 없음)
