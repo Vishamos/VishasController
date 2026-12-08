@@ -28,7 +28,11 @@ public sealed class ModuleRow : TableLayoutPanel
     readonly Font _iconFont;
     readonly Button _run;
     readonly Button? _refresh;
+    CheckBox? _toggle;
     readonly ToolTip _toolTip = new();
+
+    /// <summary>▶️/⏹️를 눌렀을 때. 모양은 바뀌지 않는다(SetToggle로 맞춘다)</summary>
+    public event Action? ToggleClicked;
 
     /// <summary>⚙️를 눌렀을 때</summary>
     public event Action? SettingsClicked;
@@ -78,8 +82,10 @@ public sealed class ModuleRow : TableLayoutPanel
         buttons.Controls.Add(run);
         if (hasToggle)
         {
-            var toggle = new CheckBox { Text = ToggleOff, Font = _iconFont, Appearance = Appearance.Button, TextAlign = ContentAlignment.MiddleCenter, Size = buttonSize, Enabled = false };
+            // AutoCheck를 끄면 눌러도 모양이 바뀌지 않는다. 모양은 SetToggle로 답이 온 값에 맞춘다(명세 05 §6.3)
+            var toggle = _toggle = new CheckBox { Text = ToggleOff, Font = _iconFont, Appearance = Appearance.Button, TextAlign = ContentAlignment.MiddleCenter, Size = buttonSize, Enabled = false, AutoCheck = false };
             _toolTip.SetToolTip(toggle, "기능 켜기");
+            toggle.Click += (_, _) => ToggleClicked?.Invoke();
             toggle.CheckedChanged += (_, _) =>
             {
                 toggle.Text = toggle.Checked ? ToggleOn : ToggleOff;
@@ -110,6 +116,14 @@ public sealed class ModuleRow : TableLayoutPanel
 
     /// <summary>⏻를 누를 수 있게 하거나 막는다.</summary>
     public void SetRunEnabled(bool enabled) => _run.Enabled = enabled;
+
+    /// <summary>▶️/⏹️ 모양(on이면 ⏹️)과 활성 여부를 바꾼다(▶️가 있는 줄만, 명세 05 §6.2).</summary>
+    public void SetToggle(bool on, bool enabled)
+    {
+        if (_toggle == null) return;
+        _toggle.Checked = on;
+        _toggle.Enabled = enabled;
+    }
 
     /// <summary>⟳를 누를 수 있게 하거나 막는다(⟳가 있는 줄만).</summary>
     public void SetRefreshEnabled(bool enabled)

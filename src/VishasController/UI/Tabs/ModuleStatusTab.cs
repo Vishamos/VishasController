@@ -19,6 +19,9 @@ public sealed class ModuleStatusTab : UserControl
     /// <summary>모듈 줄의 ⏻를 눌렀을 때</summary>
     public event Action<Module>? RunClicked;
 
+    /// <summary>모듈 줄의 ▶️/⏹️를 눌렀을 때</summary>
+    public event Action<Module>? ToggleClicked;
+
     public ModuleStatusTab()
     {
         Padding = new Padding(6);
@@ -38,6 +41,7 @@ public sealed class ModuleStatusTab : UserControl
         var row = new ModuleRow(module, hasToggle, dot) { Dock = DockStyle.Top };
         row.SettingsClicked += () => SettingsClicked?.Invoke(module);
         row.RunClicked += () => RunClicked?.Invoke(module);
+        row.ToggleClicked += () => ToggleClicked?.Invoke(module);
         Controls.Add(row);
         row.BringToFront();   // Dock=Top은 나중에 넣은 것이 위로 가므로 순서를 맞춘다
         return row;
@@ -49,6 +53,9 @@ public sealed class ModuleStatusTab : UserControl
         _body.SetState(body, "");
         _face.SetState(face, "");
     }
+
+    /// <summary>바디 줄 ▶️/⏹️ 모양과 활성 여부를 바꾼다(명세 05 §6.2).</summary>
+    public void SetBodyToggle(bool on, bool enabled) => _body.SetToggle(on, enabled);
 
     /// <summary>시냅스 줄의 점·상태 글자·⏻를 바꾸고, 등록 여부에 따라 바디·페이스 줄을 보이거나 숨긴다.</summary>
     public void SetSynapse(Health health, string text, bool registered, bool runEnabled)

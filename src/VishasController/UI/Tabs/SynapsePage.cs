@@ -14,6 +14,9 @@ public sealed class SynapsePage : UserControl
     /// <summary>상태 하위 탭 모듈 줄의 ⏻를 눌렀을 때</summary>
     public event Action<Module>? RunClicked;
 
+    /// <summary>상태 하위 탭 모듈 줄의 ▶️/⏹️를 눌렀을 때</summary>
+    public event Action<Module>? ToggleClicked;
+
     /// <summary>프리셋 하위 탭 줄의 ⚙️를 눌렀을 때</summary>
     public event Action<PresetSetting>? PresetEditClicked;
 
@@ -36,6 +39,7 @@ public sealed class SynapsePage : UserControl
 
         _status.SettingsClicked += m => SettingsClicked?.Invoke(m);
         _status.RunClicked += m => RunClicked?.Invoke(m);
+        _status.ToggleClicked += m => ToggleClicked?.Invoke(m);
         _presets.EditClicked += p => PresetEditClicked?.Invoke(p);
         _presets.KeyEditClicked += p => PresetKeyEditClicked?.Invoke(p);
         _presets.ApplyClicked += p => PresetApplyClicked?.Invoke(p);
@@ -56,6 +60,9 @@ public sealed class SynapsePage : UserControl
 
     /// <summary>상태 하위 탭의 바디·페이스 줄 점을 바꾼다.</summary>
     public void SetDevices(Health body, Health face) => _status.SetDevices(body, face);
+
+    /// <summary>상태 하위 탭의 바디 줄 ▶️/⏹️를 바꾼다.</summary>
+    public void SetBodyToggle(bool on, bool enabled) => _status.SetBodyToggle(on, enabled);
 
     /// <summary>상태 하위 탭의 시냅스 줄과 바디·페이스 줄 표시를 바꾼다.</summary>
     public void SetSynapse(Health health, string text, bool registered, bool runEnabled) =>

@@ -67,6 +67,13 @@ public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeou
     string? Character = null, string? Outfit = null, string? Space = null, VishamosSpacePose? SpacePose = null, string? Motion = null,
     bool WeaponPresent = false, string? Weapon = null, bool SubWeaponPresent = false, string? SubWeapon = null);
 
+/// <summary>
+/// 바디 config.get 답(Body 규약 §6.2). 키가 없거나 형식이 틀리면 null(그 칸은 비활성, 명세 05 §6.2).
+/// 카메라 값은 컨트롤러가 쓰지 않아 읽지 않는다.
+/// </summary>
+public sealed record BodyConfig(double? ReconnectSec, double? RegisterTimeoutSec, double? DisconnectPauseMin, double? SeatRadiusM,
+    bool? TrackingEnabled, bool? RootCalibrate);
+
 /// <summary>config.get 답의 space_pose(규약 §2): 지금 공간 안 캐릭터 위치(미터)와 Y축 회전(도). 네 값이 모두 숫자일 때만 만든다.</summary>
 public sealed record VishamosSpacePose(double X, double Y, double Z, double Yaw);
 
@@ -257,6 +264,24 @@ public static class MessageParser
             GetString(data, "motion") is var motion && motion is VishamosMotion.Tracking or VishamosMotion.Animator ? motion : null,
             WeaponKey(data, "weapon", out var weapon), weapon,
             WeaponKey(data, "sub_weapon", out var subWeapon), subWeapon);
+    }
+
+    /// <summary>바디 설정 키(Body 규약 §6.2). 재접속 간격·등록 대기는 비샤모스와 같은 키 이름이다.</summary>
+    public const string DisconnectPauseMinKey = "disconnect_pause_min";
+    public const string SeatRadiusMKey = "seat_radius_m";
+    public const string TrackingEnabledKey = "tracking_enabled";
+    public const string RootCalibrateKey = "root_calibrate";
+
+    /// <summary>바디의 config.get 답(from 31). 키가 없거나 형식이 틀리면 null.</summary>
+    public static BodyConfig ParseBodyConfig(JsonElement data)
+    {
+        double? Number(string key) =>
+            data.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) ? d : null;
+        bool? Flag(string key) =>
+            data.TryGetProperty(key, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False) ? v.GetBoolean() : null;
+
+        return new BodyConfig(Number(ReconnectSecKey), Number(RegisterTimeoutSecKey), Number(DisconnectPauseMinKey), Number(SeatRadiusMKey),
+            Flag(TrackingEnabledKey), Flag(RootCalibrateKey));
     }
 
     /// <summary>weapon·sub_weapon 키: 문자열이면 값, null이면 맨손·없음(값 null). 있으면 true, 키가 없거나 다른 형식이면 false(명세 11 §1.4a)</summary>

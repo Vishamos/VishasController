@@ -47,6 +47,8 @@ public sealed class TrayContext : ApplicationContext
     bool _exiting;
     ModuleSettingsForm? _synapseDialog;   // 열려 있는 시냅스 ⚙️ 창(서버 설정 답을 넣을 곳)
     ModuleSettingsForm? _vishamosDialog;  // 열려 있는 비샤모스 ⚙ 창(config.get 답을 넣을 곳)
+    ModuleSettingsForm? _bodyDialog;      // 열려 있는 바디 ⚙️ 창(config.get 답과 다시 재기 상태를 넣을 곳)
+    readonly BodyControl _bodyControl;    // 바디 ▶️/⏹️·다시 재기 상태(명세 05 §6)
     bool _shutdownSent;                   // server.shutdown을 보냈고 아직 끊기지 않음
     string? _phaseText;                   // 등록 전 시냅스 줄에 연결 글자 대신 보일 서버 상태(예: "서버 꺼짐", 명세 03 §2.9)
     Health _phaseHealth;
@@ -65,6 +67,10 @@ public sealed class TrayContext : ApplicationContext
         _mainForm = new MainForm();
         _mainForm.ModuleSettingsRequested += OpenModuleSettings;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        _bodyControl = new BodyControl(SendBodySetAsync, (text, level) => _mainForm.AddLog(Module.Body, text, level));
+        _bodyControl.Changed += OnBodyChanged;
+        _bodyControl.ConfigRequested += () => _ = SendBodyAsync(c => c.RequestBodyConfigAsync());   // 31이 연결되면 값을 받는다(명세 05 §6.1)
+        _mainForm.ModuleToggleRequested += m => { if (m == Module.Body) _ = _bodyControl.ToggleAsync(); };   // 페이스 ▶️는 Mod-1
         _server = new ServerProcess(_ui);
         _server.Exited += OnServerExited;
         _vishamosProcess = new ServerProcess(_ui);
@@ -657,6 +663,8 @@ public sealed class TrayContext : ApplicationContext
         _client.ServerError += OnServerError;
         _client.VishamosLogReceived += _mainForm.AddVishamosLog;
         _client.VishamosConfigReceived += OnVishamosConfig;
+        _client.BodyLogReceived += OnBodyLog;
+        _client.BodyConfigReceived += OnBodyConfig;
         _client.VishamosCharactersReceived += OnVishamosCharacters;
         _client.VishamosSpacesReceived += OnVishamosSpaces;
         _client.ClientListReceived += OnClientList;
@@ -684,6 +692,49 @@ public sealed class TrayContext : ApplicationContext
         if (_vishamosDialog == null) return;
         _vishamosDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
         _vishamosDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);
+    }
+
+    /// <summary>바디 로그(from 31)를 로그 탭 "바디"에 넣는다. 풍선은 없다(명세 05 §6.7). 결과 로그는 다시 재기 안내 글자에도 쓴다(§6.5)</summary>
+    void OnBodyLog(DeviceLog log)
+    {
+        _mainForm.AddLog(Module.Body, log.Text, log.Level, log.Time.LocalDateTime);
+        _bodyControl.OnLog(log.Message);
+    }
+
+    void OnBodyConfig(BodyConfig config)
+    {
+        _bodyControl.OnConfig(config);
+        if (_bodyDialog == null) return;
+        // 답에 키가 없거나 범위 밖이면 그 칸은 비활성이 된다(명세 05 §6.2). 고치던 칸은 덮지 않는다(§1.7a)
+        _bodyDialog.SetDeviceValue(MessageParser.SeatRadiusMKey, config.SeatRadiusM);
+        _bodyDialog.SetDeviceValue(MessageParser.DisconnectPauseMinKey, config.DisconnectPauseMin);
+        _bodyDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
+        _bodyDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);
+    }
+
+    /// <summary>바디 상태가 바뀌었을 때: 줄의 ▶️/⏹️와 열려 있는 ⚙️ 창의 다시 재기 버튼을 맞춘다</summary>
+    void OnBodyChanged()
+    {
+        _mainForm.SetBodyToggle(_bodyControl.ToggleOn, _bodyControl.ToggleEnabled);
+        _bodyDialog?.SetCalibration(_bodyControl.CalibrateEnabled, _bodyControl.CalibrateText);
+    }
+
+    bool BodyLinked() => _client != null && _link == LinkState.Registered && DeviceState(SynapseClient.BodySignature) != null;
+
+    /// <summary>바디에 config.get·config.set을 보낸다. 31 연결이 없으면 보내지 않는다(명세 05 §6.1)</summary>
+    async Task SendBodyAsync(Func<SynapseClient, Task<bool>> send)
+    {
+        if (!BodyLinked()) return;
+        _lastVishamosSend = Environment.TickCount64;   // 11·31 공통: 보낸 직후의 404를 로그에 남기지 않는다
+        if (!await send(_client!)) _mainForm.AddLog(Module.Body, "바디 설정 요청을 보내지 못함", LogLevel.Warn);
+    }
+
+    /// <summary>BodyControl이 쓰는 config.set 보내기. 실패는 BodyControl이 로그에 남기므로 여기서는 결과만 돌려준다</summary>
+    Task<bool> SendBodySetAsync(string dataJson)
+    {
+        if (!BodyLinked()) return Task.FromResult(false);
+        _lastVishamosSend = Environment.TickCount64;
+        return _client!.SetBodyConfigAsync(dataJson);
     }
 
     void OnVishamosCharacters(IReadOnlyList<VishamosCharacter> list)
@@ -727,6 +778,8 @@ public sealed class TrayContext : ApplicationContext
             old.ServerError -= OnServerError;
             old.VishamosLogReceived -= _mainForm.AddVishamosLog;
             old.VishamosConfigReceived -= OnVishamosConfig;
+            old.BodyLogReceived -= OnBodyLog;
+            old.BodyConfigReceived -= OnBodyConfig;
             old.VishamosCharactersReceived -= OnVishamosCharacters;
             old.VishamosSpacesReceived -= OnVishamosSpaces;
             old.ClientListReceived -= OnClientList;
@@ -1188,6 +1241,10 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.SetChzzk(chzzkTabHealth);
 
         _mainForm.SetDevices(DeviceHealth(SynapseClient.BodySignature), DeviceHealth(SynapseClient.FaceSignature));
+        // 바디: 연결이 생기면 값을 받고, 없어지면 받은 값을 버린다. 열려 있는 ⚙️ 창은 칸을 막는다(명세 05 §6.1, §1.7)
+        var bodyLinked = BodyLinked();
+        _bodyControl.SetLinked(bodyLinked);
+        _bodyDialog?.SetDeviceLinked(bodyLinked);
         var vishamosLink = VishamosLinkState();
         _mainForm.SetVishamosLink(vishamosLink, _devices.Values.Count(d => d.Signature == SynapseClient.VishamosSignature));
         // ⏻ 실행: 경로가 쓸 수 있고, 11이 연결돼 있지 않고, 띄운 프로세스가 살아 있지 않을 때만(명세 05 §1.10)
@@ -1268,9 +1325,10 @@ public sealed class TrayContext : ApplicationContext
             var current = _settings.ModuleOf(module);
             bool isSynapse = module == Module.Synapse;
             bool isVishamos = module == Module.Vishamos;
+            bool isBody = module == Module.Body;
             bool vishamosLinked = VishamosLinkState() is VishamosLink.Connected or VishamosLink.Delay;
             using var dlg = new ModuleSettingsForm(module, current, isSynapse ? _settings.ServerUrl : null,
-                isVishamos ? vishamosLinked : _link == LinkState.Registered);
+                isVishamos ? vishamosLinked : isBody ? BodyLinked() : _link == LinkState.Registered);
             DialogResult result;
             if (isSynapse)
             {
@@ -1286,6 +1344,16 @@ public sealed class TrayContext : ApplicationContext
                 try { result = dlg.ShowDialog(_mainForm); }
                 finally { _vishamosDialog = null; }
             }
+            else if (isBody)
+            {
+                _bodyDialog = dlg;
+                dlg.CalibrateClicked += () => _ = _bodyControl.CalibrateAsync();   // [확인]과 상관없이 바로 보낸다(명세 05 §6.4)
+                _bodyControl.ResetResult();   // 지난 결과 글자는 지우고 시작한다
+                OnBodyChanged();
+                _ = SendBodyAsync(c => c.RequestBodyConfigAsync());   // 창을 열 때 값을 받는다(명세 05 §6.1). 연결이 없으면 보내지 않는다
+                try { result = dlg.ShowDialog(_mainForm); }
+                finally { _bodyDialog = null; }
+            }
             else result = dlg.ShowDialog(_mainForm);
             if (result != DialogResult.OK) return;
 
@@ -1298,6 +1366,12 @@ public sealed class TrayContext : ApplicationContext
             {
                 var data = JsonSerializer.Serialize(changed);
                 await SendVishamosAsync(c => c.SetVishamosConfigAsync(data));
+            }
+
+            if (isBody && changed.Count > 0)
+            {
+                var bodyData = JsonSerializer.Serialize(changed);
+                await SendBodyAsync(c => c.SetBodyConfigAsync(bodyData));
             }
 
             current.Path = dlg.ExecutablePath;
@@ -1333,6 +1407,7 @@ public sealed class TrayContext : ApplicationContext
         if (_exiting) return;
         _exiting = true;
         _balloonTimer.Stop();
+        _bodyControl.Dispose();   // 대기 중인 타이머를 멈춘다
         await _detect.StopAsync();   // 대기 상태를 보낼 수 있게 서버 연결보다 먼저 멈춘다
         if (_client != null) await _client.StopAsync();
         await _obs.StopAsync();

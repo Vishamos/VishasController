@@ -27,6 +27,9 @@ public sealed class MainForm : Form
     /// <summary>모듈 줄의 ⏻를 눌렀을 때</summary>
     public event Action<Module>? ModuleRunRequested;
 
+    /// <summary>모듈 줄의 ▶️/⏹️를 눌렀을 때</summary>
+    public event Action<Module>? ModuleToggleRequested;
+
     /// <summary>OBS 탭의 "⚙ 연결 설정"을 눌렀을 때</summary>
     public event Action? ObsSettingsRequested;
 
@@ -108,6 +111,7 @@ public sealed class MainForm : Form
         _vishamos.Settings.RunClicked += () => VishamosRunRequested?.Invoke();
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
         _synapse.RunClicked += m => ModuleRunRequested?.Invoke(m);
+        _synapse.ToggleClicked += m => ModuleToggleRequested?.Invoke(m);
         _synapse.PresetEditClicked += p => PresetEditRequested?.Invoke(p);
         _synapse.PresetKeyEditClicked += p => PresetKeyEditRequested?.Invoke(p);
         _synapse.PresetApplyClicked += p => PresetApplyRequested?.Invoke(p);
@@ -176,6 +180,9 @@ public sealed class MainForm : Form
 
     /// <summary>바디·페이스 줄 점을 바꾼다(명세 03 §2.6).</summary>
     public void SetDevices(Health body, Health face) => _synapse.SetDevices(body, face);
+
+    /// <summary>바디 줄 ▶️/⏹️ 모양과 활성 여부를 바꾼다(명세 05 §6.2).</summary>
+    public void SetBodyToggle(bool on, bool enabled) => _synapse.SetBodyToggle(on, enabled);
 
     /// <summary>비샤모스 연결 상태를 탭 점과 비샤모스 › 설정에 알린다(명세 03 §2.6, 명세 07 §1.2). connections는 11 연결 수(명세 07 §1.9).</summary>
     public void SetVishamosLink(VishamosLink link, int connections)

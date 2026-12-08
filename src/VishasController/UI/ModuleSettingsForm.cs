@@ -64,8 +64,29 @@ public sealed class ModuleSettingsForm : Form
             new(MessageParser.ReconnectSecKey, "재접속 간격(초)", 0.1m, 60m, 1, 0.5m),
             new(MessageParser.RegisterTimeoutSecKey, "등록 대기(초)", 0.1m, 60m, 1, 0.5m),
         ],
+        Module.Body =>
+        [
+            new(MessageParser.SeatRadiusMKey, "자리 반경(m, 0 = 끔)", 0, 5, 1, 0.1m),
+            new(MessageParser.DisconnectPauseMinKey, "서버 끊긴 뒤 멈출 때까지(분, 0 = 끔)", 0, 60, 1, 0.5m),
+            new(MessageParser.ReconnectSecKey, "재접속 간격(초)", 0.1m, 60m, 1, 0.5m),
+            new(MessageParser.RegisterTimeoutSecKey, "등록 대기(초)", 0.1m, 60m, 1, 0.5m),
+        ],
         _ => [],
     };
+
+    /// <summary>"기준 자세 다시 재기" 버튼을 눌렀을 때(바디만, 명세 05 §6.4). [확인]과 상관없이 바로 보낸다</summary>
+    public event Action? CalibrateClicked;
+
+    readonly Button? _calibrate;
+    readonly Label? _calibrateNote;
+
+    /// <summary>"기준 자세 다시 재기" 버튼의 활성 여부와 오른쪽 안내 글자(바디만, 명세 05 §6.5)</summary>
+    public void SetCalibration(bool enabled, string note)
+    {
+        if (_calibrate == null || _calibrateNote == null) return;
+        _calibrate.Enabled = enabled;
+        _calibrateNote.Text = note;
+    }
 
     /// <param name="serverUrl">시냅스면 지금 서버 주소, 다른 모듈은 null(입력칸 없음)</param>
     /// <param name="deviceLinked">받는 쪽이 연결돼 있는지(시냅스는 등록 🟢, 비샤모스는 11 연결). 기기 설정 칸을 쓸 수 있는지 정한다</param>
@@ -143,19 +164,34 @@ public sealed class ModuleSettingsForm : Form
             layout.Controls.Add(heading);
             layout.SetColumnSpan(heading, 2);
         }
+        bool inline = module == Module.Body;   // 바디만 이름표는 왼쪽, 숫자 칸은 오른쪽에 한 줄로(명세 05 §1.8)
         foreach (var field in fields)
         {
             var label = new Label { Text = field.Label, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+            if (inline) { label.MaximumSize = new Size(310, 0); label.Anchor = AnchorStyles.Left; }
             layout.Controls.Add(label);
-            layout.SetColumnSpan(label, 2);
+            if (!inline) layout.SetColumnSpan(label, 2);
             var box = new NumericUpDown
             {
                 Minimum = field.Min, Maximum = field.Max, DecimalPlaces = field.Decimals, Increment = field.Increment,
                 Width = 80, Enabled = false,
             };
             layout.Controls.Add(box);
-            layout.SetColumnSpan(box, 2);
+            if (!inline) layout.SetColumnSpan(box, 2);
             _deviceBoxes[field.Key] = new DeviceBox { Field = field, Box = box };
+        }
+
+        if (module == Module.Body)
+        {
+            // 기기 설정 칸 아래: 누르는 즉시 보내는 버튼과 상태 안내(명세 05 §6.4·§6.5)
+            _calibrate = new Button { Text = "기준 자세 다시 재기", AutoSize = true, Enabled = false, Margin = new Padding(3, 9, 3, 3) };
+            _calibrate.Click += (_, _) => CalibrateClicked?.Invoke();
+            _calibrateNote = new Label { AutoSize = true, Margin = new Padding(6, 15, 3, 3) };
+            var calibrateRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+            calibrateRow.Controls.Add(_calibrate);
+            calibrateRow.Controls.Add(_calibrateNote);
+            layout.Controls.Add(calibrateRow);
+            layout.SetColumnSpan(calibrateRow, 2);
         }
 
         if (module != Module.Vishamos)   // 비샤모스는 자동 실행이 없다(경로뿐)
@@ -219,8 +255,10 @@ public sealed class ModuleSettingsForm : Form
         }
         // 칸의 소수 자리로 맞춰 비교한다(받은 값이 자리보다 길어도 바뀐 것으로 보지 않게)
         var rounded = Math.Round((decimal)v, d.Field.Decimals);
+        // 사용자가 고친 칸(칸 값 ≠ 마지막으로 받은 값)은 덮지 않고 받은 값만 갱신한다(명세 05 §1.7a)
+        bool edited = d.Loaded is decimal previous && d.Box.Value != previous;
         d.Loaded = rounded;
-        d.Box.Value = rounded;
+        if (!edited) d.Box.Value = rounded;
         d.Box.Enabled = _deviceLinked;
     }
 

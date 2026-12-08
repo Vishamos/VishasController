@@ -29,6 +29,8 @@ public sealed class SynapseClient
     public event Action<int>? ServerConfigReceived;            // 서버 config.get 답의 ControllerShutdownMinutes
     public event Action<DeviceLog>? VishamosLogReceived;       // Vishamos 로그(from 11)
     public event Action<VishamosConfig>? VishamosConfigReceived;   // Vishamos config.get 답(from 11)
+    public event Action<DeviceLog>? BodyLogReceived;           // 바디 로그(from 31, 명세 05 §6.7)
+    public event Action<BodyConfig>? BodyConfigReceived;       // 바디 config.get 답(from 31)
     public event Action<IReadOnlyList<VishamosCharacter>>? VishamosCharactersReceived;   // Vishamos characters.get 답(from 11)
     public event Action<IReadOnlyList<VishamosSpace>>? VishamosSpacesReceived;   // Vishamos spaces.get 답(from 11)
     public event Action<IReadOnlyList<DeviceConn>>? ClientListReceived;   // 등록 직후 기기 연결 목록(규약 §5d)
@@ -200,6 +202,12 @@ public sealed class SynapseClient
     /// <summary>Vishamos에 설정(config.get)을 요청한다. 답은 VishamosConfigReceived로 온다.</summary>
     public Task<bool> RequestVishamosConfigAsync() => SendAsync(MessageParser.DeviceConfigGetJson(Signature, VishamosSignature));
 
+    /// <summary>바디에 설정(config.get)을 요청한다. 답은 BodyConfigReceived로 온다.</summary>
+    public Task<bool> RequestBodyConfigAsync() => SendAsync(MessageParser.DeviceConfigGetJson(Signature, BodySignature));
+
+    /// <summary>바디 설정을 바꾼다(config.set). dataJson은 바꿀 키만 담은 JSON 객체. 답은 config.get 형식으로 온다.</summary>
+    public Task<bool> SetBodyConfigAsync(string dataJson) => SendAsync(MessageParser.DeviceConfigSetJson(Signature, BodySignature, dataJson));
+
     /// <summary>Vishamos에 캐릭터 목록(characters.get)을 요청한다. 답은 VishamosCharactersReceived로 온다.</summary>
     public Task<bool> RequestVishamosCharactersAsync() => SendAsync(MessageParser.CharactersGetJson(Signature, VishamosSignature));
 
@@ -312,6 +320,11 @@ public sealed class SynapseClient
                             var dlog = MessageParser.ParseDeviceLog(data);
                             Post(() => VishamosLogReceived?.Invoke(dlog));
                         }
+                        else if (from == BodySignature)
+                        {
+                            var blog = MessageParser.ParseDeviceLog(data);
+                            Post(() => BodyLogReceived?.Invoke(blog));
+                        }
                     }
                     break;
 
@@ -325,6 +338,11 @@ public sealed class SynapseClient
                         {
                             var vconfig = MessageParser.ParseVishamosConfig(data);
                             Post(() => VishamosConfigReceived?.Invoke(vconfig));
+                        }
+                        else if (cfrom == BodySignature)
+                        {
+                            var bconfig = MessageParser.ParseBodyConfig(data);
+                            Post(() => BodyConfigReceived?.Invoke(bconfig));
                         }
                     }
                     break;
