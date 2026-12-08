@@ -67,7 +67,8 @@ public sealed class MainForm : Form
     public event Action<PresetSetting>? PresetKeyEditRequested;
     public event Action<string, string>? VishamosCharacterChosen;   // 캐릭터 목록에서 줄을 골랐을 때: 캐릭터 id, 움직임(명세 11 §1.2b)
     public event Action<string?, string?, bool>? VishamosWeaponChosen;   // 무기 목록에서 ▶를 눌렀을 때: 주무기, 보조무기(누른 뒤의 값), 주무기 쪽을 눌렀는지(명세 11 §1.4b)
-    public event Action<string>? VishamosSpaceChosen;   // 공간 목록에서 ▶를 눌렀을 때(명세 12 §2.3)
+    public event Action<string>? VishamosOutfitChosen;   // 의상 목록에서 ▶를 눌렀을 때(명세 11 §1.4f)
+    public event Action<string>? VishamosSpaceChosen;  // 공간 목록에서 ▶를 눌렀을 때(명세 12 §2.3)
     public event Action? PoseRangeChanged;   // 위치 창에서 슬라이더 범위를 고쳤을 때(명세 12 §2.4b)
 
     public MainForm()
@@ -98,6 +99,7 @@ public sealed class MainForm : Form
         _vishamos.Character.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Character.CharacterChosen += (id, motion) => VishamosCharacterChosen?.Invoke(id, motion);
         _vishamos.Character.WeaponChosen += (weapon, sub, main) => VishamosWeaponChosen?.Invoke(weapon, sub, main);
+        _vishamos.Character.OutfitChosen += id => VishamosOutfitChosen?.Invoke(id);
         _vishamos.Space.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Space.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
         _vishamos.Space.SpaceChosen += id => VishamosSpaceChosen?.Invoke(id);

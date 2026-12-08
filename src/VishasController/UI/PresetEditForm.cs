@@ -20,8 +20,8 @@ public sealed class PresetEditForm : Form
         public override string ToString() => Id == "" ? "(없음)" : Id;
     }
 
-    /// <summary>무기 항목. Value는 weapon·sub_weapon에 넣을 값(null은 맨손·없음)</summary>
-    sealed record WeaponChoice(string? Value, string Text)
+    /// <summary>무기 항목. Value는 weapon·sub_weapon에 넣을 값(null은 맨손·없음). Keep이면 "(바꾸지 않음)"(명세 10 §1.3e)</summary>
+    sealed record WeaponChoice(string? Value, string Text, bool Keep = false)
     {
         public override string ToString() => Text;
     }
@@ -39,10 +39,10 @@ public sealed class PresetEditForm : Form
     readonly IReadOnlyList<ObsSceneInfo> _watchers;
     readonly string _initialSceneUuid;
     readonly string _initialWatchUuid;
-    readonly ComboBox _outfit = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
+    readonly ComboBox _outfit = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly bool _showOutfit;   // 모든 캐릭터의 outfits가 비어 있으면 의상 칸을 숨기고 저장된 값은 그대로 둔다(명세 10 §3.4b)
     readonly ComboBox _space = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-    const string NoSpace = "(바꾸지 않음)";   // 공간 칸의 빈 값 항목(명세 10 §3.4)
+    const string NoChange = "(바꾸지 않음)";   // 감시 장면·무기·의상·공간 칸의 맨 위 항목(명세 10 §3.4)
     readonly IReadOnlyList<VishamosCharacter> _characters;
     bool _filling;   // 칸을 채우는 동안 바뀜 이벤트를 무시
 
@@ -103,7 +103,6 @@ public sealed class PresetEditForm : Form
         if (preset != null)
         {
             _name.Text = preset.Name;
-            _outfit.Text = preset.Outfit;
             _start.Checked = preset.Start;
         }
 
@@ -116,16 +115,16 @@ public sealed class PresetEditForm : Form
         _motion.Controls.Add(_tracking);
         _motion.Controls.Add(_animator);
         _filling = true;
-        RefreshOutfits();
+        RefreshOutfits(preset?.Outfit ?? "", keepUnknown: true);
         RefreshMotion(VishamosMotion.Normalize(preset?.Motion));
-        RefreshWeapons(preset?.Weapon, preset?.SubWeapon, keepUnknown: true);
+        RefreshWeapons(preset?.KeepWeapon ?? false, preset?.Weapon, preset?.SubWeapon, keepUnknown: true);
         _filling = false;
         _body.SelectedIndexChanged += (_, _) =>
         {
             _filling = true;
-            RefreshOutfits();
+            RefreshOutfits(SelectedOutfit, keepUnknown: false);   // 새 체형에 없는 의상은 "(바꾸지 않음)"(명세 10 §3.4c)
             RefreshMotion(_animator.Checked ? VishamosMotion.Animator : VishamosMotion.Tracking);
-            RefreshWeapons(SelectedValue(_main), SelectedValue(_sub), keepUnknown: false);   // 새 체형에 없는 무기는 맨손·없음(명세 10 §3.4c)
+            RefreshWeapons(KeepWeapon, SelectedValue(_main),SelectedValue(_sub), keepUnknown: false);   // 새 체형에 없는 무기는 맨손·없음(명세 10 §3.4c)
             _filling = false;
         };
         _main.SelectedIndexChanged += (_, _) =>
@@ -136,11 +135,11 @@ public sealed class PresetEditForm : Form
             _filling = false;
         };
 
-        _space.Items.Add(NoSpace);
+        _space.Items.Add(NoChange);
         foreach (var s in spaces ?? []) _space.Items.Add(s.Id);
         var wantSpace = preset?.Space ?? "";
         if (wantSpace != "" && !_space.Items.Contains(wantSpace)) _space.Items.Add(wantSpace);
-        _space.SelectedItem = wantSpace == "" ? NoSpace : wantSpace;
+        _space.SelectedItem = wantSpace == "" ? NoChange : wantSpace;
 
         AddRow(layout, "이름", _name);
         AddRow(layout, "OBS 장면", _scene);
@@ -198,7 +197,7 @@ public sealed class PresetEditForm : Form
         _watch.Items.Clear();
         var uuid = (_scene.SelectedItem as SceneChoice)?.Uuid ?? "";
         _watch.Enabled = IsGameScene(uuid);
-        _watch.Items.Add(new SceneChoice("", "(바꾸지 않음)"));
+        _watch.Items.Add(new SceneChoice("", NoChange));
         var wanted = "";
         if (_watch.Enabled)
         {
@@ -218,6 +217,12 @@ public sealed class PresetEditForm : Form
 
     static string? SelectedValue(ComboBox box) => (box.SelectedItem as WeaponChoice)?.Value;
 
+    /// <summary>주무기 칸이 "(바꾸지 않음)"인지. 주무기와 보조무기를 함께 바꾸지 않는다(명세 10 §1.3e)</summary>
+    bool KeepWeapon => _main.SelectedItem is WeaponChoice { Keep: true };
+
+    /// <summary>고른 의상 id. "(바꾸지 않음)"이면 ""</summary>
+    string SelectedOutfit => _outfit.SelectedItem is string id && id != NoChange ? id : "";
+
     /// <summary>고른 체형이 지원하지 않는 움직임은 끄고 지원하는 쪽을 고른다. 체형이 비었거나 목록에 없으면 둘 다 켠다(명세 10 §3.4c)</summary>
     void RefreshMotion(string wanted)
     {
@@ -229,35 +234,46 @@ public sealed class PresetEditForm : Form
         _animator.Checked = motion == VishamosMotion.Animator;
     }
 
-    /// <summary>고른 체형의 의상 목록으로 바꾼다. 입력한 의상 글자는 유지한다</summary>
-    void RefreshOutfits()
+    /// <summary>고른 체형의 의상 목록으로 바꾼다. 맨 위는 "(바꾸지 않음)". 목록에 없는 값은 keepUnknown이거나 체형을 모를 때만 항목으로 더해 유지한다(명세 10 §3.4c)</summary>
+    void RefreshOutfits(string want, bool keepUnknown)
     {
         var c = CurrentCharacter;
-        var text = _outfit.Text;
         _outfit.Items.Clear();
+        _outfit.Items.Add(NoChange);
         if (c != null) _outfit.Items.AddRange(c.Outfits.Cast<object>().ToArray());
-        _outfit.Text = text;
+        if (want != "" && !_outfit.Items.Contains(want) && (keepUnknown || c == null)) _outfit.Items.Add(want);
+        _outfit.SelectedIndex = want == "" ? 0 : Math.Max(0, _outfit.Items.IndexOf(want));
     }
 
     /// <summary>
     /// 체형의 sets로 주무기·보조무기 칸을 채운다(명세 10 §1.3d). 목록에 없는 값은 keepUnknown이거나 체형을 모를 때(없음·목록에 없음·Vishamos 꺼짐) 항목으로 더해 유지하고,
     /// 아니면 맨손·없음으로 바꾼다(§3.4c).
     /// </summary>
-    void RefreshWeapons(string? main, string? sub, bool keepUnknown)
+    void RefreshWeapons(bool keepWeapon, string? main, string? sub, bool keepUnknown)
     {
         var c = CurrentCharacter;
         var keep = keepUnknown || c == null;
         _main.Items.Clear();
+        _main.Items.Add(new WeaponChoice(null, NoChange, Keep: true));
         _main.Items.Add(new WeaponChoice(null, "맨손"));
         foreach (var s in WeaponCombos.MainSets(c).Where(s => s.Weapon != null))
             if (!_main.Items.Cast<WeaponChoice>().Any(x => x.Value == s.Weapon)) _main.Items.Add(new WeaponChoice(s.Weapon, s.Name));
-        SelectWeapon(_main, main, keep);
+        if (keepWeapon) _main.SelectedIndex = 0;
+        else SelectWeapon(_main, main, keep);
         RefreshSub(sub, keep);
     }
 
-    /// <summary>보조무기 칸: 고른 주무기의 allow_sub가 false면 끄고 "없음"으로 둔다</summary>
+    /// <summary>보조무기 칸: 주무기가 "(바꾸지 않음)"이면 끄고 같은 글자로, 고른 주무기의 allow_sub가 false면 끄고 "없음"으로 둔다</summary>
     void RefreshSub(string? sub, bool keepUnknown)
     {
+        if (KeepWeapon)
+        {
+            _sub.Items.Clear();
+            _sub.Items.Add(new WeaponChoice(null, NoChange, Keep: true));
+            _sub.SelectedIndex = 0;
+            _sub.Enabled = false;
+            return;
+        }
         var c = CurrentCharacter;
         var mainValue = SelectedValue(_main);
         var mainSet = mainValue == null ? null : WeaponCombos.MainSets(c).FirstOrDefault(s => s.Weapon == mainValue);
@@ -277,13 +293,13 @@ public sealed class PresetEditForm : Form
     static void SelectWeapon(ComboBox box, string? want, bool keepUnknown)
     {
         var items = box.Items.Cast<WeaponChoice>().ToList();
-        var index = items.FindIndex(x => x.Value == want);
+        var index = items.FindIndex(x => !x.Keep && x.Value == want);
         if (index < 0 && want != null && keepUnknown)
         {
             box.Items.Add(new WeaponChoice(want, want));
             index = box.Items.Count - 1;
         }
-        box.SelectedIndex = Math.Max(0, index);
+        box.SelectedIndex = index >= 0 ? index : items.FindIndex(x => !x.Keep && x.Value == null);   // 맨손·없음
     }
 
     static void AddRow(TableLayoutPanel layout, string label, Control input)
@@ -302,10 +318,11 @@ public sealed class PresetEditForm : Form
         preset.WatchUuid = _watch.Enabled ? (_watch.SelectedItem as SceneChoice)?.Uuid ?? "" : "";
         preset.Character = (_body.SelectedItem as BodyChoice)?.Id ?? "";
         preset.Motion = _animator.Checked ? VishamosMotion.Animator : VishamosMotion.Tracking;
+        preset.KeepWeapon = KeepWeapon;
         preset.Weapon = SelectedValue(_main);
         preset.SubWeapon = _sub.Enabled ? SelectedValue(_sub) : null;
-        if (_showOutfit) preset.Outfit = _outfit.Text.Trim();   // 칸이 숨겨져 있으면 저장된 의상을 그대로 둔다(명세 10 §3.4b)
-        preset.Space = _space.SelectedItem is string sp && sp != NoSpace ? sp : "";
+        if (_showOutfit) preset.Outfit = SelectedOutfit;  // 칸이 숨겨져 있으면 저장된 의상을 그대로 둔다(명세 10 §3.4b)
+        preset.Space = _space.SelectedItem is string sp && sp != NoChange ? sp : "";
         preset.Start = _start.Checked;
     }
 }

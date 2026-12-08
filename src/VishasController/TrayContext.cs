@@ -100,7 +100,7 @@ public sealed class TrayContext : ApplicationContext
         // 켤 때 사용자 선택 값을 시작 프리셋 값으로 채운다(명세 10 §2.2)
         if (_settings.Presets.FirstOrDefault(p => p.Start) is { } startPreset)
         {
-            _selection = CopyValues(startPreset);
+            _selection = NextSelection(startPreset);
             _lastAppliedPreset = startPreset;
             ApplyPresetWatch(startPreset);   // 감지는 첫 장면 목록을 받을 때 이 연결로 시작한다
         }
@@ -108,6 +108,7 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.VishamosCharacterChosen += OnVishamosCharacterChosen;
         _mainForm.VishamosSpaceChosen += OnVishamosSpaceChosen;
         _mainForm.VishamosWeaponChosen += OnVishamosWeaponChosen;
+        _mainForm.VishamosOutfitChosen += OnVishamosOutfitChosen;
         _mainForm.SetPoseRange(_settings.PoseRange);
         _mainForm.PoseRangeChanged += () => SaveQuickSettings("위치");
         _mainForm.ObsDetectSettingsRequested += OpenDetectSettings;
@@ -231,7 +232,7 @@ public sealed class TrayContext : ApplicationContext
         {
             var client = _client;
             if (client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
-            _selection ??= new PresetSetting();
+            _selection ??= new PresetSetting { KeepWeapon = true };
             _selection.Space = id;
             UpdatePresetViews();
             _lastVishamosSend = Environment.TickCount64;
@@ -252,6 +253,7 @@ public sealed class TrayContext : ApplicationContext
             _selection ??= new PresetSetting();
             _selection.Weapon = weapon;
             _selection.SubWeapon = subWeapon;
+            _selection.KeepWeapon = false;
             UpdatePresetViews();
             var data = new System.Text.Json.Nodes.JsonObject();
             if (mainChosen) data["weapon"] = weapon;
@@ -263,6 +265,25 @@ public sealed class TrayContext : ApplicationContext
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"무기 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
     }
 
+    /// <summary>의상 목록에서 ▶를 눌렀다: 확인 없이 outfit만 보내고 선택 값의 의상을 바꾼다. 프리셋은 고치지 않는다(명세 11 §1.4f)</summary>
+    async void OnVishamosOutfitChosen(string id)
+    {
+        try
+        {
+            var client = _client;
+            if (client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
+            _selection ??= new PresetSetting { KeepWeapon = true };
+            _selection.Outfit = id;
+            _pendingSwitch = null;   // 늦게 온 전환 답의 의상이 방금 고른 의상을 덮지 않게
+            _lastVishamosSend = Environment.TickCount64;
+            if (!await client.SetVishamosConfigAsync(new JsonObject { ["outfit"] = id }.ToJsonString()))
+                _mainForm.AddLog(Module.Vishamos, "의상 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
+        }
+        catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"의상 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
+    }
+
+    (string Character, string Motion)? _sentBody;   // 이번 11 연결에서 마지막으로 보낸 캐릭터와 움직임. 이것과 같으면 Vishamos가 무기를 되돌리지 않는다(명세 10 §1.3e)
+
     (string Character, string Motion)? _pendingSwitch;   // 목록에서 전환을 보낸 캐릭터와 움직임. 그 config.get 답의 outfit으로 선택 값 의상을 맞춘다(명세 11 §1.2b)
 
     /// <summary>캐릭터 목록에서 줄을 골랐다: 확인 없이 character·motion만 보내고 선택 값의 캐릭터와 움직임을 바꾼다. 프리셋은 고치지 않는다(명세 11 §1.2b, 10 §2.4)</summary>
@@ -271,21 +292,20 @@ public sealed class TrayContext : ApplicationContext
         try
         {
             if (_client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
-            _selection ??= new PresetSetting();
+            _selection ??= new PresetSetting { KeepWeapon = true };
             _selection.Character = id;
             _selection.Motion = motion;
             _selection.Outfit = "";   // 답이 오면 Vishamos가 고른 의상으로 맞춘다
-            // 무기는 새 캐릭터 목록에 있으면 유지, 없으면 맨손·없음(명세 11 §1.2b)
-            var next = _characters?.FirstOrDefault(c => c.Id == id);
-            if (_selection.Weapon != null && !WeaponCombos.MainSets(next).Any(w => w.Weapon == _selection.Weapon)) _selection.Weapon = null;
-            if (_selection.SubWeapon != null && !WeaponCombos.SubSets(next).Any(w => w.Weapon == _selection.SubWeapon)) _selection.SubWeapon = null;
+            DropMissingWeapons(_selection);
             _pendingSwitch = (id, motion);
+            _sentBody = (id, EffectiveMotion(_selection));
             UpdatePresetViews();
             _lastVishamosSend = Environment.TickCount64;
             // 키는 선택 값 그대로 함께 보낸다(공간은 뺀다, 명세 11 §1.2b·10 §2.3a)
             if (!await _client.SetVishamosConfigAsync(BuildCharacterData(_selection).ToJsonString()))
             {
                 _pendingSwitch = null;
+                _sentBody = null;
                 _mainForm.AddLog(Module.Vishamos, "캐릭터 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
                 return;
             }
@@ -294,17 +314,35 @@ public sealed class TrayContext : ApplicationContext
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"캐릭터 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
     }
 
-    static PresetSetting CopyValues(PresetSetting p) => new()
+    /// <summary>프리셋을 적용한 뒤의 사용자 선택 값. 무기가 "(바꾸지 않음)"이거나 캐릭터가 비어 무기를 보내지 않는 프리셋이면 지금 선택 값의 무기를 이어받는다(명세 10 §1.3e)</summary>
+    PresetSetting NextSelection(PresetSetting p)
     {
-        SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Motion = p.Motion, Outfit = p.Outfit, Space = p.Space,
-        Weapon = p.Weapon, SubWeapon = p.SubWeapon,
-        Keys = p.Keys?.Select(k => k.Clone()).ToList(),
-    };
+        var next = new PresetSetting
+        {
+            SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Motion = p.Motion, Outfit = p.Outfit, Space = p.Space,
+            Weapon = p.Weapon, SubWeapon = p.SubWeapon,
+            Keys = p.Keys?.Select(k => k.Clone()).ToList(),
+        };
+        if (!p.KeepWeapon && p.Character != "") return next;
+        next.Weapon = _selection?.Weapon;
+        next.SubWeapon = _selection?.SubWeapon;
+        next.KeepWeapon = _selection?.KeepWeapon ?? true;
+        DropMissingWeapons(next);
+        return next;
+    }
+
+    /// <summary>선택 값의 캐릭터 목록에 없는 무기를 맨손·없음으로 바꾼다(명세 11 §1.2b). 캐릭터 목록을 모르면 그대로 둔다</summary>
+    void DropMissingWeapons(PresetSetting s)
+    {
+        if (_characters?.FirstOrDefault(c => c.Id == s.Character) is not { } character) return;
+        if (s.Weapon != null && !WeaponCombos.MainSets(character).Any(w => w.Weapon == s.Weapon)) s.Weapon = null;
+        if (s.SubWeapon != null && !WeaponCombos.SubSets(character).Any(w => w.Weapon == s.SubWeapon)) s.SubWeapon = null;
+    }
 
     /// <summary>▶: 사용자 선택 값을 프리셋 값으로 바꾸고 연결된 모듈에 보낸다(명세 10 §2.4·§2.5).</summary>
     void ApplyPreset(PresetSetting preset)
     {
-        _selection = CopyValues(preset);
+        _selection = NextSelection(preset);
         _lastAppliedPreset = preset;
         UpdatePresetViews();
         if (ApplyPresetWatch(preset))   // 감시 장면 연결이 바뀌면 OBS 탭 표시와 감지를 새로 맞춘다(명세 10 §2.4b, 08 §7.7)
@@ -313,7 +351,7 @@ public sealed class TrayContext : ApplicationContext
             _detect.Update(_obsProgramUuid, _settings.Obs.Scenes);
         }
         _ = SendObsSelectionAsync();
-        _ = SendVishamosSelectionAsync();
+        _ = SendVishamosSelectionAsync(preset.KeepWeapon);
     }
 
     /// <summary>프리셋에 감시 장면이 있고 프리셋 장면이 게임이면 그 게임 장면의 감시 장면 연결을 바꿔 저장한다(명세 10 §2.4b). 바뀌었으면 true</summary>
@@ -342,30 +380,45 @@ public sealed class TrayContext : ApplicationContext
         catch (Exception e) { _mainForm.AddLog(Module.Obs, $"프리셋 장면 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
     }
 
-    /// <summary>캐릭터와 함께 보낼 config.set 내용(명세 10 §2.3a): character, motion(쓰는 움직임), game(항상 null), 키 목록(트래킹이면 set_keys만), weapon·sub_weapon, outfit(있을 때). 공간은 호출한 쪽이 더한다</summary>
+    /// <summary>캐릭터와 함께 보낼 config.set 내용(명세 10 §2.3a): character, motion(쓰는 움직임), game(항상 null), 키 목록(트래킹이면 set_keys만), weapon·sub_weapon(무기를 모르면 뺌, §1.3e), outfit(있을 때). 공간은 호출한 쪽이 더한다</summary>
     JsonObject BuildCharacterData(PresetSetting s)
     {
         var motion = EffectiveMotion(s);
         var data = new JsonObject { ["character"] = s.Character, ["motion"] = motion, ["game"] = null };
         KeyLists.AddTo(data, s.KeysOrDefault(), motion);
-        data["weapon"] = s.Weapon;   // 맨손·없음은 null. motion을 바꾸면 Vishamos가 맨손으로 되돌리므로 항상 함께 보낸다
-        data["sub_weapon"] = s.SubWeapon;
+        if (!s.KeepWeapon)
+        {
+            data["weapon"] = s.Weapon;   // 맨손·없음은 null. character·motion을 바꾸면 Vishamos가 맨손으로 되돌리므로 함께 보낸다
+            data["sub_weapon"] = s.SubWeapon;
+        }
         if (s.Outfit != "") data["outfit"] = s.Outfit;
         return data;
     }
 
-    /// <summary>Vishamos에 연결돼 있으면 character·game·키 목록 셋·outfit·space를 한 config.set으로 보내고, 감지 상태를 다시 보낸다(명세 10 §2.3a, §2.7).</summary>
-    async Task SendVishamosSelectionAsync()
+    /// <summary>Vishamos에 연결돼 있으면 character·game·키 목록 셋·outfit·space를 한 config.set으로 보내고, 감지 상태를 다시 보낸다(명세 10 §2.3a, §2.7).
+    /// keepWeapon이면 캐릭터와 움직임이 그대로일 때 무기를 빼서, 키로 바꾼 무기도 유지한다(§1.3e)</summary>
+    async Task SendVishamosSelectionAsync(bool keepWeapon = false)
     {
         var s = _selection;
         if (s == null || (s.Character == "" && s.Space == "")) return;
         if (_client == null || _link != LinkState.Registered || DeviceState(SynapseClient.VishamosSignature) == null) return;
         // 캐릭터가 비면 character·game·키·outfit은 보내지 않고 공간만 보낸다(명세 10 §1.6)
         var data = s.Character != "" ? BuildCharacterData(s) : new JsonObject();
+        if (s.Character != "")
+        {
+            var body = (s.Character, EffectiveMotion(s));
+            if (keepWeapon && _sentBody == body)
+            {
+                data.Remove("weapon");
+                data.Remove("sub_weapon");
+            }
+            _sentBody = body;
+        }
         if (s.Space != "") data["space"] = s.Space;
         _lastVishamosSend = Environment.TickCount64;
         if (!await _client.SetVishamosConfigAsync(data.ToJsonString()))
         {
+            _sentBody = null;
             _mainForm.AddLog(Module.Vishamos, "프리셋 값을 Vishamos로 보내지 못함", LogLevel.Warn);
             return;
         }
@@ -421,7 +474,7 @@ public sealed class TrayContext : ApplicationContext
                 var target = preset ?? new PresetSetting();
                 form.WriteTo(target);
                 if (preset == null) _settings.Presets.Add(target);
-                if (target == _lastAppliedPreset) _selection = CopyValues(target);   // 적용한 프리셋을 고치면 선택 값도 새 값으로. 바로 보내지는 않는다(명세 10 §2.4a)
+                if (target == _lastAppliedPreset) _selection = NextSelection(target);   // 적용한 프리셋을 고치면 선택 값도 새 값으로. 바로 보내지는 않는다(명세 10 §2.4a)
                 if (target.Start)   // "시작 시"는 하나만(명세 10 §2.2)
                     foreach (var other in _settings.Presets.Where(o => o != target)) other.Start = false;
                 if (result == DialogResult.Retry)   // 복사: 고치던 내용을 원본에 저장한 뒤 키까지 복사해 끝에 더한다(명세 10 §3.4d)
@@ -878,6 +931,7 @@ public sealed class TrayContext : ApplicationContext
             return;
         }
         if (had) return;
+        _sentBody = null;   // 다시 켜진 Vishamos는 맨손이므로 선택 값의 무기를 보낸다(명세 10 §1.3e)
         _ = RequestCharactersAsync();
         _ = RequestSpacesAsync();
         // 연결되면 사용자 선택 값을 먼저 보내고 감지 상태를 다시 보낸다(명세 10 §2.3, §2.7)
