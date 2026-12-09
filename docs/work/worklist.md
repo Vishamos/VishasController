@@ -1,15 +1,14 @@
 # 작업 목록
 
 ## 현재 진행 (갱신: 2026-12-09)
-- 진행 중: Mod-48 developer(sonnet, 백그라운드)
-- 마지막 완료: Mod-47 eb3e275(색 프리셋 편집 창, publish 함), Mod-46 9bb1ce3, Mod-45 e11763a. 모두 화면 확인 대기
-- Mod-48 주의: `BuildCharacterData`·`SendSelectionAsync`에서 `ColorPreset.AddTo`(세 키 항상 넣음). 원본 ▶(`ChooseOutfitAsync`)는 색 없이 outfit만. 유지 조건은 `OnConfig`에서 `_config`(마지막 config.get 답) 사용. 삭제 때 시냅스 프리셋 원본으로(§5.3, 지금은 선택 값만 비움). `VishamosCharacter` 인자 순서 (…, Sets, Eyes)
-- security: push 전 점검에 Mod-46(`AppSettings.cs` 변경) 포함
+- 진행 중: 없음. 명세 13 구현 끝(Mod-45∼48), 화면 확인 중. 색 칸이 머티리얼 구분 없이 칠해져 13 §1.2b 보류(Vishamos 규약 갱신 대기 → Mod-50). #18은 Mod-50 뒤 닫기
+- 마지막 완료: Mod-48 f163243(publish 함), Mod-47 eb3e275, Mod-46 9bb1ce3, Mod-45 e11763a. 모두 화면 확인 대기
+- security: push 전 점검에 Mod-46·48(`AppSettings.cs` 변경) 포함. qa(명세 13, 코드 검토만)는 사용자에게 물을 것
 - 대기: Mod-14 보류(사용자 2026-12-03). 옛 키 정리 이슈(10 §4.4)는 사용자 실사용 확인 뒤
-- 다음: Mod-47 → Mod-48 → Mod-49 (Developer, 차례로. 모두 TrayContext·VishamosControl·Vishamos 탭을 건드림. 색 필드는 `NextSelection`(지금 `SelectPreset`) 복사 항목에도 더할 것, 색 저장은 VishamosControl에 `_settings`가 없어 TrayContext 쪽이나 저장 함수 넘기기)
+- 다음: Mod-49 (Developer, 명세 13 화면 확인에서 고칠 것이 나오면 그것 먼저)
 
 ## 영역
-Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-5, Net-12, UI-16, Mod-50, Admin-5, Proc-7, Test-2
+Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-5, Net-12, UI-16, Mod-51, Admin-5, Proc-7, Test-2
 
 ## Net. 서버 접속
 - [ ] Net-4 [P2] 옛 위치(AppData Roaming) 설정 파일 정리 시점 정하기 — 기획: 없음(security 점검) / 명세: 06 §1 / 보안: UI-7 점검(보고서 파일 없음)
@@ -20,7 +19,7 @@ Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(�
 - [ ] UI-2 [P2] 이모지 이미지 표시(지금은 `:코드:` 글자). security 대상 — 기획: 시작자료 §6 / 명세: 04 §1.6 (보류 대기: 04 §1.6, 03 §1.6)
 
 ## Mod. 모듈 기능
-- [ ] Mod-48 [P1] 색 함께 보내기·유지 조건, 시냅스 프리셋 의상 칸의 색 프리셋, 의상마다 "+ 색 프리셋 추가" — 기획: 없음(Vishamos 요청) / 명세: 13 §3.1·§4·§5.2∼§5.4, 10 §2.3a·§3.4g / 이슈: #18
+- [ ] Mod-50 [P1] 색 칸을 Vishamos가 알려 준 머티리얼별 채널 목록으로 바꾸기(저장 형식, 편집 창 칸 목록, `characters.get` 해석, 보내기) — 기획: 없음(화면 확인 2026-12-09) / 명세: 13 §1.2b / 이슈: #18 (보류 대기: Vishamos 규약 §2 `colors`·§2.3 `outfits`)
 - [ ] Mod-49 [P1] 치지직 부분을 ChzzkControl로 분리하고, 모듈 공통 인터페이스(접속·끊김 때 이벤트 연결, 상태 비우기, 탭 상태 색·툴팁, 기기 설정 값 채우기)로 4개 모듈을 묶음(동작 같음, 기능 처리는 모듈별 클래스에 둠). Mod-48 뒤, Mod-1 전 — 기획: 없음(사용자 요청 2026-12-09)
 - [ ] Mod-31 [P2] 공간 프리셋: 추가를 허용한 공간에 소품 배치 — 기획: 없음(사용자 요청 2026-12-07) / 명세: 12 §4 (보류 대기: 12 §4.5)
 - [ ] Mod-14 [P1] 감지 설정 창 묶음 내부 정렬 개선(불편한 점은 착수 때 사용자에게 확인) — 기획: 없음(Mod-12·13 화면 확인 2026-12-02) / 명세: 08 §7.3
