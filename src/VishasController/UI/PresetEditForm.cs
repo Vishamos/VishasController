@@ -26,6 +26,12 @@ public sealed class PresetEditForm : Form
         public override string ToString() => Text;
     }
 
+    /// <summary>의상 칸 항목(명세 10 §3.4g). Outfit이 ""이면 "(현재 유지)", PresetId가 ""이면 원본</summary>
+    sealed record OutfitChoice(string Outfit, string PresetId, string Text)
+    {
+        public override string ToString() => Text;
+    }
+
     readonly TextBox _name = new() { Dock = DockStyle.Fill };
     readonly ComboBox _scene = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly ComboBox _body = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
@@ -44,6 +50,7 @@ public sealed class PresetEditForm : Form
     readonly ComboBox _space = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     internal const string NoChange = "(현재 유지)";   // 장면·감시 장면·체형·무기·의상·공간 칸의 맨 위 항목(명세 10 §3.4)
     readonly IReadOnlyList<VishamosCharacter> _characters;
+    readonly IReadOnlyList<ColorPreset> _colorPresets;
     bool _filling;   // 칸을 채우는 동안 바뀜 이벤트를 무시
 
     readonly CheckBox _start = new() { Text = "시작 시", AutoSize = true };
@@ -52,12 +59,14 @@ public sealed class PresetEditForm : Form
     /// <param name="scenes">지금 OBS에서 받은 장면 목록(연결이 없으면 비어 있다)</param>
     /// <param name="characters">Vishamos 캐릭터 목록. 연결이 없어 받지 못했으면 null(저장값만 보인다)</param>
     /// <param name="spaces">Vishamos 공간 목록. 연결이 없어 받지 못했으면 null(저장값만 보인다)</param>
+    /// <param name="colorPresets">의상 색 프리셋 목록. 의상 칸에 그 의상의 색 프리셋 항목으로 보인다(명세 10 §3.4g)</param>
     /// <param name="sceneSettings">장면 종류·감시 장면 연결(명세 08 §3.6). 감시 장면 칸이 쓴다</param>
     /// <param name="watchers">감시용 장면 목록(감시 장면 칸의 항목)</param>
     public PresetEditForm(PresetSetting? preset, IReadOnlyList<ObsSceneInfo> scenes, IReadOnlyList<VishamosCharacter>? characters = null,
         IReadOnlyDictionary<string, ObsSceneSetting>? sceneSettings = null, IReadOnlyList<ObsSceneInfo>? watchers = null,
-        IReadOnlyList<VishamosSpace>? spaces = null)
+        IReadOnlyList<VishamosSpace>? spaces = null, IReadOnlyList<ColorPreset>? colorPresets = null)
     {
+        _colorPresets = colorPresets ?? [];
         _sceneSettings = sceneSettings ?? new Dictionary<string, ObsSceneSetting>();
         _watchers = watchers ?? [];
         _initialSceneUuid = preset?.SceneUuid ?? "";
@@ -115,14 +124,14 @@ public sealed class PresetEditForm : Form
         _motion.Controls.Add(_tracking);
         _motion.Controls.Add(_animator);
         _filling = true;
-        RefreshOutfits(preset?.Outfit ?? "", keepUnknown: true);
+        RefreshOutfits(preset?.Outfit ?? "", preset?.ColorPresetId ?? "", keepUnknown: true);
         RefreshMotion(VishamosMotion.Normalize(preset?.Motion));
         RefreshWeapons(preset?.KeepWeapon ?? false, preset?.Weapon, preset?.SubWeapon, keepUnknown: true);
         _filling = false;
         _body.SelectedIndexChanged += (_, _) =>
         {
             _filling = true;
-            RefreshOutfits(SelectedOutfit, keepUnknown: false);   // 새 체형에 없는 의상은 "(현재 유지)"(명세 10 §3.4c)
+            RefreshOutfits(SelectedOutfit.Outfit, SelectedOutfit.PresetId, keepUnknown: false);   // 새 체형에 없는 색 프리셋은 같은 의상의 원본, 그 의상도 없으면 "(현재 유지)"(명세 10 §3.4c·§3.4g)
             RefreshMotion(_animator.Checked ? VishamosMotion.Animator : VishamosMotion.Tracking);
             RefreshWeapons(KeepWeapon, SelectedValue(_main),SelectedValue(_sub), keepUnknown: false);   // 새 체형에 없는 무기는 맨손·없음(명세 10 §3.4c)
             _filling = false;
@@ -220,8 +229,8 @@ public sealed class PresetEditForm : Form
     /// <summary>주무기 칸이 "(현재 유지)"인지. 주무기와 보조무기를 함께 바꾸지 않는다(명세 10 §1.3e)</summary>
     bool KeepWeapon => _main.SelectedItem is WeaponChoice { Keep: true };
 
-    /// <summary>고른 의상 id. "(현재 유지)"이면 ""</summary>
-    string SelectedOutfit => _outfit.SelectedItem is string id && id != NoChange ? id : "";
+    /// <summary>고른 의상 항목. "(현재 유지)"이면 Outfit·PresetId가 모두 ""</summary>
+    OutfitChoice SelectedOutfit => _outfit.SelectedItem as OutfitChoice ?? new OutfitChoice("", "", NoChange);
 
     /// <summary>고른 체형이 지원하지 않는 움직임은 끄고 지원하는 쪽을 고른다. 체형이 비었거나 목록에 없으면 둘 다 켠다(명세 10 §3.4c)</summary>
     void RefreshMotion(string wanted)
@@ -234,15 +243,33 @@ public sealed class PresetEditForm : Form
         _animator.Checked = motion == VishamosMotion.Animator;
     }
 
-    /// <summary>고른 체형의 의상 목록으로 바꾼다. 맨 위는 "(현재 유지)". 목록에 없는 값은 keepUnknown이거나 체형을 모를 때만 항목으로 더해 유지한다(명세 10 §3.4c)</summary>
-    void RefreshOutfits(string want, bool keepUnknown)
+    /// <summary>
+    /// 고른 체형의 의상 목록으로 바꾼다. 맨 위는 "(현재 유지)", 의상마다 원본과 그 의상의 색 프리셋(명세 10 §3.4g).
+    /// 목록에 없는 값은 keepUnknown이거나 체형을 모를 때만 항목으로 더해 유지한다(§3.4c). 없는 색 프리셋은 같은 의상의 원본으로, 그 의상도 없으면 "(현재 유지)"
+    /// </summary>
+    void RefreshOutfits(string want, string wantPreset, bool keepUnknown)
     {
         var c = CurrentCharacter;
+        var items = new List<OutfitChoice> { new("", "", NoChange) };
+        if (c != null)
+            foreach (var outfit in c.Outfits)
+            {
+                items.Add(new OutfitChoice(outfit, "", $"{outfit} (원본)"));
+                foreach (var p in _colorPresets.Where(p => p.Character == c.Id && p.Outfit == outfit))
+                    items.Add(new OutfitChoice(outfit, p.Id, $"{outfit} · {p.Name}"));
+            }
+        if (want != "" && (keepUnknown || c == null))
+        {
+            if (!items.Any(x => x.Outfit == want && x.PresetId == ""))
+                items.Add(new OutfitChoice(want, "", $"{want} (원본)"));
+            if (wantPreset != "" && !items.Any(x => x.PresetId == wantPreset) && _colorPresets.FirstOrDefault(p => p.Id == wantPreset) is { } known)
+                items.Add(new OutfitChoice(want, known.Id, $"{want} · {known.Name}"));
+        }
         _outfit.Items.Clear();
-        _outfit.Items.Add(NoChange);
-        if (c != null) _outfit.Items.AddRange(c.Outfits.Cast<object>().ToArray());
-        if (want != "" && !_outfit.Items.Contains(want) && (keepUnknown || c == null)) _outfit.Items.Add(want);
-        _outfit.SelectedIndex = want == "" ? 0 : Math.Max(0, _outfit.Items.IndexOf(want));
+        _outfit.Items.AddRange(items.Cast<object>().ToArray());
+        var index = items.FindIndex(x => x.Outfit == want && x.PresetId == wantPreset);
+        if (index < 0) index = items.FindIndex(x => x.Outfit == want && x.PresetId == "");
+        _outfit.SelectedIndex = want == "" ? 0 : Math.Max(0, index);
     }
 
     /// <summary>
@@ -321,7 +348,11 @@ public sealed class PresetEditForm : Form
         preset.KeepWeapon = KeepWeapon;
         preset.Weapon = SelectedValue(_main);
         preset.SubWeapon = _sub.Enabled ? SelectedValue(_sub) : null;
-        if (_showOutfit) preset.Outfit = SelectedOutfit;  // 칸이 숨겨져 있으면 저장된 의상을 그대로 둔다(명세 10 §3.4b)
+        if (_showOutfit)   // 칸이 숨겨져 있으면 저장된 의상과 색 프리셋을 그대로 둔다(명세 10 §3.4b)
+        {
+            preset.Outfit = SelectedOutfit.Outfit;
+            preset.ColorPresetId = SelectedOutfit.PresetId;
+        }
         preset.Space = _space.SelectedItem is string sp && sp != NoChange ? sp : "";
         preset.Start = _start.Checked;
     }

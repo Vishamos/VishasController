@@ -72,7 +72,7 @@ public sealed class TrayContext : ApplicationContext
         _bodyControl.ConfigRequested += () => _ = SendBodyAsync(c => c.RequestBodyConfigAsync());   // 31이 연결되면 값을 받는다(명세 05 §6.1)
         _mainForm.ModuleToggleRequested += m => { if (m == Module.Body) _ = _bodyControl.ToggleAsync(); };   // 페이스 ▶️는 Mod-1
         _vishamos = new VishamosControl(_mainForm, VishamosClient, () => _lastVishamosSend = Environment.TickCount64, () => _detect!.ResendCurrent(),   // _detect는 아래에서 만든다. 생성자 안에서는 부르지 않는다
-            _settings.ColorPresets, () => SaveQuickSettings("색 프리셋"));
+            _settings.ColorPresets, _settings.Presets, () => SaveQuickSettings("색 프리셋"));
         _vishamos.Changed += UpdatePresetViews;
         _server = new ServerProcess(_ui);
         _server.Exited += OnServerExited;
@@ -272,7 +272,7 @@ public sealed class TrayContext : ApplicationContext
         PresetSetting? copy = null;
         using (var form = new PresetEditForm(preset, _obsScenes.Where(s =>
             !(_settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher)).ToList(), _vishamos.Characters,
-            _settings.Obs.Scenes, _obsScenes.Where(s => _settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher).ToList(), _vishamos.Spaces))   // 감시용 장면은 뺀다(명세 10 §3.4)
+            _settings.Obs.Scenes, _obsScenes.Where(s => _settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher).ToList(), _vishamos.Spaces, _vishamos.ColorPresets))   // 감시용 장면은 뺀다(명세 10 §3.4)
         {
             var result = form.ShowDialog(_mainForm);
             if (result == DialogResult.Abort && preset != null)

@@ -16,7 +16,8 @@ public sealed class VishamosControl
     readonly Action _markSent;                     // 11로 보낸 시각을 남긴다. 직후의 404를 로그에 남기지 않으려는 것(명세 07 §2.4)
     readonly Action _resendDetect;                 // 감지 상태를 다시 보낸다(명세 10 §2.7)
     readonly List<ColorPreset> _colorPresets;      // 설정의 색 프리셋 목록 그대로(명세 13 §5.1)
-    readonly Action _saveSettings;                 // 설정 파일에 저장한다(실패는 호출한 쪽이 알린다)
+    readonly List<PresetSetting> _presets;         // 설정의 시냅스 프리셋 목록 그대로. 지운 색 프리셋을 원본으로 돌릴 때 쓴다(명세 13 §5.3)
+    readonly Action _saveSettings;                // 설정 파일에 저장한다(실패는 호출한 쪽이 알린다)
 
     VishamosConfig? _config;   // 마지막 config.get 답. 11 연결이 없어지면 null. 지금 쓰는 색 프리셋인지 가릴 때만 쓴다(명세 13 §2.2)
 
@@ -30,8 +31,9 @@ public sealed class VishamosControl
     /// <summary>프리셋 목록 표시를 다시 맞춰야 할 때</summary>
     public event Action? Changed;
 
-    public VishamosControl(MainForm mainForm, Func<SynapseClient?> linkedClient, Action markSent, Action resendDetect, List<ColorPreset> colorPresets, Action saveSettings)
+    public VishamosControl(MainForm mainForm, Func<SynapseClient?> linkedClient, Action markSent, Action resendDetect, List<ColorPreset> colorPresets, List<PresetSetting> presets, Action saveSettings)
     {
+        _presets = presets;
         _mainForm = mainForm;
         _linkedClient = linkedClient;
         _markSent = markSent;
@@ -54,11 +56,12 @@ public sealed class VishamosControl
         PushColorView();
     }
 
-    /// <summary>색 프리셋을 지우고 바로 저장한다. 선택 값이 그 색 프리셋이면 비운다(명세 13 §5.1, §4.2)</summary>
+    /// <summary>색 프리셋을 지우고 바로 저장한다. 선택 값과 시냅스 프리셋이 그 색 프리셋을 가리키면 같은 의상의 원본으로 돌린다(명세 13 §5.1, §4.2, §5.3)</summary>
     public void DeleteColorPreset(string id)
     {
         if (_colorPresets.RemoveAll(c => c.Id == id) == 0) return;
         if (Selection != null && Selection.ColorPresetId == id) Selection.ColorPresetId = "";
+        foreach (var p in _presets.Where(p => p.ColorPresetId == id)) p.ColorPresetId = "";
         _saveSettings();
         PushColorView();
     }
@@ -278,6 +281,8 @@ public sealed class VishamosControl
             data["sub_weapon"] = s.SubWeapon;
         }
         if (s.Outfit != "") data["outfit"] = s.Outfit;
+        // 색 프리셋이 있으면 색도 함께 보낸다. Vishamos가 character·motion·outfit이 바뀔 때 색을 원래 값으로 돌리므로 처리 순서상 마지막에 다시 칠한다(명세 13 §4.1)
+        if (s.ColorPresetId != "" && _colorPresets.FirstOrDefault(c => c.Id == s.ColorPresetId) is { } preset) preset.AddTo(data);
         return data;
     }
 
@@ -354,6 +359,13 @@ public sealed class VishamosControl
         {
             Selection.Outfit = config.Outfit ?? "";   // 전환 뒤 Vishamos의 의상으로 선택 값을 맞춘다(명세 11 §1.2b)
             _pendingSwitch = null;
+        }
+        // 답의 outfit이 선택 값의 색 프리셋 의상과 다르면 색 프리셋을 비운다(명세 13 §4.2)
+        if (Selection is { ColorPresetId.Length: > 0 } sel && config.Outfit != null
+            && _colorPresets.FirstOrDefault(c => c.Id == sel.ColorPresetId) is { } cp && cp.Outfit != config.Outfit)
+        {
+            sel.ColorPresetId = "";
+            PushColorView();
         }
     }
 

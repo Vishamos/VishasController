@@ -143,13 +143,13 @@ public sealed class VishamosOutfitTab : UserControl
                     bool current = p == currentPreset;
                     AddPresetRow(p, current, enabled && !current);
                 }
+                // 의상마다 그 색 프리셋 줄 끝에 "+ 색 프리셋 추가"(그 의상용, §3.1). 연결과 관계없이 열 수 있다(§3.5)
+                var addOutfit = outfit;
+                var add = new Button { Text = "+ 색 프리셋 추가", AutoSize = true, Margin = new Padding(Indent + SquareSize + 6, 3, 3, 6) };
+                new ToolTip().SetToolTip(add, $"{addOutfit} 의상의 새 색 프리셋");
+                add.Click += (_, _) => ColorPresetEditRequested?.Invoke("", character, addOutfit);
+                _list.Controls.Add(add);
             }
-            // 새 색 프리셋의 의상은 지금 의상(답의 outfit), 목록에 없으면 첫 의상(§2.1). 연결과 관계없이 열 수 있다(§3.5)
-            var addOutfit = config?.Outfit is { } now && outfits.Contains(now) ? now : outfits[0];
-            var add = new Button { Text = "+ 색 프리셋 추가", AutoSize = true, Margin = new Padding(Indent + SquareSize + 6, 6, 3, 3) };
-            new ToolTip().SetToolTip(add, $"{addOutfit} 의상의 새 색 프리셋");
-            add.Click += (_, _) => ColorPresetEditRequested?.Invoke("", character, addOutfit);
-            _list.Controls.Add(add);
         }
         _list.ResumeLayout();
     }

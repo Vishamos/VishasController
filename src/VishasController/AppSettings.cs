@@ -125,7 +125,7 @@ public sealed class PresetSetting
     public string? Weapon { get; set; }           // 시작 주무기(명세 10 §1.3c). null은 맨손(값이 없는 기존 프리셋도)
     public string? SubWeapon { get; set; }        // 시작 보조무기. null은 없음
     public bool KeepWeapon { get; set; }          // 무기 "(현재 유지)"(명세 10 §1.3e). 켜지면 Weapon·SubWeapon은 쓰지 않는다. 사용자 선택 값에서는 "들고 있는 무기를 모름"(무기를 보내지 않음)
-    public string ColorPresetId { get; set; } = "";   // 의상 색 프리셋 id(명세 13 §5.2). 비우면 원본. 지금은 사용자 선택 값에서만 쓴다(프리셋 의상 칸은 Mod-48)
+    public string ColorPresetId { get; set; } = "";   // 의상 색 프리셋 id(명세 13 §5.2). 비우면 원본. 시냅스 프리셋 의상 칸과 사용자 선택 값에서 쓴다
     /// <summary>키 표(명세 10 §1.4, 11 §2.14). 줄 순서대로 저장한다. null이면 저장된 키가 없는 것(이동 WASD, §1.4b). 옛 파일의 "Game"은 읽어도 쓰지 않는다</summary>
     public List<PresetKey>? Keys { get; set; }
 
