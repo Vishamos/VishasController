@@ -1,0 +1,295 @@
+using System.Text.Json.Nodes;
+using VishasController.Net;
+using VishasController.UI;
+using VishasController.UI.Tabs;
+
+namespace VishasController;
+
+/// <summary>
+/// Vishamos(11) 제어: 사용자 선택 값, 캐릭터·공간 목록, 목록에서 고른 것과 프리셋 값 보내기(명세 10·11·12).
+/// 모든 메서드는 UI 스레드에서 부른다. 비샤모스 ⚙ 창과 Vishamos 실행(⏻)은 TrayContext가 맡는다.
+/// </summary>
+public sealed class VishamosControl
+{
+    readonly MainForm _mainForm;
+    readonly Func<SynapseClient?> _linkedClient;   // 시냅스에 등록돼 있고 11이 연결돼 있으면 클라이언트, 아니면 null(명세 07 §2.5)
+    readonly Action _markSent;                     // 11로 보낸 시각을 남긴다. 직후의 404를 로그에 남기지 않으려는 것(명세 07 §2.4)
+    readonly Action _resendDetect;                 // 감지 상태를 다시 보낸다(명세 10 §2.7)
+
+    int _charactersRequestId;   // 요청마다 올려서 오래된 "답 없음" 확인을 버린다
+    int _spacesRequestId;
+    (string Character, string Motion)? _sentBody;   // 이번 11 연결에서 마지막으로 보낸 캐릭터와 움직임. 이것과 같으면 Vishamos가 무기를 되돌리지 않는다(명세 10 §1.3e)
+    (string Character, string Motion)? _pendingSwitch;   // 목록에서 전환을 보낸 캐릭터와 움직임. 그 config.get 답의 outfit으로 선택 값 의상을 맞춘다(명세 11 §1.2b)
+
+    /// <summary>프리셋 목록 표시를 다시 맞춰야 할 때</summary>
+    public event Action? Changed;
+
+    public VishamosControl(MainForm mainForm, Func<SynapseClient?> linkedClient, Action markSent, Action resendDetect)
+    {
+        _mainForm = mainForm;
+        _linkedClient = linkedClient;
+        _markSent = markSent;
+        _resendDetect = resendDetect;
+    }
+
+    /// <summary>Vishamos 캐릭터 목록(명세 10 §1.5c). 메모리에만 두고, 연결이 끊기면 비운다</summary>
+    public IReadOnlyList<VishamosCharacter>? Characters { get; private set; }
+
+    /// <summary>Vishamos 공간 목록(명세 12 §1.1). 메모리에만 두고, 연결이 끊기면 비운다</summary>
+    public IReadOnlyList<VishamosSpace>? Spaces { get; private set; }
+
+    /// <summary>사용자 선택 값(명세 10 §2.1). 저장하지 않는다</summary>
+    public PresetSetting? Selection { get; private set; }
+
+    /// <summary>프리셋을 사용자 선택 값으로 삼는다. 보내지는 않는다(명세 10 §2.2·§2.4)</summary>
+    public void SelectPreset(PresetSetting p) => Selection = NextSelection(p);
+
+    /// <summary>쓰는 움직임(명세 10 §1.3b). 보내기·키 편집·키 저장이 모두 이것을 쓴다</summary>
+    public string EffectiveMotion(PresetSetting p) => VishamosMotion.Effective(p.Motion, Characters?.FirstOrDefault(c => c.Id == p.Character));
+
+    /// <summary>공간 목록에서 ▶를 눌렀다: 확인 없이 space만 보내고 선택 값의 공간을 바꾼다. 프리셋은 고치지 않는다. 감지 상태는 다시 보내지 않는다.
+    /// 위치 창이 열려 있으면 ▶를 누를 수 없고 창을 닫을 때 위치를 보내므로 여기서는 space만 보낸다(명세 12 §2.3)</summary>
+    public async Task ChooseSpaceAsync(string id)
+    {
+        try
+        {
+            var client = _linkedClient();
+            if (client == null) return;
+            Selection ??= new PresetSetting { KeepWeapon = true };
+            Selection.Space = id;
+            Changed?.Invoke();
+            _markSent();
+            if (!await client.SetVishamosConfigAsync(new JsonObject { ["space"] = id }.ToJsonString()))
+                _mainForm.AddLog(Module.Vishamos, "공간 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
+        }
+        catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"공간 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
+    }
+
+    /// <summary>무기 목록에서 ▶를 눌렀다: 확인 없이 무기만 보내고 선택 값의 주무기·보조무기를 누른 뒤의 값으로 바꾼다. 프리셋은 고치지 않는다.
+    /// 주무기 쪽이면 weapon과 sub_weapon을 함께, 보조무기 쪽이면 sub_weapon만 보낸다. 감지 키는 다시 누르지 않는다(명세 11 §1.4b·§1.4c)</summary>
+    public async Task ChooseWeaponAsync(string? weapon, string? subWeapon, bool mainChosen)
+    {
+        try
+        {
+            var client = _linkedClient();
+            if (client == null) return;
+            Selection ??= new PresetSetting();
+            Selection.Weapon = weapon;
+            Selection.SubWeapon = subWeapon;
+            Selection.KeepWeapon = false;
+            Changed?.Invoke();
+            var data = new JsonObject();
+            if (mainChosen) data["weapon"] = weapon;
+            data["sub_weapon"] = subWeapon;
+            _markSent();
+            if (!await client.SetVishamosConfigAsync(data.ToJsonString()))
+                _mainForm.AddLog(Module.Vishamos, "무기 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
+        }
+        catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"무기 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
+    }
+
+    /// <summary>의상 목록에서 ▶를 눌렀다: 확인 없이 outfit만 보내고 선택 값의 의상을 바꾼다. 프리셋은 고치지 않는다(명세 11 §1.4f)</summary>
+    public async Task ChooseOutfitAsync(string id)
+    {
+        try
+        {
+            var client = _linkedClient();
+            if (client == null) return;
+            Selection ??= new PresetSetting { KeepWeapon = true };
+            Selection.Outfit = id;
+            _pendingSwitch = null;   // 늦게 온 전환 답의 의상이 방금 고른 의상을 덮지 않게
+            _markSent();
+            if (!await client.SetVishamosConfigAsync(new JsonObject { ["outfit"] = id }.ToJsonString()))
+                _mainForm.AddLog(Module.Vishamos, "의상 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
+        }
+        catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"의상 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
+    }
+
+    /// <summary>캐릭터 목록에서 줄을 골랐다: 확인 없이 character·motion만 보내고 선택 값의 캐릭터와 움직임을 바꾼다. 프리셋은 고치지 않는다(명세 11 §1.2b, 10 §2.4)</summary>
+    public async Task ChooseCharacterAsync(string id, string motion)
+    {
+        try
+        {
+            var client = _linkedClient();
+            if (client == null) return;
+            Selection ??= new PresetSetting { KeepWeapon = true };
+            Selection.Character = id;
+            Selection.Motion = motion;
+            Selection.Outfit = "";   // 답이 오면 Vishamos가 고른 의상으로 맞춘다
+            DropMissingWeapons(Selection);
+            _pendingSwitch = (id, motion);
+            _sentBody = (id, EffectiveMotion(Selection));
+            Changed?.Invoke();
+            _markSent();
+            // 키는 선택 값 그대로 함께 보낸다(공간은 뺀다, 명세 11 §1.2b·10 §2.3a)
+            if (!await client.SetVishamosConfigAsync(BuildCharacterData(Selection).ToJsonString()))
+            {
+                _pendingSwitch = null;
+                _sentBody = null;
+                _mainForm.AddLog(Module.Vishamos, "캐릭터 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
+                return;
+            }
+            _resendDetect();   // Vishamos가 캐릭터를 바꾸면 감지 상태를 지우므로 다시 보낸다(명세 10 §2.7)
+        }
+        catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"캐릭터 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
+    }
+
+    /// <summary>프리셋을 적용한 뒤의 사용자 선택 값. 무기가 "(현재 유지)"이거나 캐릭터가 비어 무기를 보내지 않는 프리셋이면 지금 선택 값의 무기를 이어받는다(명세 10 §1.3e)</summary>
+    PresetSetting NextSelection(PresetSetting p)
+    {
+        var next = new PresetSetting
+        {
+            SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Motion = p.Motion, Outfit = p.Outfit, Space = p.Space,
+            Weapon = p.Weapon, SubWeapon = p.SubWeapon,
+            Keys = p.Keys?.Select(k => k.Clone()).ToList(),
+        };
+        if (!p.KeepWeapon && p.Character != "") return next;
+        next.Weapon = Selection?.Weapon;
+        next.SubWeapon = Selection?.SubWeapon;
+        next.KeepWeapon = Selection?.KeepWeapon ?? true;
+        DropMissingWeapons(next);
+        return next;
+    }
+
+    /// <summary>선택 값의 캐릭터 목록에 없는 무기를 맨손·없음으로 바꾼다(명세 11 §1.2b). 캐릭터 목록을 모르면 그대로 둔다</summary>
+    void DropMissingWeapons(PresetSetting s)
+    {
+        if (Characters?.FirstOrDefault(c => c.Id == s.Character) is not { } character) return;
+        if (s.Weapon != null && !WeaponCombos.MainSets(character).Any(w => w.Weapon == s.Weapon)) s.Weapon = null;
+        if (s.SubWeapon != null && !WeaponCombos.SubSets(character).Any(w => w.Weapon == s.SubWeapon)) s.SubWeapon = null;
+    }
+
+    /// <summary>캐릭터와 함께 보낼 config.set 내용(명세 10 §2.3a): character, motion(쓰는 움직임), game(항상 null), 키 목록(트래킹이면 set_keys만), weapon·sub_weapon(무기를 모르면 뺌, §1.3e), outfit(있을 때). 공간은 호출한 쪽이 더한다</summary>
+    JsonObject BuildCharacterData(PresetSetting s)
+    {
+        var motion = EffectiveMotion(s);
+        var data = new JsonObject { ["character"] = s.Character, ["motion"] = motion, ["game"] = null };
+        KeyLists.AddTo(data, s.KeysOrDefault(), motion);
+        if (!s.KeepWeapon)
+        {
+            data["weapon"] = s.Weapon;   // 맨손·없음은 null. character·motion을 바꾸면 Vishamos가 맨손으로 되돌리므로 함께 보낸다
+            data["sub_weapon"] = s.SubWeapon;
+        }
+        if (s.Outfit != "") data["outfit"] = s.Outfit;
+        return data;
+    }
+
+    /// <summary>Vishamos에 연결돼 있으면 character·game·키 목록 셋·outfit·space를 한 config.set으로 보내고, 감지 상태를 다시 보낸다(명세 10 §2.3a, §2.7).
+    /// keepWeapon이면 캐릭터와 움직임이 그대로일 때 무기를 빼서, 키로 바꾼 무기도 유지한다(§1.3e)</summary>
+    public async Task SendSelectionAsync(bool keepWeapon = false)
+    {
+        var s = Selection;
+        if (s == null || (s.Character == "" && s.Space == "")) return;
+        var client = _linkedClient();
+        if (client == null) return;
+        // 캐릭터가 비면 character·game·키·outfit은 보내지 않고 공간만 보낸다(명세 10 §1.6)
+        var data = s.Character != "" ? BuildCharacterData(s) : new JsonObject();
+        if (s.Character != "")
+        {
+            var body = (s.Character, EffectiveMotion(s));
+            if (keepWeapon && _sentBody == body)
+            {
+                data.Remove("weapon");
+                data.Remove("sub_weapon");
+            }
+            _sentBody = body;
+        }
+        if (s.Space != "") data["space"] = s.Space;
+        _markSent();
+        if (!await client.SetVishamosConfigAsync(data.ToJsonString()))
+        {
+            _sentBody = null;
+            _mainForm.AddLog(Module.Vishamos, "프리셋 값을 Vishamos로 보내지 못함", LogLevel.Warn);
+            return;
+        }
+        if (s.Character != "") _resendDetect();   // Vishamos가 캐릭터를 바꾸면 감지 상태를 지우므로 다시 보낸다(공간만 바꾸면 지우지 않음)
+    }
+
+    /// <summary>characters.get을 보내고, 일정 시간 안에 답이 없으면 로그 탭에 남긴다(명세 10 §1.5c).</summary>
+    async Task RequestCharactersAsync()
+    {
+        var id = ++_charactersRequestId;
+        _markSent();
+        var client = _linkedClient();
+        if (client == null || !await client.RequestVishamosCharactersAsync())
+        {
+            _mainForm.AddLog(Module.Vishamos, "캐릭터 목록을 요청하지 못함", LogLevel.Warn);
+            return;
+        }
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        if (id == _charactersRequestId && Characters == null && _linkedClient() != null)
+            _mainForm.AddLog(Module.Vishamos, "캐릭터 목록 답이 없음", LogLevel.Warn);
+    }
+
+    /// <summary>spaces.get을 보내고, 일정 시간 안에 답이 없으면 로그 탭에 남긴다(명세 12 §1.1).</summary>
+    async Task RequestSpacesAsync()
+    {
+        var id = ++_spacesRequestId;
+        _markSent();
+        var client = _linkedClient();
+        if (client == null || !await client.RequestVishamosSpacesAsync())
+        {
+            _mainForm.AddLog(Module.Vishamos, "공간 목록을 요청하지 못함", LogLevel.Warn);
+            return;
+        }
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        if (id == _spacesRequestId && Spaces == null && _linkedClient() != null)
+            _mainForm.AddLog(Module.Vishamos, "공간 목록 답이 없음", LogLevel.Warn);
+    }
+
+    /// <summary>Vishamos config.get 답(config.set 뒤의 답 포함). 비샤모스 ⚙ 창의 칸은 호출한 쪽이 맞춘다</summary>
+    public void OnConfig(VishamosConfig config)
+    {
+        _mainForm.ApplyVishamosConfig(config);
+        // 캐릭터와 움직임이 모두 맞는 답만 받는다(같은 체형에서 움직임만 바꿀 때 전환 전 답을 거르려고). 답에 motion이 없으면 캐릭터만 본다
+        if (_pendingSwitch is { } pending && config.Character == pending.Character && (config.Motion == null || config.Motion == pending.Motion) && Selection != null)
+        {
+            Selection.Outfit = config.Outfit ?? "";   // 전환 뒤 Vishamos의 의상으로 선택 값을 맞춘다(명세 11 §1.2b)
+            _pendingSwitch = null;
+        }
+    }
+
+    public void OnCharacters(IReadOnlyList<VishamosCharacter> list)
+    {
+        Characters = list;
+        _mainForm.SetVishamosCharacters(list);
+        Changed?.Invoke();
+    }
+
+    public void OnSpaces(IReadOnlyList<VishamosSpace> list)
+    {
+        Spaces = list;
+        _mainForm.SetVishamosSpaces(list);
+    }
+
+    /// <summary>기기 연결 표가 바뀌었을 때. 11 연결이 없어지면 목록을 비우고(명세 10 §1.5c), 없다가 생겼을 때만 목록을 요청하고 선택 값·감지 상태를 보낸다(명세 08 §6.3a).
+    /// index가 여럿이어도 "하나라도 있음"으로만 본다</summary>
+    public void OnDevicesChanged(bool linked, bool had)
+    {
+        if (!linked)
+        {
+            Characters = null;
+            _mainForm.SetVishamosCharacters(null);
+            Changed?.Invoke();
+            Spaces = null;
+            _mainForm.SetVishamosSpaces(null);
+            return;
+        }
+        if (had) return;
+        _sentBody = null;   // 다시 켜진 Vishamos는 맨손이므로 선택 값의 무기를 보낸다(명세 10 §1.3e)
+        _ = RequestCharactersAsync();
+        _ = RequestSpacesAsync();
+        // 연결되면 사용자 선택 값을 먼저 보내고 감지 상태를 다시 보낸다(명세 10 §2.3, §2.7)
+        if (Selection is { Character.Length: > 0 } or { Space.Length: > 0 }) _ = SendSelectionAsync();
+        if (Selection is not { Character.Length: > 0 }) _resendDetect();
+    }
+
+    /// <summary>Vishamos에 config.get·config.set을 보낸다. 11 연결이 없으면 보내지 않는다(명세 07 §2.5).</summary>
+    public async Task SendAsync(Func<SynapseClient, Task<bool>> send)
+    {
+        var client = _linkedClient();
+        if (client == null) return;
+        _markSent();
+        if (!await send(client)) _mainForm.AddLog(Module.Vishamos, "비샤모스 설정 요청을 보내지 못함");
+    }
+}
