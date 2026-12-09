@@ -18,6 +18,10 @@ public sealed class VishamosControl
     readonly List<ColorPreset> _colorPresets;      // 설정의 색 프리셋 목록 그대로(명세 13 §5.1)
     readonly Action _saveSettings;                 // 설정 파일에 저장한다(실패는 호출한 쪽이 알린다)
 
+    VishamosConfig? _config;   // 마지막 config.get 답. 11 연결이 없어지면 null. 지금 쓰는 색 프리셋인지 가릴 때만 쓴다(명세 13 §2.2)
+
+    bool _colorSendFailLogged;   // 편집 창을 여는 동안 색 보내기 실패를 한 번만 로그에 남긴다
+
     int _charactersRequestId;   // 요청마다 올려서 오래된 "답 없음" 확인을 버린다
     int _spacesRequestId;
     (string Character, string Motion)? _sentBody;   // 이번 11 연결에서 마지막으로 보낸 캐릭터와 움직임. 이것과 같으면 Vishamos가 무기를 되돌리지 않는다(명세 10 §1.3e)
@@ -57,6 +61,49 @@ public sealed class VishamosControl
         if (Selection != null && Selection.ColorPresetId == id) Selection.ColorPresetId = "";
         _saveSettings();
         PushColorView();
+    }
+
+    /// <summary>색 프리셋 편집 창을 연다(명세 13 §2). id가 ""이면 그 캐릭터·의상으로 새로 만든다. 연결과 관계없이 열린다.
+    /// 지금 쓰는 색 프리셋(선택 값이 그것이고 답의 character·outfit이 맞음, 11 연결 있음)이면 바꾼 값을 바로 보내고, 취소하면 열 때 값을 다시 보낸다.
+    /// 저장·삭제는 바로 설정 파일에 저장한다</summary>
+    public void EditColorPreset(string id, string character, string outfit)
+    {
+        var existing = id == "" ? null : _colorPresets.FirstOrDefault(c => c.Id == id);
+        if (id != "" && existing == null) return;
+        var isNew = existing == null;
+        var work = existing != null ? CloneColorPreset(existing) : new ColorPreset { Character = character, Outfit = outfit };
+        var original = CloneColorPreset(work);
+        bool live = !isNew && Selection?.ColorPresetId == work.Id && _config?.Character == work.Character && _config.Outfit == work.Outfit && _linkedClient() != null;
+        var eyes = Characters?.FirstOrDefault(c => c.Id == work.Character)?.Eyes ?? [];
+        _colorSendFailLogged = false;
+        using var form = new ColorPresetEditForm(work, isNew, eyes, live ? p => _ = SendColorsAsync(p) : null);
+        var result = form.ShowDialog(_mainForm);
+        if (result == DialogResult.OK && form.Result is { } saved) SaveColorPreset(saved);
+        else if (result == DialogResult.Abort) DeleteColorPreset(work.Id);
+        else if (result == DialogResult.Cancel && live && form.PreviewSent) _ = SendColorsAsync(original);   // §2.2 취소
+    }
+
+    static ColorPreset CloneColorPreset(ColorPreset p) => new()
+    {
+        Id = p.Id, Name = p.Name, Character = p.Character, Outfit = p.Outfit, Colors = [.. p.Colors],
+        Shade = p.Shade, Rim = p.Rim, Outline = p.Outline, Eye = p.Eye,
+    };
+
+    /// <summary>편집 중인 색 프리셋의 colors·toon_colors·eye만 보낸다(명세 13 §2.2a). 실패는 창을 여는 동안 한 번만 로그에 남긴다</summary>
+    async Task SendColorsAsync(ColorPreset preset)
+    {
+        try
+        {
+            var client = _linkedClient();
+            var data = new JsonObject();
+            preset.AddTo(data);
+            _markSent();
+            if (client != null && await client.SetVishamosConfigAsync(data.ToJsonString())) return;
+        }
+        catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"의상 색 보내기 실패 ({e.GetType().Name})", LogLevel.Warn); return; }
+        if (_colorSendFailLogged) return;
+        _colorSendFailLogged = true;
+        _mainForm.AddLog(Module.Vishamos, "의상 색을 Vishamos로 보내지 못함", LogLevel.Warn);
     }
 
     /// <summary>의상 하위 탭에 색 프리셋 목록과 선택 값의 색 프리셋 id를 알린다</summary>
@@ -300,6 +347,7 @@ public sealed class VishamosControl
     /// <summary>Vishamos config.get 답(config.set 뒤의 답 포함). 비샤모스 ⚙ 창의 칸은 호출한 쪽이 맞춘다</summary>
     public void OnConfig(VishamosConfig config)
     {
+        _config = config;
         _mainForm.ApplyVishamosConfig(config);
         // 캐릭터와 움직임이 모두 맞는 답만 받는다(같은 체형에서 움직임만 바꿀 때 전환 전 답을 거르려고). 답에 motion이 없으면 캐릭터만 본다
         if (_pendingSwitch is { } pending && config.Character == pending.Character && (config.Motion == null || config.Motion == pending.Motion) && Selection != null)
@@ -328,6 +376,7 @@ public sealed class VishamosControl
     {
         if (!linked)
         {
+            _config = null;
             Characters = null;
             _mainForm.SetVishamosCharacters(null);
             Changed?.Invoke();

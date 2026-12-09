@@ -5,7 +5,7 @@ namespace VishasController.UI.Tabs;
 
 /// <summary>
 /// 비샤모스 › 의상 하위 탭(명세 13 §3): 지금 캐릭터의 의상마다 원본 줄과 그 아래 색 프리셋 줄, 줄마다 ▶.
-/// 색 프리셋 편집 창(⚙️·"+ 색 프리셋 추가")은 아직 없어 버튼을 비활성으로 둔다. 보내는 일은 이벤트로 넘기고 TrayContext가 한다.
+/// 색 프리셋 편집 창(⚙️·"+ 색 프리셋 추가")은 이벤트로 열어 달라고 하고 TrayContext가 연다. 보내는 일도 이벤트로 넘긴다.
 /// </summary>
 public sealed class VishamosOutfitTab : UserControl
 {
@@ -34,6 +34,9 @@ public sealed class VishamosOutfitTab : UserControl
 
     /// <summary>색 프리셋 줄의 ▶. 인자는 색 프리셋 id(§3.3)</summary>
     public event Action<string>? ColorPresetChosen;
+
+    /// <summary>색 프리셋 편집 창을 열어 달라는 요청(§2.1). 인자는 색 프리셋 id(새로 만들 때 ""), 캐릭터 id, 의상 id</summary>
+    public event Action<string, string, string>? ColorPresetEditRequested;
 
     public VishamosOutfitTab()
     {
@@ -141,9 +144,11 @@ public sealed class VishamosOutfitTab : UserControl
                     AddPresetRow(p, current, enabled && !current);
                 }
             }
-            // 색 프리셋 추가는 편집 창과 함께 열린다. 지금은 자리만 둔다
-            var add = new Button { Text = "+ 색 프리셋 추가", AutoSize = true, Enabled = false, Margin = new Padding(Indent + SquareSize + 6, 6, 3, 3) };
-            new ToolTip().SetToolTip(add, "편집 창은 아직 없습니다");
+            // 새 색 프리셋의 의상은 지금 의상(답의 outfit), 목록에 없으면 첫 의상(§2.1). 연결과 관계없이 열 수 있다(§3.5)
+            var addOutfit = config?.Outfit is { } now && outfits.Contains(now) ? now : outfits[0];
+            var add = new Button { Text = "+ 색 프리셋 추가", AutoSize = true, Margin = new Padding(Indent + SquareSize + 6, 6, 3, 3) };
+            new ToolTip().SetToolTip(add, $"{addOutfit} 의상의 새 색 프리셋");
+            add.Click += (_, _) => ColorPresetEditRequested?.Invoke("", character, addOutfit);
             _list.Controls.Add(add);
         }
         _list.ResumeLayout();
@@ -161,7 +166,7 @@ public sealed class VishamosOutfitTab : UserControl
         _list.Controls.Add(row);
     }
 
-    /// <summary>색 프리셋 줄(들여 씀): ▶, 몸 색 1·2 견본, 이름, ⚙️(편집 창이 생기기 전까지 비활성)</summary>
+    /// <summary>색 프리셋 줄(들여 씀): ▶, 몸 색 1·2 견본, 이름, ⚙️(편집 창, 연결과 관계없이 열림)</summary>
     void AddPresetRow(ColorPreset p, bool current, bool buttonEnabled)
     {
         var row = NewRow(current, Indent);
@@ -171,8 +176,9 @@ public sealed class VishamosOutfitTab : UserControl
         text.Controls.Add(Swatch(p.Colors[1]));
         text.Controls.Add(new Label { Text = p.Name, Font = _rowFont, UseMnemonic = false, AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         row.Controls.Add(text, 1, 0);
-        var edit = new Button { Text = ModuleRow.SettingsGlyph, Font = _iconFont, Size = new Size(SquareSize, SquareSize), Enabled = false };
-        new ToolTip().SetToolTip(edit, "편집 창은 아직 없습니다");
+        var edit = new Button { Text = ModuleRow.SettingsGlyph, Font = _iconFont, Size = new Size(SquareSize, SquareSize) };
+        new ToolTip().SetToolTip(edit, "색 프리셋 편집");
+        edit.Click += (_, _) => ColorPresetEditRequested?.Invoke(p.Id, p.Character, p.Outfit);
         row.Controls.Add(edit, 2, 0);
         _list.Controls.Add(row);
     }

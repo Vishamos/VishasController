@@ -119,6 +119,7 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.VishamosWeaponChosen += (weapon, subWeapon, mainChosen) => _ = _vishamos.ChooseWeaponAsync(weapon, subWeapon, mainChosen);
         _mainForm.VishamosOutfitChosen += id => _ = _vishamos.ChooseOutfitAsync(id);
         _mainForm.VishamosColorPresetChosen += id => _ = _vishamos.ChooseColorPresetAsync(id);
+        _mainForm.VishamosColorPresetEditRequested += (id, character, outfit) => _vishamos.EditColorPreset(id, character, outfit);
         _mainForm.SetPoseRange(_settings.PoseRange);
         _mainForm.PoseRangeChanged += () => SaveQuickSettings("위치");
         _mainForm.ObsDetectSettingsRequested += OpenDetectSettings;
