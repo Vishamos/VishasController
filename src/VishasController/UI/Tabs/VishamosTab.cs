@@ -1,7 +1,7 @@
 namespace VishasController.UI.Tabs;
 
 /// <summary>
-/// 비샤모스 탭: 하위 탭 "캐릭터"(명세 11), "공간"(명세 12), "설정"(명세 07).
+/// 비샤모스 탭: 하위 탭 "캐릭터"(명세 11), "의상"(명세 13), "공간"(명세 12), "설정"(명세 07).
 /// </summary>
 public sealed class VishamosTab : UserControl
 {
@@ -10,6 +10,9 @@ public sealed class VishamosTab : UserControl
 
     /// <summary>"캐릭터" 하위 탭</summary>
     public VishamosCharacterTab Character { get; } = new() { Dock = DockStyle.Fill };
+
+    /// <summary>"의상" 하위 탭</summary>
+    public VishamosOutfitTab Outfit { get; } = new() { Dock = DockStyle.Fill };
 
     /// <summary>"설정" 하위 탭</summary>
     public VishamosSettingsTab Settings { get; } = new() { Dock = DockStyle.Fill };
@@ -34,6 +37,9 @@ public sealed class VishamosTab : UserControl
         var characters = new TabPage("캐릭터") { UseVisualStyleBackColor = true };
         characters.Controls.Add(Character);
 
+        var outfit = new TabPage("의상") { UseVisualStyleBackColor = true };
+        outfit.Controls.Add(Outfit);
+
         var space = new TabPage("공간") { UseVisualStyleBackColor = true };
         space.Controls.Add(Space);
 
@@ -41,6 +47,7 @@ public sealed class VishamosTab : UserControl
         settings.Controls.Add(Settings);
 
         sub.TabPages.Add(characters);
+        sub.TabPages.Add(outfit);
         sub.TabPages.Add(space);
         sub.TabPages.Add(settings);
         Controls.Add(sub);

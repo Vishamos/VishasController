@@ -29,9 +29,6 @@ public sealed class VishamosCharacterTab : UserControl
     /// <summary>무기 목록에서 ▶를 눌렀을 때. 인자는 누른 뒤의 주무기·보조무기(null은 맨손·없음)와 주무기 쪽을 눌렀는지(§1.4b)</summary>
     public event Action<string?, string?, bool>? WeaponChosen;
 
-    /// <summary>의상 목록에서 ▶를 눌렀을 때. 인자는 의상 id(§1.4f)</summary>
-    public event Action<string>? OutfitChosen;
-
     public VishamosCharacterTab()
     {
         // ⟳는 명세 07 §1.2a와 같은 정사각형 아이콘 버튼
@@ -97,15 +94,14 @@ public sealed class VishamosCharacterTab : UserControl
         if (IsConnected) GetRequested?.Invoke();
     }
 
-    /// <summary>§1.2a 캐릭터 목록, §1.4e 의상 목록, §1.4 무기 목록. 줄마다 ▶ 버튼(프리셋 탭 ▶와 같은 모양), 지금 Vishamos 값의 줄은 배경을 바꾼다. enabled가 false면 버튼 모두 비활성(§1.5).
+    /// <summary>§1.2a 캐릭터 목록, §1.4 무기 목록(의상 목록은 의상 하위 탭으로 옮겼다, §1.4e). 줄마다 ▶ 버튼(프리셋 탭 ▶와 같은 모양), 지금 Vishamos 값의 줄은 배경을 바꾼다. enabled가 false면 버튼 모두 비활성(§1.5).
     /// 보이는 것이 전과 같으면 다시 그리지 않는다(§1.4a)</summary>
     void UpdateList(VishamosConfig? config, bool enabled)
     {
         var currentChar = _characters?.FirstOrDefault(c => c.Id == config?.Character);
         var mains = WeaponCombos.MainSets(currentChar).Where(s => s.Weapon != null).ToList();   // 맨손은 맨 위에 따로 둔다
         var subs = WeaponCombos.SubSets(currentChar);
-        var key = string.Join("|", enabled, config?.Character, config?.Motion, config?.WeaponPresent, config?.Weapon, config?.SubWeaponPresent, config?.SubWeapon, config?.Outfit,
-            currentChar == null ? "-" : string.Join("\n", currentChar.Outfits),
+        var key = string.Join("|", enabled, config?.Character, config?.Motion, config?.WeaponPresent, config?.Weapon, config?.SubWeaponPresent, config?.SubWeapon,
             _characters == null ? "-" : string.Join("\n", _characters.Select(c => $"{c.Id}:{string.Join(",", c.Motions)}")),
             currentChar == null ? "-" : string.Join("\n", mains.Select(s => $"{s.Name}:{s.Weapon}:{s.AllowSub}")),
             currentChar == null ? "-" : string.Join("\n", subs.Select(s => $"{s.Name}:{s.Weapon}")));
@@ -136,13 +132,6 @@ public sealed class VishamosCharacterTab : UserControl
             var curSub = config?.SubWeapon;
             // 강조된 주무기가 보조무기를 들 수 없으면 보조무기 ▶는 모두 비활성(§1.4b). 맨손이거나 목록에 없으면 들 수 있다고 본다
             bool subAllowed = curMain == null || (mains.FirstOrDefault(s => s.Weapon == curMain)?.AllowSub ?? true);
-
-            if (currentChar.Outfits.Count > 0)   // 의상이 없는 캐릭터는 묶음을 숨긴다(§1.4e)
-            {
-                AddHeader("의상");
-                foreach (var outfit in currentChar.Outfits)
-                    AddItemRow(outfit, config?.Outfit == outfit, enabled && config?.Outfit != outfit, () => OutfitChosen?.Invoke(outfit));
-            }
 
             AddHeader("주무기");
             AddItemRow("맨손", config?.WeaponPresent == true && curMain == null, enabled, () => WeaponChosen?.Invoke(null, curSub, true));

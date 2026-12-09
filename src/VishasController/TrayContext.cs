@@ -71,7 +71,8 @@ public sealed class TrayContext : ApplicationContext
         _bodyControl.Changed += OnBodyChanged;
         _bodyControl.ConfigRequested += () => _ = SendBodyAsync(c => c.RequestBodyConfigAsync());   // 31이 연결되면 값을 받는다(명세 05 §6.1)
         _mainForm.ModuleToggleRequested += m => { if (m == Module.Body) _ = _bodyControl.ToggleAsync(); };   // 페이스 ▶️는 Mod-1
-        _vishamos = new VishamosControl(_mainForm, VishamosClient, () => _lastVishamosSend = Environment.TickCount64, () => _detect!.ResendCurrent());   // _detect는 아래에서 만든다. 생성자 안에서는 부르지 않는다
+        _vishamos = new VishamosControl(_mainForm, VishamosClient, () => _lastVishamosSend = Environment.TickCount64, () => _detect!.ResendCurrent(),   // _detect는 아래에서 만든다. 생성자 안에서는 부르지 않는다
+            _settings.ColorPresets, () => SaveQuickSettings("색 프리셋"));
         _vishamos.Changed += UpdatePresetViews;
         _server = new ServerProcess(_ui);
         _server.Exited += OnServerExited;
@@ -117,6 +118,7 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.VishamosSpaceChosen += id => _ = _vishamos.ChooseSpaceAsync(id);
         _mainForm.VishamosWeaponChosen += (weapon, subWeapon, mainChosen) => _ = _vishamos.ChooseWeaponAsync(weapon, subWeapon, mainChosen);
         _mainForm.VishamosOutfitChosen += id => _ = _vishamos.ChooseOutfitAsync(id);
+        _mainForm.VishamosColorPresetChosen += id => _ = _vishamos.ChooseColorPresetAsync(id);
         _mainForm.SetPoseRange(_settings.PoseRange);
         _mainForm.PoseRangeChanged += () => SaveQuickSettings("위치");
         _mainForm.ObsDetectSettingsRequested += OpenDetectSettings;

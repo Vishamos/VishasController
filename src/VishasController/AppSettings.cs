@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using VishasController.Net;
 
 namespace VishasController;
@@ -22,6 +23,7 @@ public sealed class AppSettings
     public ObsSettings Obs { get; set; } = new();           // OBS 직접 연결(명세 08 §2). 비밀번호는 .env
     public List<PresetSetting> Presets { get; set; } = new();   // 프리셋 목록(명세 10 §3.4a)
     public PoseRangeSettings PoseRange { get; set; } = new();   // 공간 위치 창의 슬라이더 범위(명세 12 §2.4b)
+    public List<ColorPreset> ColorPresets { get; set; } = new();   // 의상 색 프리셋 목록(명세 13 §5.1). 저장된 순서대로 보인다
 
     static readonly string Dir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VishaSTD", "controller");
@@ -64,6 +66,8 @@ public sealed class AppSettings
                 if (string.IsNullOrWhiteSpace(s.Obs.Url) || !TryParseServerUrl(s.Obs.Url, out _)) s.Obs.Url = ObsSettings.DefaultUrl;
                 s.PoseRange ??= new();
                 s.PoseRange.Normalize();
+                s.ColorPresets = s.ColorPresets?.Where(c => c != null).ToList() ?? new();
+                foreach (var c in s.ColorPresets) c.Normalize();
                 s.Vishamos.Path ??= "";   // "Path": null이면 Refresh마다 예외가 나지 않게
                 return s;
             }
@@ -121,6 +125,7 @@ public sealed class PresetSetting
     public string? Weapon { get; set; }           // 시작 주무기(명세 10 §1.3c). null은 맨손(값이 없는 기존 프리셋도)
     public string? SubWeapon { get; set; }        // 시작 보조무기. null은 없음
     public bool KeepWeapon { get; set; }          // 무기 "(현재 유지)"(명세 10 §1.3e). 켜지면 Weapon·SubWeapon은 쓰지 않는다. 사용자 선택 값에서는 "들고 있는 무기를 모름"(무기를 보내지 않음)
+    public string ColorPresetId { get; set; } = "";   // 의상 색 프리셋 id(명세 13 §5.2). 비우면 원본. 지금은 사용자 선택 값에서만 쓴다(프리셋 의상 칸은 Mod-48)
     /// <summary>키 표(명세 10 §1.4, 11 §2.14). 줄 순서대로 저장한다. null이면 저장된 키가 없는 것(이동 WASD, §1.4b). 옛 파일의 "Game"은 읽어도 쓰지 않는다</summary>
     public List<PresetKey>? Keys { get; set; }
 
@@ -133,6 +138,42 @@ public sealed class PresetSetting
         var copy = (PresetSetting)MemberwiseClone();
         copy.Keys = Keys?.Select(k => k.Clone()).ToList();
         return copy;
+    }
+}
+
+/// <summary>의상 색 프리셋(명세 13 §1.2a). 캐릭터·의상은 만들 때 정해지고 바꾸지 않는다. 색 칸과 눈의 null은 "원래대로"</summary>
+public sealed class ColorPreset
+{
+    public const int BodyColorCount = 8;
+
+    public string Id { get; set; } = Guid.NewGuid().ToString();   // 바뀌지 않는 id(§5.1)
+    public string Name { get; set; } = "";
+    public string Character { get; set; } = "";
+    public string Outfit { get; set; } = "";
+    public List<string?> Colors { get; set; } = new(new string?[BodyColorCount]);   // 몸 색 슬롯 0∼7, "#RRGGBB"
+    public string? Shade { get; set; }     // 툰 색 그림자 "#RRGGBB"
+    public string? Rim { get; set; }       // 툰 색 림 "#RRGGBBAA"
+    public string? Outline { get; set; }   // 툰 색 외곽선 "#RRGGBB"
+    public string? Eye { get; set; }       // 눈 id
+
+    /// <summary>파일에서 읽은 값을 쓸 수 있게 고친다: 빈 id는 새로 만들고, 몸 색은 8칸으로 맞춘다</summary>
+    public void Normalize()
+    {
+        if (string.IsNullOrEmpty(Id)) Id = Guid.NewGuid().ToString();
+        Name ??= "";
+        Character ??= "";
+        Outfit ??= "";
+        var colors = Colors ?? new();
+        while (colors.Count < BodyColorCount) colors.Add(null);
+        Colors = colors.Take(BodyColorCount).ToList();
+    }
+
+    /// <summary>config.set에 넣을 세 키 colors·toon_colors·eye(명세 13 §3.3). 이전 값과 같아도 세 키를 모두 넣는다</summary>
+    public void AddTo(JsonObject data)
+    {
+        data["colors"] = new JsonArray(Colors.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
+        data["toon_colors"] = new JsonObject { ["shade"] = Shade, ["rim"] = Rim, ["outline"] = Outline };
+        data["eye"] = Eye;
     }
 }
 

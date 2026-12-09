@@ -15,6 +15,8 @@ public sealed class VishamosControl
     readonly Func<SynapseClient?> _linkedClient;   // 시냅스에 등록돼 있고 11이 연결돼 있으면 클라이언트, 아니면 null(명세 07 §2.5)
     readonly Action _markSent;                     // 11로 보낸 시각을 남긴다. 직후의 404를 로그에 남기지 않으려는 것(명세 07 §2.4)
     readonly Action _resendDetect;                 // 감지 상태를 다시 보낸다(명세 10 §2.7)
+    readonly List<ColorPreset> _colorPresets;      // 설정의 색 프리셋 목록 그대로(명세 13 §5.1)
+    readonly Action _saveSettings;                 // 설정 파일에 저장한다(실패는 호출한 쪽이 알린다)
 
     int _charactersRequestId;   // 요청마다 올려서 오래된 "답 없음" 확인을 버린다
     int _spacesRequestId;
@@ -24,13 +26,41 @@ public sealed class VishamosControl
     /// <summary>프리셋 목록 표시를 다시 맞춰야 할 때</summary>
     public event Action? Changed;
 
-    public VishamosControl(MainForm mainForm, Func<SynapseClient?> linkedClient, Action markSent, Action resendDetect)
+    public VishamosControl(MainForm mainForm, Func<SynapseClient?> linkedClient, Action markSent, Action resendDetect, List<ColorPreset> colorPresets, Action saveSettings)
     {
         _mainForm = mainForm;
         _linkedClient = linkedClient;
         _markSent = markSent;
         _resendDetect = resendDetect;
+        _colorPresets = colorPresets;
+        _saveSettings = saveSettings;
+        PushColorView();
     }
+
+    /// <summary>색 프리셋 목록(명세 13 §5.1)</summary>
+    public IReadOnlyList<ColorPreset> ColorPresets => _colorPresets;
+
+    /// <summary>색 프리셋을 더하거나(같은 id가 없으면 맨 끝) 고쳐서 바로 저장한다(명세 13 §5.1)</summary>
+    public void SaveColorPreset(ColorPreset preset)
+    {
+        var i = _colorPresets.FindIndex(c => c.Id == preset.Id);
+        if (i >= 0) _colorPresets[i] = preset;
+        else _colorPresets.Add(preset);
+        _saveSettings();
+        PushColorView();
+    }
+
+    /// <summary>색 프리셋을 지우고 바로 저장한다. 선택 값이 그 색 프리셋이면 비운다(명세 13 §5.1, §4.2)</summary>
+    public void DeleteColorPreset(string id)
+    {
+        if (_colorPresets.RemoveAll(c => c.Id == id) == 0) return;
+        if (Selection != null && Selection.ColorPresetId == id) Selection.ColorPresetId = "";
+        _saveSettings();
+        PushColorView();
+    }
+
+    /// <summary>의상 하위 탭에 색 프리셋 목록과 선택 값의 색 프리셋 id를 알린다</summary>
+    void PushColorView() => _mainForm.SetVishamosColorPresets(_colorPresets, Selection?.ColorPresetId ?? "");
 
     /// <summary>Vishamos 캐릭터 목록(명세 10 §1.5c). 메모리에만 두고, 연결이 끊기면 비운다</summary>
     public IReadOnlyList<VishamosCharacter>? Characters { get; private set; }
@@ -42,7 +72,11 @@ public sealed class VishamosControl
     public PresetSetting? Selection { get; private set; }
 
     /// <summary>프리셋을 사용자 선택 값으로 삼는다. 보내지는 않는다(명세 10 §2.2·§2.4)</summary>
-    public void SelectPreset(PresetSetting p) => Selection = NextSelection(p);
+    public void SelectPreset(PresetSetting p)
+    {
+        Selection = NextSelection(p);
+        PushColorView();
+    }
 
     /// <summary>쓰는 움직임(명세 10 §1.3b). 보내기·키 편집·키 저장이 모두 이것을 쓴다</summary>
     public string EffectiveMotion(PresetSetting p) => VishamosMotion.Effective(p.Motion, Characters?.FirstOrDefault(c => c.Id == p.Character));
@@ -88,7 +122,7 @@ public sealed class VishamosControl
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"무기 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
     }
 
-    /// <summary>의상 목록에서 ▶를 눌렀다: 확인 없이 outfit만 보내고 선택 값의 의상을 바꾼다. 프리셋은 고치지 않는다(명세 11 §1.4f)</summary>
+    /// <summary>의상 탭에서 원본 ▶를 눌렀다: 확인 없이 outfit만 보내고 선택 값의 의상을 바꾸며 색 프리셋을 비운다(Vishamos가 색·눈을 원래 값으로 돌린다). 프리셋은 고치지 않는다(명세 13 §3.2)</summary>
     public async Task ChooseOutfitAsync(string id)
     {
         try
@@ -97,12 +131,36 @@ public sealed class VishamosControl
             if (client == null) return;
             Selection ??= new PresetSetting { KeepWeapon = true };
             Selection.Outfit = id;
+            Selection.ColorPresetId = "";
             _pendingSwitch = null;   // 늦게 온 전환 답의 의상이 방금 고른 의상을 덮지 않게
+            PushColorView();
             _markSent();
             if (!await client.SetVishamosConfigAsync(new JsonObject { ["outfit"] = id }.ToJsonString()))
                 _mainForm.AddLog(Module.Vishamos, "의상 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"의상 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
+    }
+
+    /// <summary>의상 탭에서 색 프리셋 ▶를 눌렀다: outfit·colors·toon_colors·eye를 한 config.set으로 보내고 선택 값의 의상과 색 프리셋을 바꾼다. 프리셋은 고치지 않는다(명세 13 §3.3)</summary>
+    public async Task ChooseColorPresetAsync(string presetId)
+    {
+        try
+        {
+            var client = _linkedClient();
+            if (client == null) return;
+            if (_colorPresets.FirstOrDefault(c => c.Id == presetId) is not { } preset) return;
+            Selection ??= new PresetSetting { KeepWeapon = true };
+            Selection.Outfit = preset.Outfit;
+            Selection.ColorPresetId = preset.Id;
+            _pendingSwitch = null;
+            PushColorView();
+            var data = new JsonObject { ["outfit"] = preset.Outfit };
+            preset.AddTo(data);   // 처리 순서상 outfit 다음에 색(규약 §2)
+            _markSent();
+            if (!await client.SetVishamosConfigAsync(data.ToJsonString()))
+                _mainForm.AddLog(Module.Vishamos, "의상 색 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
+        }
+        catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"의상 색 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
     }
 
     /// <summary>캐릭터 목록에서 줄을 골랐다: 확인 없이 character·motion만 보내고 선택 값의 캐릭터와 움직임을 바꾼다. 프리셋은 고치지 않는다(명세 11 §1.2b, 10 §2.4)</summary>
@@ -116,6 +174,8 @@ public sealed class VishamosControl
             Selection.Character = id;
             Selection.Motion = motion;
             Selection.Outfit = "";   // 답이 오면 Vishamos가 고른 의상으로 맞춘다
+            Selection.ColorPresetId = "";   // 색 프리셋은 한 캐릭터의 한 의상에만 맞는다(명세 13 §4.2)
+            PushColorView();
             DropMissingWeapons(Selection);
             _pendingSwitch = (id, motion);
             _sentBody = (id, EffectiveMotion(Selection));
@@ -139,7 +199,7 @@ public sealed class VishamosControl
     {
         var next = new PresetSetting
         {
-            SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Motion = p.Motion, Outfit = p.Outfit, Space = p.Space,
+            SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Motion = p.Motion, Outfit = p.Outfit, ColorPresetId = p.ColorPresetId, Space = p.Space,
             Weapon = p.Weapon, SubWeapon = p.SubWeapon,
             Keys = p.Keys?.Select(k => k.Clone()).ToList(),
         };

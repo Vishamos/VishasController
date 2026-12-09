@@ -12,7 +12,7 @@ public sealed class ModuleRow : TableLayoutPanel
     const string RunGlyph = "";
     const string ToggleOff = "";
     const string ToggleOn = "";
-    const string SettingsGlyph = "";
+    internal const string SettingsGlyph = "";
 
     internal const string RefreshGlyph = "";   // 새로 고침(명세 07 §1.2a)
 

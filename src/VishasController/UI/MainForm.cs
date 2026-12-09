@@ -70,7 +70,8 @@ public sealed class MainForm : Form
     public event Action<PresetSetting>? PresetKeyEditRequested;
     public event Action<string, string>? VishamosCharacterChosen;   // 캐릭터 목록에서 줄을 골랐을 때: 캐릭터 id, 움직임(명세 11 §1.2b)
     public event Action<string?, string?, bool>? VishamosWeaponChosen;   // 무기 목록에서 ▶를 눌렀을 때: 주무기, 보조무기(누른 뒤의 값), 주무기 쪽을 눌렀는지(명세 11 §1.4b)
-    public event Action<string>? VishamosOutfitChosen;   // 의상 목록에서 ▶를 눌렀을 때(명세 11 §1.4f)
+    public event Action<string>? VishamosOutfitChosen;   // 의상 탭 원본 줄 ▶를 눌렀을 때(명세 13 §3.2)
+    public event Action<string>? VishamosColorPresetChosen;   // 의상 탭 색 프리셋 줄 ▶를 눌렀을 때: 색 프리셋 id(명세 13 §3.3)
     public event Action<string>? VishamosSpaceChosen;  // 공간 목록에서 ▶를 눌렀을 때(명세 12 §2.3)
     public event Action? PoseRangeChanged;   // 위치 창에서 슬라이더 범위를 고쳤을 때(명세 12 §2.4b)
 
@@ -102,7 +103,9 @@ public sealed class MainForm : Form
         _vishamos.Character.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Character.CharacterChosen += (id, motion) => VishamosCharacterChosen?.Invoke(id, motion);
         _vishamos.Character.WeaponChosen += (weapon, sub, main) => VishamosWeaponChosen?.Invoke(weapon, sub, main);
-        _vishamos.Character.OutfitChosen += id => VishamosOutfitChosen?.Invoke(id);
+        _vishamos.Outfit.GetRequested += () => VishamosConfigGetRequested?.Invoke();
+        _vishamos.Outfit.OutfitChosen += id => VishamosOutfitChosen?.Invoke(id);
+        _vishamos.Outfit.ColorPresetChosen += id => VishamosColorPresetChosen?.Invoke(id);
         _vishamos.Space.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _vishamos.Space.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
         _vishamos.Space.SpaceChosen += id => VishamosSpaceChosen?.Invoke(id);
@@ -196,6 +199,7 @@ public sealed class MainForm : Form
         });
         _vishamos.Settings.SetLink(link);
         _vishamos.Character.SetLink(link);
+        _vishamos.Outfit.SetLink(link);
         _vishamos.Space.SetLink(link);
     }
 
@@ -203,7 +207,14 @@ public sealed class MainForm : Form
     public void SetVishamosSpaces(IReadOnlyList<VishamosSpace>? spaces) => _vishamos.Space.SetSpaces(spaces);
 
     /// <summary>Vishamos 캐릭터 목록(연결이 없어 비웠으면 null)을 비샤모스 › 캐릭터에 알린다(명세 11 §1.2).</summary>
-    public void SetVishamosCharacters(IReadOnlyList<VishamosCharacter>? characters) => _vishamos.Character.SetCharacters(characters);
+    public void SetVishamosCharacters(IReadOnlyList<VishamosCharacter>? characters)
+    {
+        _vishamos.Character.SetCharacters(characters);
+        _vishamos.Outfit.SetCharacters(characters);
+    }
+
+    /// <summary>색 프리셋 목록과 사용자 선택 값의 색 프리셋 id를 비샤모스 › 의상에 알린다(명세 13 §3.1)</summary>
+    public void SetVishamosColorPresets(IReadOnlyList<ColorPreset> presets, string selectedId) => _vishamos.Outfit.SetColorPresets(presets, selectedId);
 
     /// <summary>비샤모스 › 설정의 ⏻를 누를 수 있게 하거나 막는다(명세 05 §1.10).</summary>
     public void SetVishamosRunEnabled(bool enabled) => _vishamos.Settings.SetRunEnabled(enabled);
@@ -213,6 +224,7 @@ public sealed class MainForm : Form
     {
         _vishamos.Settings.ApplyConfig(config);
         _vishamos.Character.ApplyConfig(config);
+        _vishamos.Outfit.ApplyConfig(config);
         _vishamos.Space.ApplyConfig(config);
     }
 
