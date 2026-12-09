@@ -79,7 +79,7 @@ public sealed class VishamosControl
         bool live = !isNew && Selection?.ColorPresetId == work.Id && _config?.Character == work.Character && _config.Outfit == work.Outfit && _linkedClient() != null;
         var eyes = Characters?.FirstOrDefault(c => c.Id == work.Character)?.Eyes ?? [];
         _colorSendFailLogged = false;
-        using var form = new ColorPresetEditForm(work, isNew, eyes, live ? p => _ = SendColorsAsync(p) : null);
+        using var form = new ColorPresetEditForm(work, isNew, eyes, ColorItemsOf(work), live ? p => _ = SendColorsAsync(p) : null);
         var result = form.ShowDialog(_mainForm);
         if (result == DialogResult.OK && form.Result is { } saved) SaveColorPreset(saved);
         else if (result == DialogResult.Abort) DeleteColorPreset(work.Id);
@@ -88,9 +88,12 @@ public sealed class VishamosControl
 
     static ColorPreset CloneColorPreset(ColorPreset p) => new()
     {
-        Id = p.Id, Name = p.Name, Character = p.Character, Outfit = p.Outfit, Colors = [.. p.Colors],
+        Id = p.Id, Name = p.Name, Character = p.Character, Outfit = p.Outfit, Colors = new(p.Colors),
         Shade = p.Shade, Rim = p.Rim, Outline = p.Outline, Eye = p.Eye,
     };
+
+    /// <summary>그 색 프리셋의 캐릭터·의상의 색 항목 이름(명세 13 §1.2b). 캐릭터 목록을 못 받았으면 빈 목록(§2.6)</summary>
+    IReadOnlyList<string> ColorItemsOf(ColorPreset p) => Characters?.FirstOrDefault(c => c.Id == p.Character)?.ColorItemsOf(p.Outfit) ?? [];
 
     /// <summary>편집 중인 색 프리셋의 colors·toon_colors·eye만 보낸다(명세 13 §2.2a). 실패는 창을 여는 동안 한 번만 로그에 남긴다</summary>
     async Task SendColorsAsync(ColorPreset preset)
@@ -99,7 +102,7 @@ public sealed class VishamosControl
         {
             var client = _linkedClient();
             var data = new JsonObject();
-            preset.AddTo(data);
+            preset.AddTo(data, ColorItemsOf(preset));
             _markSent();
             if (client != null && await client.SetVishamosConfigAsync(data.ToJsonString())) return;
         }
@@ -205,7 +208,7 @@ public sealed class VishamosControl
             _pendingSwitch = null;
             PushColorView();
             var data = new JsonObject { ["outfit"] = preset.Outfit };
-            preset.AddTo(data);   // 처리 순서상 outfit 다음에 색(규약 §2)
+            preset.AddTo(data, ColorItemsOf(preset));   // 처리 순서상 outfit 다음에 색(규약 §2)
             _markSent();
             if (!await client.SetVishamosConfigAsync(data.ToJsonString()))
                 _mainForm.AddLog(Module.Vishamos, "의상 색 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
@@ -282,7 +285,7 @@ public sealed class VishamosControl
         }
         if (s.Outfit != "") data["outfit"] = s.Outfit;
         // 색 프리셋이 있으면 색도 함께 보낸다. Vishamos가 character·motion·outfit이 바뀔 때 색을 원래 값으로 돌리므로 처리 순서상 마지막에 다시 칠한다(명세 13 §4.1)
-        if (s.ColorPresetId != "" && _colorPresets.FirstOrDefault(c => c.Id == s.ColorPresetId) is { } preset) preset.AddTo(data);
+        if (s.ColorPresetId != "" && _colorPresets.FirstOrDefault(c => c.Id == s.ColorPresetId) is { } preset) preset.AddTo(data, ColorItemsOf(preset));
         return data;
     }
 

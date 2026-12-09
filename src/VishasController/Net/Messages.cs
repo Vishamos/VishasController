@@ -88,9 +88,12 @@ public sealed record VishamosCharacterSet(int Set, string Name, IReadOnlyList<(s
     string? Weapon = null, string Slot = "", bool AllowSub = true);
 
 /// <summary>Vishamos characters.get 답의 캐릭터 하나(규약 §2.3). 이 컨트롤러는 id·motions·outfits·sets·eyes를 쓴다. Eyes는 캐릭터마다 하나이고 모든 의상이 같이 쓰는 눈 텍스처 id(없으면 빈 목록). Motions는 지원하는 움직임(트래킹 먼저). 비었으면 모르는 것으로 보고 둘 다 지원한다고 본다.</summary>
-public sealed record VishamosCharacter(string Id, IReadOnlyList<string> Motions, IReadOnlyList<string> Outfits, IReadOnlyList<VishamosCharacterSet>? Sets = null, IReadOnlyList<string>? Eyes = null)
+public sealed record VishamosCharacter(string Id, IReadOnlyList<string> Motions, IReadOnlyList<string> Outfits, IReadOnlyList<VishamosCharacterSet>? Sets = null, IReadOnlyList<string>? Eyes = null, IReadOnlyDictionary<string, IReadOnlyList<string>>? ColorItems = null)
 {
     public bool Supports(string motion) => Motions.Count == 0 || Motions.Contains(motion);
+
+    /// <summary>그 의상의 색 항목 이름(받은 순서, 명세 13 §1.2b). 목록을 못 받았거나 의상이 없으면 빈 목록</summary>
+    public IReadOnlyList<string> ColorItemsOf(string outfit) => ColorItems != null && ColorItems.TryGetValue(outfit, out var items) ? items : [];
 }
 
 /// <summary>움직임 값(규약 §2 motion)과 "쓰는 움직임" 계산(명세 10 §1.3b). 보내기·키 편집·키 저장이 모두 Effective를 쓴다.</summary>
@@ -205,6 +208,16 @@ public static class MessageParser
             if (c.TryGetProperty("eyes", out var ey) && ey.ValueKind == JsonValueKind.Array)
                 foreach (var item in ey.EnumerateArray())
                     if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } eye) eyes.Add(eye);
+            var colorItems = new Dictionary<string, IReadOnlyList<string>>();
+            if (c.TryGetProperty("colors", out var co) && co.ValueKind == JsonValueKind.Object)
+                foreach (var entry in co.EnumerateObject())
+                {
+                    var names = new List<string>();
+                    if (entry.Value.ValueKind == JsonValueKind.Array)
+                        foreach (var item in entry.Value.EnumerateArray())
+                            if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } itemName && !names.Contains(itemName)) names.Add(itemName);
+                    colorItems[entry.Name] = names;
+                }
             var motions = new List<string>();   // 트래킹 먼저(규약 순서와 관계없이)
             if (c.TryGetProperty("motions", out var m) && m.ValueKind == JsonValueKind.Array)
             {
@@ -212,7 +225,7 @@ public static class MessageParser
                 if (names.Contains(VishamosMotion.Tracking)) motions.Add(VishamosMotion.Tracking);
                 if (names.Contains(VishamosMotion.Animator)) motions.Add(VishamosMotion.Animator);
             }
-            list.Add(new VishamosCharacter(idText, motions, outfits, ParseSets(c), eyes));
+            list.Add(new VishamosCharacter(idText, motions, outfits, ParseSets(c), eyes, colorItems));
         }
         return list;
     }

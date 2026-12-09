@@ -119,7 +119,7 @@ public sealed class VishamosOutfitTab : UserControl
         var currentPreset = shown.FirstOrDefault(p => p.Id == _selectedPresetId && p.Outfit == config?.Outfit);
         var key = string.Join("|", enabled, character, config?.Outfit, currentPreset?.Id,
             string.Join(",", outfits),
-            string.Join("\n", shown.Select(p => $"{p.Id}:{p.Outfit}:{p.Name}:{p.Colors[0]}:{p.Colors[1]}")));
+            string.Join("\n", shown.Select(p => $"{p.Id}:{p.Outfit}:{p.Name}:{string.Join(",", PreviewColors(p))}")));
         if (key == _listKey) return;
         _listKey = key;
 
@@ -172,8 +172,7 @@ public sealed class VishamosOutfitTab : UserControl
         var row = NewRow(current, Indent);
         row.Controls.Add(NewGo(buttonEnabled, () => ColorPresetChosen?.Invoke(p.Id)), 0, 0);
         var text = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        text.Controls.Add(Swatch(p.Colors[0]));
-        text.Controls.Add(Swatch(p.Colors[1]));
+        foreach (var hex in PreviewColors(p)) text.Controls.Add(Swatch(hex));
         text.Controls.Add(new Label { Text = p.Name, Font = _rowFont, UseMnemonic = false, AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         row.Controls.Add(text, 1, 0);
         var edit = new Button { Text = ModuleRow.SettingsGlyph, Font = _iconFont, Size = new Size(SquareSize, SquareSize) };
@@ -182,6 +181,10 @@ public sealed class VishamosOutfitTab : UserControl
         row.Controls.Add(edit, 2, 0);
         _list.Controls.Add(row);
     }
+
+    /// <summary>줄 견본에 쓸 값: 그 의상 색 항목 앞 2개(항목이 모자라거나 목록을 모르면 그만큼만, §3.1)</summary>
+    IEnumerable<string?> PreviewColors(ColorPreset p) =>
+        (_characters?.FirstOrDefault(c => c.Id == p.Character)?.ColorItemsOf(p.Outfit) ?? []).Take(2).Select(n => p.Colors.GetValueOrDefault(n));
 
     TableLayoutPanel NewRow(bool current, int indent)
     {

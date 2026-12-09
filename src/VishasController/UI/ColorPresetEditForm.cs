@@ -3,24 +3,25 @@ using System.Globalization;
 namespace VishasController.UI;
 
 /// <summary>
-/// 색 프리셋 편집 창(모달, 명세 13 §2): 이름·눈·색 11칸(몸 색 8, 그림자, 림, 외곽선)을 고친다.
+/// 색 프리셋 편집 창(모달, 명세 13 §2): 이름·눈·색 칸(의상의 색 항목들, 그림자, 림, 외곽선)을 고친다.
 /// 확인 버튼 없이 값이 바로 넘어가도록 직접 만든 RGB 슬라이더와 헥사 입력을 쓴다(§2.3).
 /// preview가 있으면(지금 쓰는 색 프리셋) 바꾼 값을 그 콜백으로 넘기고, 슬라이더는 100ms에 한 번까지 줄인다(§2.2a).
 /// 결과: 저장 = DialogResult.OK(Result), 삭제 = Abort, 취소 = Cancel.
 /// </summary>
 public sealed class ColorPresetEditForm : Form
 {
-    const int BodyCount = ColorPreset.BodyColorCount;
-    const int ShadeIndex = BodyCount;
-    const int RimIndex = BodyCount + 1;
-    const int OutlineIndex = BodyCount + 2;
     const string NoEye = "(원래대로)";
     const int PreviewIntervalMs = 100;
     static readonly Color SelectedBack = Color.FromArgb(214, 232, 255);
 
     readonly ColorPreset _source;
     readonly Action<ColorPreset>? _preview;
-    readonly string?[] _values = new string?[BodyCount + 3];   // 색 11칸. null = 원래대로
+    readonly IReadOnlyList<string> _items;   // 그 의상의 색 항목 이름(받은 순서, §1.2b). 색 칸은 이것들 다음에 그림자·림·외곽선
+    readonly string?[] _values;              // 색 칸 값(항목 수 + 3). null = 원래대로
+    int BodyCount => _items.Count;
+    int ShadeIndex => BodyCount;
+    int RimIndex => BodyCount + 1;
+    int OutlineIndex => BodyCount + 2;
     string? _eye;
     int _selected;
     bool _updating;   // 코드가 칸을 맞추는 동안 변경 이벤트를 무시한다
@@ -49,12 +50,15 @@ public sealed class ColorPresetEditForm : Form
     /// <param name="preset">고칠 색 프리셋(복사해서 쓴다. 새로 만들 때는 캐릭터·의상·이름이 채워진 것)</param>
     /// <param name="isNew">새로 만드는 중이면 삭제 버튼을 숨긴다</param>
     /// <param name="eyes">그 캐릭터의 눈 id 목록(§2.5). 못 받았으면 빈 목록</param>
+    /// <param name="items">그 의상의 색 항목 이름(§1.2b). 못 받았거나 빈 목록이면 툰 색 3칸만 보인다(§2.4d)</param>
     /// <param name="preview">지금 쓰는 색 프리셋일 때만: 바뀐 값을 Vishamos로 보내는 콜백(§2.2)</param>
-    public ColorPresetEditForm(ColorPreset preset, bool isNew, IReadOnlyList<string> eyes, Action<ColorPreset>? preview)
+    public ColorPresetEditForm(ColorPreset preset, bool isNew, IReadOnlyList<string> eyes, IReadOnlyList<string> items, Action<ColorPreset>? preview)
     {
         _source = preset;
         _preview = preview;
-        for (var i = 0; i < BodyCount; i++) _values[i] = Canonical(preset.Colors[i], false);
+        _items = items;
+        _values = new string?[BodyCount + 3];
+        for (var i = 0; i < BodyCount; i++) _values[i] = Canonical(preset.Colors.GetValueOrDefault(_items[i]), false);
         _values[ShadeIndex] = Canonical(preset.Shade, false);
         _values[RimIndex] = Canonical(preset.Rim, true);
         _values[OutlineIndex] = Canonical(preset.Outline, false);
@@ -150,9 +154,9 @@ public sealed class ColorPresetEditForm : Form
 
     static Label Caption(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(3, 6, 12, 3) };
 
-    static string SlotName(int i) => i < BodyCount ? $"몸 색 {i + 1}" : i == ShadeIndex ? "그림자" : i == RimIndex ? "림" : "외곽선";
+    string SlotName(int i) => i < BodyCount ? _items[i] : i == ShadeIndex ? "그림자" : i == RimIndex ? "림" : "외곽선";
 
-    static bool IsRim(int i) => i == RimIndex;
+    bool IsRim(int i) => i == RimIndex;
 
     // ── 색 값 ────────────────────────────────────────────────
 
@@ -279,18 +283,23 @@ public sealed class ColorPresetEditForm : Form
 
     // ── 바로 반영 ───────────────────────────────────────────
 
-    ColorPreset Build() => new()
+    ColorPreset Build()
     {
-        Id = _source.Id,
-        Name = _name.Text.Trim(),
-        Character = _source.Character,
-        Outfit = _source.Outfit,
-        Colors = _values.Take(BodyCount).ToList(),
-        Shade = _values[ShadeIndex],
-        Rim = _values[RimIndex],
-        Outline = _values[OutlineIndex],
-        Eye = _eye,
-    };
+        var colors = new Dictionary<string, string?>(_source.Colors);   // 받은 목록에 없는 저장 항목은 그대로 둔다(§2.4d)
+        for (var i = 0; i < BodyCount; i++) colors[_items[i]] = _values[i];
+        return new()
+        {
+            Id = _source.Id,
+            Name = _name.Text.Trim(),
+            Character = _source.Character,
+            Outfit = _source.Outfit,
+            Colors = colors,
+            Shade = _values[ShadeIndex],
+            Rim = _values[RimIndex],
+            Outline = _values[OutlineIndex],
+            Eye = _eye,
+        };
+    }
 
     /// <summary>슬라이더 값: 처음은 바로, 그 뒤는 100ms마다 마지막 값 하나(손을 떼면 마지막 틱이 마지막 값을 보낸다). 움직임이 멎으면 타이머가 선다</summary>
     void Queue()

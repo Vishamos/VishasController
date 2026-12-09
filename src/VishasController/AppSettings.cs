@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using VishasController.Net;
 
 namespace VishasController;
@@ -144,36 +145,72 @@ public sealed class PresetSetting
 /// <summary>의상 색 프리셋(명세 13 §1.2a). 캐릭터·의상은 만들 때 정해지고 바꾸지 않는다. 색 칸과 눈의 null은 "원래대로"</summary>
 public sealed class ColorPreset
 {
-    public const int BodyColorCount = 8;
-
     public string Id { get; set; } = Guid.NewGuid().ToString();   // 바뀌지 않는 id(§5.1)
     public string Name { get; set; } = "";
     public string Character { get; set; } = "";
     public string Outfit { get; set; } = "";
-    public List<string?> Colors { get; set; } = new(new string?[BodyColorCount]);   // 몸 색 슬롯 0∼7, "#RRGGBB"
+    [JsonConverter(typeof(ColorsConverter))]
+    public Dictionary<string, string?> Colors { get; set; } = new();   // 색 항목 이름 → "#RRGGBB"(§1.2b). 없거나 null이면 원래대로. 받은 목록에 없는 이름도 지우지 않고 둔다(§2.4d)
     public string? Shade { get; set; }     // 툰 색 그림자 "#RRGGBB"
     public string? Rim { get; set; }       // 툰 색 림 "#RRGGBBAA"
     public string? Outline { get; set; }   // 툰 색 외곽선 "#RRGGBB"
     public string? Eye { get; set; }       // 눈 id
 
-    /// <summary>파일에서 읽은 값을 쓸 수 있게 고친다: 빈 id는 새로 만들고, 몸 색은 8칸으로 맞춘다</summary>
+    /// <summary>파일에서 읽은 값을 쓸 수 있게 고친다: 빈 id는 새로 만든다</summary>
     public void Normalize()
     {
         if (string.IsNullOrEmpty(Id)) Id = Guid.NewGuid().ToString();
         Name ??= "";
         Character ??= "";
         Outfit ??= "";
-        var colors = Colors ?? new();
-        while (colors.Count < BodyColorCount) colors.Add(null);
-        Colors = colors.Take(BodyColorCount).ToList();
+        Colors ??= new();
     }
 
-    /// <summary>config.set에 넣을 세 키 colors·toon_colors·eye(명세 13 §3.3). 이전 값과 같아도 세 키를 모두 넣는다</summary>
-    public void AddTo(JsonObject data)
+    /// <summary>config.set에 넣을 세 키 colors·toon_colors·eye(명세 13 §3.3). 이전 값과 같아도 세 키를 모두 넣는다.
+    /// colors는 받은 항목 이름(items)마다 값 하나만 담고(§2.6), 목록이 없거나 비었으면 키를 넣지 않는다</summary>
+    public void AddTo(JsonObject data, IReadOnlyList<string>? items)
     {
-        data["colors"] = new JsonArray(Colors.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
+        if (items is { Count: > 0 })
+        {
+            var colors = new JsonObject();
+            foreach (var name in items) colors[name] = Colors.GetValueOrDefault(name);
+            data["colors"] = colors;
+        }
         data["toon_colors"] = new JsonObject { ["shade"] = Shade, ["rim"] = Rim, ["outline"] = Outline };
         data["eye"] = Eye;
+    }
+
+    /// <summary>옛 형식(8칸 배열)은 몸 색만 버리고 빈 목록으로 읽는다(§1.2c). 객체만 이름 → 값으로 읽는다</summary>
+    sealed class ColorsConverter : JsonConverter<Dictionary<string, string?>>
+    {
+        public override Dictionary<string, string?> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var result = new Dictionary<string, string?>();
+            if (reader.TokenType != JsonTokenType.StartObject)
+            {
+                reader.Skip();
+                return result;
+            }
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                var name = reader.GetString()!;
+                reader.Read();
+                result[name] = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+                if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray) reader.Skip();
+            }
+            return result;
+        }
+
+        public override void Write(Utf8JsonWriter writer, Dictionary<string, string?> value, JsonSerializerOptions options)
+        {
+            writer.WriteStartObject();
+            foreach (var (name, hex) in value)
+            {
+                if (hex == null) writer.WriteNull(name);
+                else writer.WriteString(name, hex);
+            }
+            writer.WriteEndObject();
+        }
     }
 }
 
