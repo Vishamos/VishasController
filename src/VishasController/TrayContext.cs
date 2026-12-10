@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Media;
 using System.Text.Json;
 using VishasController.Detect;
@@ -15,10 +14,6 @@ namespace VishasController;
 /// </summary>
 public sealed class TrayContext : ApplicationContext
 {
-    static readonly TimeSpan BalloonGap = TimeSpan.FromSeconds(4);   // 채팅 알림 최소 간격 (몰아서 표시)
-    static readonly TimeSpan RestartWindow = TimeSpan.FromMinutes(5);  // 이 시간 안에 RestartLimit번 꺼지면 다시 켜지 않는다(명세 03 §3.2)
-    const int RestartLimit = 3;
-
     readonly AppSettings _settings;
     readonly SynchronizationContext _ui;
     readonly NotifyIcon _tray;
@@ -27,37 +22,19 @@ public sealed class TrayContext : ApplicationContext
     readonly ToolStripMenuItem _balloonItem;
     readonly ToolStripMenuItem _statusAlertItem;
     readonly ToolStripMenuItem _soundItem;
-    readonly System.Windows.Forms.Timer _balloonTimer;
-    readonly ServerProcess _server;
     readonly ServerProcess _vishamosProcess;   // 컨트롤러가 띄운 Vishamos(명세 05 §1.10). 끄는 기능은 없다
-    readonly Queue<DateTime> _crashTimes = new();   // 다시 켜는 종료 코드(1 등)로 끝난 시각
 
     SynapseClient? _client;
     readonly ObsConnection _obs = new();   // OBS 직접 연결(명세 08 §2)
     readonly DetectRunner _detect;         // 화면 감지 실행(명세 08 §5·§6)
-    LinkState _link = LinkState.Stopped;
-    string _linkDetail = "";
-    ChzzkState _chzzk = ChzzkState.Unknown;
-    bool _everRegistered;
-    LinkState _settledLink = LinkState.Stopped;   // 접속 중·등록 중을 뺀 마지막 단계(409 재시도마다 풍선이 반복되지 않게)
-    int _pendingChats;          // 알림 간격 동안 쌓인 채팅 수
-    ChzzkChat? _pendingLast;
     bool _balloonIsAuth;        // 마지막으로 띄운 풍선이 치지직 연동 알림인지 (클릭하면 인증 URL을 연다)
     bool _exiting;
-    ModuleSettingsForm? _synapseDialog;   // 열려 있는 시냅스 ⚙️ 창(서버 설정 답을 넣을 곳)
-    ModuleSettingsForm? _vishamosDialog;  // 열려 있는 비샤모스 ⚙ 창(config.get 답을 넣을 곳)
-    ModuleSettingsForm? _bodyDialog;      // 열려 있는 바디 ⚙️ 창(config.get 답과 다시 재기 상태를 넣을 곳)
+    readonly SynapseControl _synapse;     // 서버 연결 단계·기기 연결 표·서버 실행과 명령(명세 01·03)
+    readonly ChzzkControl _chzzk;         // 치지직 상태·인증 URL·채팅 알림(명세 03 §5·§6)
     readonly BodyControl _bodyControl;    // 바디 ▶️/⏹️·다시 재기 상태(명세 05 §6)
     readonly VishamosControl _vishamos;   // Vishamos 선택 값·목록·보내기(명세 10·11·12)
-    bool _shutdownSent;                   // server.shutdown을 보냈고 아직 끊기지 않음
-    string? _phaseText;                   // 등록 전 시냅스 줄에 연결 글자 대신 보일 서버 상태(예: "서버 꺼짐", 명세 03 §2.9)
-    Health _phaseHealth;
-    bool _autoRunPending;                 // "컨트롤러가 켜지면 자동 실행": 첫 접속 결과를 기다리는 중(명세 03 §2.7)
-    string? _authUrl;                     // 치지직 인증 URL(명세 03 §6.1). 화면·로그·알림에 쓰지 않는다
-    readonly Dictionary<int, DeviceConn> _devices = new();   // 기기 연결 표: 연결 번호 → 연결(명세 01 §3.6·§3.7). 서버와 끊기면 비운다
-    bool _deviceListReceived;             // 등록 뒤 client.list를 받았는지(전에는 기기 점이 노랑, 명세 03 §2.8)
+    readonly IModuleControl[] _modules;   // 위 네 모듈. 이벤트 달기·떼기, 상태 비우기, 화면 맞추기를 같은 때 부른다
     long _lastVishamosSend;               // 마지막으로 11에 보낸 시각(Environment.TickCount64). 직후의 404를 로그에 남기지 않으려는 것(명세 07 §2.4)
-    static readonly long NotFoundWindowMs = 3000;
 
     public TrayContext()
     {
@@ -67,21 +44,23 @@ public sealed class TrayContext : ApplicationContext
         _mainForm = new MainForm();
         _mainForm.ModuleSettingsRequested += OpenModuleSettings;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
-        _bodyControl = new BodyControl(SendBodySetAsync, (text, level) => _mainForm.AddLog(Module.Body, text, level));
+        _synapse = new SynapseControl(_mainForm, _settings, _ui, ShowBalloon, Refresh,
+            () => _detect!.ResendCurrent(),   // 다시 연결되면 현재 확정 값을 한 번 보낸다(명세 08 §6.3). _detect는 아래에서 만든다
+            () => _lastVishamosSend);
+        _chzzk = new ChzzkControl(_mainForm, () => _synapse.Registered, ShowBalloon, Refresh);
+        _bodyControl = new BodyControl(SendBodySetAsync, (text, level) => _mainForm.AddLog(Module.Body, text, level), _mainForm, BodyLinked);
         _bodyControl.Changed += OnBodyChanged;
         _bodyControl.ConfigRequested += () => _ = SendBodyAsync(c => c.RequestBodyConfigAsync());   // 31이 연결되면 값을 받는다(명세 05 §6.1)
         _mainForm.ModuleToggleRequested += m => { if (m == Module.Body) _ = _bodyControl.ToggleAsync(); };   // 페이스 ▶️는 Mod-1
-        _vishamos = new VishamosControl(_mainForm, VishamosClient, () => _lastVishamosSend = Environment.TickCount64, () => _detect!.ResendCurrent(),   // _detect는 아래에서 만든다. 생성자 안에서는 부르지 않는다
+        _vishamos = new VishamosControl(_mainForm, _synapse, () => _lastVishamosSend = Environment.TickCount64, () => _detect!.ResendCurrent(),   // _detect는 아래에서 만든다. 생성자 안에서는 부르지 않는다
             _settings.ColorPresets, _settings.Presets, () => SaveQuickSettings("색 프리셋"));
         _vishamos.Changed += UpdatePresetViews;
-        _server = new ServerProcess(_ui);
-        _server.Exited += OnServerExited;
+        _modules = [_synapse, _chzzk, _bodyControl, _vishamos];
         _vishamosProcess = new ServerProcess(_ui);
         _vishamosProcess.Exited += _ => Refresh();   // 프로세스가 끝나면 ⏻를 다시 켠다
         _mainForm.VishamosRunRequested += OnVishamosRun;
-        _autoRunPending = _settings.Synapse.AutoRun;
-        _mainForm.ModuleRunRequested += m => { if (m == Module.Synapse) OnSynapseRun(); };   // 바디·페이스 ⏻는 Proc-1
-        _mainForm.ChzzkAuthRequested += OpenAuthUrl;
+        _mainForm.ModuleRunRequested += m => { if (m == Module.Synapse) _synapse.OnRunClicked(); };   // 바디·페이스 ⏻는 Proc-1
+        _mainForm.ChzzkAuthRequested += _chzzk.OpenAuthUrl;
         _mainForm.ObsSettingsRequested += OpenObsSettings;
         _obs.LinkChanged += link =>
         {
@@ -158,12 +137,9 @@ public sealed class TrayContext : ApplicationContext
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) _mainForm.ShowAndActivate(); };
         _tray.BalloonTipClicked += (_, _) =>
         {
-            if (_balloonIsAuth && _authUrl != null) OpenAuthUrl();
+            if (_balloonIsAuth && _chzzk.HasAuthUrl) _chzzk.OpenAuthUrl();
             else _mainForm.ShowAndActivate();   // 마지막에 보던 탭으로 연다(명세 02 §1.3)
         };
-
-        _balloonTimer = new System.Windows.Forms.Timer { Interval = (int)BalloonGap.TotalMilliseconds };
-        _balloonTimer.Tick += (_, _) => FlushPendingBalloon();
 
         StartClient();
         _obs.Start(_settings.Obs.Url, () => EnvFile.Get(EnvFile.ObsPasswordKey));
@@ -212,7 +188,7 @@ public sealed class TrayContext : ApplicationContext
     async Task<bool> SendDetectAsync(int rawcode, bool down)
     {
         var c = _client;
-        if (c == null || _link != LinkState.Registered) return false;
+        if (c == null || !_synapse.Registered) return false;
         _lastVishamosSend = Environment.TickCount64;   // 11이 없어 오는 404는 로그에 남기지 않는다(명세 08 §6.4)
         return await c.SendDetectKeyAsync(rawcode, down);
     }
@@ -454,91 +430,43 @@ public sealed class TrayContext : ApplicationContext
     {
         if (!AppSettings.TryParseServerUrl(_settings.ServerUrl, out var uri))
         {
-            _link = LinkState.Stopped;
-            _linkDetail = "서버 주소가 올바르지 않음";
-            _mainForm.AddLog(Module.Synapse, _linkDetail);
+            _synapse.OnInvalidUrl();
             return;
         }
         _client = new SynapseClient(uri, _ui);
         _client.LinkStateChanged += OnLinkStateChanged;
-        _client.ChatReceived += OnChat;
-        _client.ChzzkStateChanged += OnChzzkState;
-        _client.ServerLogReceived += OnServerLog;
-        _client.ServerConfigReceived += OnServerConfig;
-        _client.ServerError += OnServerError;
-        _client.VishamosLogReceived += _mainForm.AddVishamosLog;
-        _client.VishamosConfigReceived += OnVishamosConfig;
-        _client.BodyLogReceived += OnBodyLog;
-        _client.BodyConfigReceived += OnBodyConfig;
-        _client.VishamosCharactersReceived += _vishamos.OnCharacters;
-        _client.VishamosSpacesReceived += _vishamos.OnSpaces;
         _client.ClientListReceived += OnClientList;
         _client.ClientStatusReceived += OnClientStatus;
+        foreach (var m in _modules) m.Attach(_client);
         _client.Start();
-    }
-
-    void OnServerLog(ServerLog log) => _mainForm.AddLog(Module.Synapse, log.Text, log.Level, log.Time.LocalDateTime);   // 풍선은 띄우지 않는다(명세 03 §5.4)
-
-    void OnServerError(int code, string msg)
-    {
-        if (code == 404 && Environment.TickCount64 - _lastVishamosSend < NotFoundWindowMs) return;   // 11로 보낸 직후의 404는 남기지 않는다(명세 07 §2.4). 연결 상태는 이것으로 판단하지 않는다
-        _mainForm.AddLog(Module.Synapse, $"에러 {code} {msg}");   // 등록 뒤 서버 에러는 로그 탭에만(명세 01 §2.9)
-    }
-
-    void OnVishamosConfig(VishamosConfig config)
-    {
-        _vishamos.OnConfig(config);
-        if (_vishamosDialog == null) return;
-        _vishamosDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
-        _vishamosDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);
-    }
-
-    /// <summary>바디 로그(from 31)를 로그 탭 "바디"에 넣는다. 풍선은 없다(명세 05 §6.7). 결과 로그는 다시 재기 안내 글자에도 쓴다(§6.5)</summary>
-    void OnBodyLog(DeviceLog log)
-    {
-        _mainForm.AddLog(Module.Body, log.Text, log.Level, log.Time.LocalDateTime);
-        _bodyControl.OnLog(log.Message);
-    }
-
-    void OnBodyConfig(BodyConfig config)
-    {
-        _bodyControl.OnConfig(config);
-        if (_bodyDialog == null) return;
-        // 답에 키가 없거나 범위 밖이면 그 칸은 비활성이 된다(명세 05 §6.2). 고치던 칸은 덮지 않는다(§1.7a)
-        _bodyDialog.SetDeviceValue(MessageParser.SeatRadiusMKey, config.SeatRadiusM);
-        _bodyDialog.SetDeviceValue(MessageParser.DisconnectPauseMinKey, config.DisconnectPauseMin);
-        _bodyDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
-        _bodyDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);
     }
 
     /// <summary>바디 상태가 바뀌었을 때: 줄의 ▶️/⏹️와 열려 있는 ⚙️ 창의 다시 재기 버튼을 맞춘다</summary>
     void OnBodyChanged()
     {
         _mainForm.SetBodyToggle(_bodyControl.ToggleOn, _bodyControl.ToggleEnabled);
-        _bodyDialog?.SetCalibration(_bodyControl.CalibrateEnabled, _bodyControl.CalibrateText);
+        _bodyControl.SettingsDialog?.SetCalibration(_bodyControl.CalibrateEnabled, _bodyControl.CalibrateText);
     }
 
-    bool BodyLinked() => _client != null && _link == LinkState.Registered && DeviceState(SynapseClient.BodySignature) != null;
+    bool BodyLinked() => _synapse.LinkedClient(SynapseClient.BodySignature) != null;
 
     /// <summary>바디에 config.get·config.set을 보낸다. 31 연결이 없으면 보내지 않는다(명세 05 §6.1)</summary>
     async Task SendBodyAsync(Func<SynapseClient, Task<bool>> send)
     {
-        if (!BodyLinked()) return;
+        var client = _synapse.LinkedClient(SynapseClient.BodySignature);
+        if (client == null) return;
         _lastVishamosSend = Environment.TickCount64;   // 11·31 공통: 보낸 직후의 404를 로그에 남기지 않는다
-        if (!await send(_client!)) _mainForm.AddLog(Module.Body, "바디 설정 요청을 보내지 못함", LogLevel.Warn);
+        if (!await send(client)) _mainForm.AddLog(Module.Body, "바디 설정 요청을 보내지 못함", LogLevel.Warn);
     }
 
     /// <summary>BodyControl이 쓰는 config.set 보내기. 실패는 BodyControl이 로그에 남기므로 여기서는 결과만 돌려준다</summary>
     Task<bool> SendBodySetAsync(string dataJson)
     {
-        if (!BodyLinked()) return Task.FromResult(false);
+        var client = _synapse.LinkedClient(SynapseClient.BodySignature);
+        if (client == null) return Task.FromResult(false);
         _lastVishamosSend = Environment.TickCount64;
-        return _client!.SetBodyConfigAsync(dataJson);
+        return client.SetBodyConfigAsync(dataJson);
     }
-
-    /// <summary>시냅스에 등록돼 있고 11이 연결돼 있으면 클라이언트, 아니면 null. VishamosControl이 보내기 전에 쓴다(명세 07 §2.5)</summary>
-    SynapseClient? VishamosClient() =>
-        _client != null && _link == LinkState.Registered && DeviceState(SynapseClient.VishamosSignature) != null ? _client : null;
 
     /// <summary>
     /// 일부러 끊고 다시 접속한다(명세 01 §2.9·§2.9a). 끊김·재연결 풍선을 띄우지 않고, 끊는 동안 🟢가 남지 않게 먼저 "접속 중"으로 둔다(§2.9b).
@@ -548,32 +476,17 @@ public sealed class TrayContext : ApplicationContext
     {
         var old = _client;
         _client = null;
-        _link = LinkState.Connecting;   // 새 클라이언트의 첫 "접속 중"이 등록됨→끊김으로 보이지 않게 한다
-        _linkDetail = "";
-        ClearDevices();
-        _everRegistered = false;
-        _settledLink = LinkState.Stopped;
-        _chzzk = ChzzkState.Unknown;
-        _authUrl = null;
+        _synapse.ResetLink();
+        foreach (var m in _modules) m.Clear();
         if (log != null) _mainForm.AddLog(Module.Synapse, log);
         Refresh();
         if (old != null)
         {
             // 멈추기 전에 올려 둔 이벤트가 나중에 UI 스레드에서 돌아도 받지 않게 모두 뗀다
             old.LinkStateChanged -= OnLinkStateChanged;
-            old.ChatReceived -= OnChat;
-            old.ChzzkStateChanged -= OnChzzkState;
-            old.ServerLogReceived -= OnServerLog;
-            old.ServerConfigReceived -= OnServerConfig;
-            old.ServerError -= OnServerError;
-            old.VishamosLogReceived -= _mainForm.AddVishamosLog;
-            old.VishamosConfigReceived -= OnVishamosConfig;
-            old.BodyLogReceived -= OnBodyLog;
-            old.BodyConfigReceived -= OnBodyConfig;
-            old.VishamosCharactersReceived -= _vishamos.OnCharacters;
-            old.VishamosSpacesReceived -= _vishamos.OnSpaces;
             old.ClientListReceived -= OnClientList;
             old.ClientStatusReceived -= OnClientStatus;
+            foreach (var m in _modules) m.Detach(old);
             await old.StopAsync();
         }
         StartClient();
@@ -582,78 +495,10 @@ public sealed class TrayContext : ApplicationContext
 
     void OnLinkStateChanged(LinkState state, string detail)
     {
-        var prev = _link;
-        _link = state;
-        _linkDetail = detail;
-
+        // 서버와 끊기면 치지직 상태·인증 URL(명세 03 §6.1)과 기기 연결 표(명세 01 §3.4)를 비운다. 다시 등록하면 client.list로 받는다
         if (state != LinkState.Registered)
-        {
-            _chzzk = ChzzkState.Unknown;   // 서버와 끊기면 치지직 상태도 알 수 없다
-            _authUrl = null;               // 인증 URL도 버린다(명세 03 §6.1)
-            ClearDevices();                // 기기 연결 표도 비운다. 다시 등록하면 client.list로 받는다(명세 01 §3.4)
-        }
-
-        bool shutDown = prev == LinkState.Registered && state != LinkState.Registered && _shutdownSent;
-        if (shutDown)
-        {
-            // 서버 끄기를 보낸 뒤 끊긴 것은 의도한 종료라 끊김 풍선을 띄우지 않는다(명세 03 §4.2).
-            // _shutdownSent는 남겨 두어, 띄운 서버가 끝나도 다시 켜지 않게 한다(다음 등록·실행 때 지움)
-            SetPhase("서버 꺼짐", Health.Error);
-        }
-        else if (prev == LinkState.Registered && state != LinkState.Registered && state != LinkState.Stopped)
-            ShowBalloon("서버 연결 끊김", "다시 접속하는 동안 채팅을 받지 못합니다.", ToolTipIcon.Warning, status: true);
-        else if (state == LinkState.Registered && _everRegistered)
-            ShowBalloon("서버 다시 연결됨", "끊긴 동안의 채팅은 받지 못했습니다.", ToolTipIcon.Info, status: true);
-        else if (state == LinkState.Unsupported && prev != LinkState.Unsupported)
-            ShowBalloon("서버가 컨트롤러를 지원하지 않음", "서버에 시그니처 41이 아직 없습니다. 1분마다 다시 시도합니다.", ToolTipIcon.Error, status: true);
-
-        // 등록 거부(403·409)는 이 상태로 바뀌는 순간 한 번만 알린다(명세 03 §1.6)
-        if (state is LinkState.Forbidden or LinkState.Conflict && _settledLink != state)
-            ShowBalloon("서버 등록 거부", Describe().server, ToolTipIcon.Error, status: true);
-        if (state is not (LinkState.Connecting or LinkState.Registering)) _settledLink = state;
-
-        if (state == LinkState.Registered)
-        {
-            _everRegistered = true;
-            _phaseText = null;
-            _shutdownSent = false;
-            _detect.ResendCurrent();   // 다시 연결되면 현재 확정 값을 한 번 보낸다(명세 08 §6.3)
-        }
-        // 403·409는 재시도 예정("· 60초 후 다시 시도")까지 로그에 남긴다(명세 01 §2.7·§2.8, 03 §4). 이 설명은 고정 글자라 주소가 섞이지 않는다
-        _mainForm.AddLog(Module.Synapse, state is LinkState.Forbidden or LinkState.Conflict ? detail : LinkText());
-        // 자동 실행: 먼저 접속해 보고 첫 접속이 실패했을 때만 서버를 띄운다(명세 03 §2.7). 거부(403·409·404)는 실패로 보지 않는다
-        if (_autoRunPending && state is not (LinkState.Connecting or LinkState.Registering))
-        {
-            _autoRunPending = false;
-            if (state == LinkState.Waiting) StartServer();
-        }
-        if (_synapseDialog != null && (prev == LinkState.Registered) != (state == LinkState.Registered))
-        {
-            _synapseDialog.SetDeviceLinked(state == LinkState.Registered);
-            if (state == LinkState.Registered) _ = RequestServerConfigAsync();
-        }
-        Refresh();
-    }
-
-    /// <summary>등록 전 시냅스 줄에 보일 서버 상태를 정하고 로그에 남긴다. 등록되면 지워진다.</summary>
-    void SetPhase(string text, Health health)
-    {
-        if (_phaseText != text) _mainForm.AddLog(Module.Synapse, text);   // 끊김과 종료 코드가 둘 다 "서버 꺼짐"을 정할 수 있다
-        _phaseText = text;
-        _phaseHealth = health;
-    }
-
-    // ── 서버 실행·종료 코드 (명세 03 §2·§3) ─────────────────
-
-    void StartServer()
-    {
-        if (_server.IsRunning) return;
-        var folder = _settings.Synapse.Path;
-        if (folder.Length == 0) return;   // 폴더가 비었으면 아무것도 하지 않는다(명세 03 §2.5)
-        _shutdownSent = false;
-        var failure = _server.Start(folder);
-        if (failure == null) SetPhase("서버 시작 중", Health.Warning);
-        else SetPhase(failure, Health.Error);
+            foreach (var m in _modules) m.Clear();
+        _synapse.OnLinkStateChanged(state, detail);
         Refresh();
     }
 
@@ -671,142 +516,28 @@ public sealed class TrayContext : ApplicationContext
         Refresh();
     }
 
-    void OnServerExited(int code)
-    {
-        _mainForm.AddLog(Module.Synapse, $"서버 종료 코드 {code}");   // 명세 03 §3.4
-
-        // 0, 또는 서버 끄기를 보낸 뒤: 다시 켜지 않는다(명세 03 §3.1·§4.2)
-        if (code == 0 || _shutdownSent)
-        {
-            SetPhase("서버 꺼짐", Health.Error);
-        }
-        else if (code is >= 2 and <= 5)
-        {
-            var text = code switch
-            {
-                2 => "서버 시작 실패: .env 로드 실패",
-                3 => "서버 시작 실패: 설정 파일 읽기 실패",
-                4 => "서버 시작 실패: 포트 사용 중(이미 실행 중일 수 있음)",   // 접속 시도는 계속한다
-                _ => "서버 시작 실패",
-            };
-            SetPhase(text, Health.Error);
-            ShowBalloon("서버 시작 실패", text, ToolTipIcon.Error, status: true);
-        }
-        else
-        {
-            // 1과 그 밖의 코드: 다시 켠다. 5분 안에 3번 끝나면 멈춘다(명세 03 §3.2)
-            var now = DateTime.UtcNow;
-            _crashTimes.Enqueue(now);
-            while (_crashTimes.Peek() < now - RestartWindow) _crashTimes.Dequeue();
-            if (_crashTimes.Count >= RestartLimit)
-            {
-                _crashTimes.Clear();
-                SetPhase("서버가 계속 꺼짐", Health.Error);
-                ShowBalloon("서버가 계속 꺼짐", "5분 안에 3번 꺼져 다시 켜지 않습니다. 시냅스 로그를 확인해 주세요.", ToolTipIcon.Error, status: true);
-            }
-            else
-            {
-                StartServer();
-                return;   // StartServer가 Refresh한다
-            }
-        }
-        Refresh();
-    }
-
-    // ── 서버 명령 (명세 03 §4) ──────────────────────────────
-
-    /// <summary>시냅스 ⏻: 등록 전에는 서버 실행, 등록 뒤에는 확인 창을 거쳐 서버 끄기(명세 05 §1.1·§4.1).</summary>
-    void OnSynapseRun()
-    {
-        if (_link != LinkState.Registered) { StartServer(); return; }
-        // 방송 중 잘못 누르면 채팅이 끊기므로 확인 창을 거친다
-        var answer = MessageBox.Show(_mainForm, "서버를 끕니다. 방송 중이면 채팅을 받지 못하게 됩니다.\n서버를 끌까요?", "서버 끄기",
-            MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-        if (answer == DialogResult.Yes) _ = ShutdownServerAsync();
-    }
-
-    async Task ShutdownServerAsync()
-    {
-        if (_client == null || _link != LinkState.Registered) return;
-        _shutdownSent = true;
-        Refresh();   // 끊길 때까지 ⏻ 비활성
-        bool sent = await _client.SendShutdownAsync();
-        if (!sent) _shutdownSent = false;
-        _mainForm.AddLog(Module.Synapse, sent ? "서버 끄기 요청 보냄" : "서버 끄기 요청을 보내지 못함");
-        if (!sent) Refresh();
-    }
-
-    async Task RequestServerConfigAsync()
-    {
-        if (_client == null) return;
-        if (!await _client.RequestConfigAsync()) _mainForm.AddLog(Module.Synapse, "서버 설정 요청을 보내지 못함");
-    }
-
-    // ── 기기 연결 상태 (명세 01 §3.6∼§3.8, 명세 03 §2.6∼§2.8) ──
-
-    void ClearDevices()
-    {
-        _devices.Clear();
-        _deviceListReceived = false;
-    }
+    // ── 기기 연결 상태 (명세 01 §3.6∼§3.8, 명세 03 §2.6∼§2.8). 표는 SynapseControl이 가진다 ──
 
     /// <summary>client.list: 표를 통째로 바꾼다.</summary>
     void OnClientList(IReadOnlyList<DeviceConn> conns)
     {
-        var had = DeviceState(SynapseClient.VishamosSignature) != null;
-        _devices.Clear();
-        foreach (var c in conns) _devices[c.Index] = c;
-        _deviceListReceived = true;
+        var had = _synapse.DeviceState(SynapseClient.VishamosSignature) != null;
+        _synapse.SetDeviceList(conns);
         ResendDetectIfVishamosAppeared(had);
         Refresh();
     }
 
     /// <summary>11 연결이 없다가 생겼을 때만 감지 확정 값을 한 번 다시 보낸다(명세 08 §6.3a). 처리는 VishamosControl.OnDevicesChanged</summary>
-    void ResendDetectIfVishamosAppeared(bool had) => _vishamos.OnDevicesChanged(DeviceState(SynapseClient.VishamosSignature) != null, had);
+    void ResendDetectIfVishamosAppeared(bool had) => _vishamos.OnDevicesChanged(_synapse.DeviceState(SynapseClient.VishamosSignature) != null, had);
 
     /// <summary>client.status: connected·delay면 넣거나 바꾸고, disconnected면 뺀다. reason은 쓰지 않는다.</summary>
     void OnClientStatus(DeviceConn conn)
     {
-        var had = DeviceState(SynapseClient.VishamosSignature) != null;
-        if (conn.State == DeviceLinkState.Disconnected) _devices.Remove(conn.Index);
-        else _devices[conn.Index] = conn;
+        var had = _synapse.DeviceState(SynapseClient.VishamosSignature) != null;
+        _synapse.SetDeviceStatus(conn);
         ResendDetectIfVishamosAppeared(had);
         Refresh();
     }
-
-    /// <summary>한 시그니처의 연결을 합친다: 하나라도 connected면 Connected, 아니고 delay가 있으면 Delay, 없으면 null(명세 03 §2.7).</summary>
-    DeviceLinkState? DeviceState(int signature)
-    {
-        DeviceLinkState? result = null;
-        foreach (var d in _devices.Values)
-        {
-            if (d.Signature != signature) continue;
-            if (d.State == DeviceLinkState.Connected) return DeviceLinkState.Connected;
-            result = DeviceLinkState.Delay;
-        }
-        return result;
-    }
-
-    /// <summary>기기 점 색(명세 03 §2.8): 시냅스 미등록 🔴, 등록 뒤 client.list 전 🟡, 그 뒤 연결됨 🟢 / 지연 🟡 / 없음 🔴.</summary>
-    Health DeviceHealth(int signature) =>
-        _link != LinkState.Registered ? Health.Error
-        : !_deviceListReceived ? Health.Warning
-        : DeviceState(signature) switch
-        {
-            DeviceLinkState.Connected => Health.Ok,
-            DeviceLinkState.Delay => Health.Warning,
-            _ => Health.Error,
-        };
-
-    VishamosLink VishamosLinkState() =>
-        _link != LinkState.Registered ? VishamosLink.NotLinked
-        : !_deviceListReceived ? VishamosLink.Checking
-        : DeviceState(SynapseClient.VishamosSignature) switch
-        {
-            DeviceLinkState.Connected => VishamosLink.Connected,
-            DeviceLinkState.Delay => VishamosLink.Delay,
-            _ => VishamosLink.Offline,
-        };
 
     /// <summary>프리셋의 키 편집 창을 연다(명세 11 §2.1·§2.2). 연결과 관계없이 열린다. 저장하면 프리셋에 넣고 settings.json에 저장한다</summary>
     void OpenKeyEdit(PresetSetting preset)
@@ -852,114 +583,7 @@ public sealed class TrayContext : ApplicationContext
         return true;
     }
 
-    /// <summary>서버 config.get 답. config.set 뒤에도 이 답이 최종 값이다(명세 03 §4.4).</summary>
-    void OnServerConfig(int minutes)
-    {
-        _mainForm.AddLog(Module.Synapse, $"서버 자동 종료 시간: {minutes}분");
-        _synapseDialog?.SetDeviceValue(ModuleSettingsForm.ShutdownKey, minutes);
-    }
-
-    void OnChzzkState(ChzzkState state, string authUrl)
-    {
-        var prev = _chzzk;
-        _chzzk = state;
-
-        // 인증 URL: 새로 오면 바꾸고, auth_required를 벗어나면 버린다(명세 03 §6.1). URL 없는 auth_required는 기억한 것을 둔다
-        bool newAuthUrl = false;
-        if (state != ChzzkState.AuthRequired) _authUrl = null;
-        else if (authUrl.Length > 0 && authUrl != _authUrl)
-        {
-            _authUrl = authUrl;
-            newAuthUrl = true;
-            _mainForm.AddLog(Module.Chzzk, "인증 URL 받음");   // URL은 쓰지 않는다(명세 03 §6.4)
-        }
-        if (prev != state)
-        {
-            _mainForm.AddLog(Module.Chzzk, "상태: " + MessageParser.StateValue(state));
-            switch (state)
-            {
-                case ChzzkState.Disconnected:
-                    ShowBalloon("치지직 연결 끊김", "서버가 다시 연결하는 중입니다. 이 동안의 채팅은 받지 못합니다.", ToolTipIcon.Warning, status: true);
-                    break;
-                case ChzzkState.AuthRequired when !newAuthUrl:   // URL이 같이 왔으면 아래 연동 풍선 하나만
-                    ShowBalloon("치지직 재로그인 필요", "서버 PC에서 콘솔에 나온 인증 URL로 로그인해 주세요.", ToolTipIcon.Error, status: true);
-                    break;
-                case ChzzkState.Disabled:
-                    ShowBalloon("치지직 연동 꺼짐", "서버가 치지직 연동을 하지 않고 있습니다. 서버 설정을 확인한 뒤 서버를 다시 켜 주세요.", ToolTipIcon.Error, status: true);
-                    break;
-                case ChzzkState.Connected when prev is ChzzkState.Disconnected or ChzzkState.AuthRequired:
-                    ShowBalloon("치지직 다시 연결됨", "채팅을 다시 받습니다.", ToolTipIcon.Info, status: true);
-                    break;
-            }
-        }
-        // 자동으로 브라우저를 열지 않는다. 풍선이나 "치지직 연동" 버튼을 누르면 연다(명세 03 §6.2)
-        if (newAuthUrl)
-            ShowBalloon("치지직 연동 필요", "이 알림이나 치지직 탭의 \"치지직 연동\" 버튼을 누르면 로그인 페이지가 열립니다.",
-                ToolTipIcon.Error, status: true, auth: true);
-        Refresh();
-    }
-
-    /// <summary>기억한 인증 URL을 검사해 기본 브라우저로 연다(명세 03 §6.3). URL은 로그에 쓰지 않는다.</summary>
-    void OpenAuthUrl()
-    {
-        if (_authUrl == null) return;
-        if (!MessageParser.TryParseAuthUrl(_authUrl, out var uri))
-        {
-            _mainForm.AddLog(Module.Chzzk, "인증 URL 형식이 올바르지 않음");
-            return;
-        }
-        try
-        {
-            // https인 것을 확인한 해석 결과만 셸로 넘긴다(기본 브라우저가 연다)
-            Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            _mainForm.AddLog(Module.Chzzk, $"브라우저를 열지 못함 ({ex.GetType().Name})");
-        }
-    }
-
-    // ── 채팅 알림 ───────────────────────────────────────────
-
-    void OnChat(ChzzkChat chat)
-    {
-        _mainForm.AddChat(chat);
-        if (_mainForm.IsBeingWatched) return;   // 보고 있으면 알릴 필요 없음
-
-        if (!_balloonTimer.Enabled)
-        {
-            // 첫 채팅은 바로 알리고, 이후 BalloonGap 동안 온 것은 모아서 한 번에
-            ShowChatBalloon(chat, 1);
-            _balloonTimer.Start();
-        }
-        else
-        {
-            _pendingChats++;
-            _pendingLast = chat;
-        }
-    }
-
-    void FlushPendingBalloon()
-    {
-        if (_pendingChats == 0 || _pendingLast == null || _mainForm.IsBeingWatched)   // 그 사이 보기 시작했으면 알리지 않는다
-        {
-            _pendingChats = 0;
-            _pendingLast = null;
-            _balloonTimer.Stop();
-            return;
-        }
-        ShowChatBalloon(_pendingLast, _pendingChats);
-        _pendingChats = 0;
-        _pendingLast = null;
-    }
-
-    void ShowChatBalloon(ChzzkChat last, int count)
-    {
-        var title = count == 1 ? $"{last.Nickname}" : $"새 채팅 {count}개";
-        var role = last.RoleLabel.Length > 0 ? $"[{last.RoleLabel}] " : "";
-        var body = count == 1 ? role + last.DisplayContent : $"{role}{last.Nickname}: {last.DisplayContent}";
-        ShowBalloon(title, body, ToolTipIcon.None, status: false);
-    }
+    // ── 알림 풍선 ───────────────────────────────────────────
 
     /// <param name="status">true면 상태 알림("중요 경고" 설정), false면 채팅 알림("알림" 설정)</param>
     /// <param name="auth">true면 누를 때 치지직 인증 URL을 여는 풍선</param>
@@ -977,108 +601,20 @@ public sealed class TrayContext : ApplicationContext
 
     void Refresh()
     {
-        var (serverText, chzzkText) = Describe();
+        // 모듈마다 탭 점 색 등을 맞추고, 트레이 툴팁 줄(서버·치지직)을 모은다
+        var tip = "VishasController";
+        foreach (var m in _modules)
+            if (m.UpdateView() is { } line) tip += "\n" + line;
 
         // 트레이 아이콘 색은 시냅스 점 색 그대로다(명세 02 §2.4·§2.7, 명세 03 §2.9)
-        var synapseHealth = _link != LinkState.Registered && _phaseText != null ? _phaseHealth : _link switch
-        {
-            LinkState.Registered => Health.Ok,
-            LinkState.Unsupported or LinkState.Forbidden or LinkState.Conflict => Health.Error,
-            LinkState.Stopped => _client == null ? Health.Error : Health.Warning,   // 클라이언트 없음 = 주소 형식 오류, 있으면 시작 전
-            LinkState.Waiting => Health.Error,   // 재접속 대기
-            _ => Health.Warning,
-        };
-        _tray.Icon = _icons.Get(synapseHealth);
-
-        var tip = $"VishasController\n서버: {serverText}\n치지직: {chzzkText}";
+        _tray.Icon = _icons.Get(_synapse.Health);
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
 
-        // ⏻ 실행: 등록되지 않았고 띄운 서버가 살아 있지 않을 때만. 끄기: 등록됐고 끄기를 아직 보내지 않았을 때만(명세 05 §2.6)
-        bool runEnabled = _link == LinkState.Registered
-            ? !_shutdownSent
-            : _link is not (LinkState.Forbidden or LinkState.Conflict) && !_server.IsRunning;
-        _mainForm.SetSynapse(synapseHealth, SynapseText(), _link == LinkState.Registered, runEnabled);
-        _mainForm.SetChzzkAuth(_authUrl != null);
-
-        var chzzkTabHealth = _link != LinkState.Registered ? Health.Error
-            : _chzzk == ChzzkState.Unknown ? Health.Warning   // 상태 대기
-            : ChzzkHealth(_chzzk);
-        _mainForm.SetChzzk(chzzkTabHealth);
-
-        _mainForm.SetDevices(DeviceHealth(SynapseClient.BodySignature), DeviceHealth(SynapseClient.FaceSignature));
-        // 바디: 연결이 생기면 값을 받고, 없어지면 받은 값을 버린다. 열려 있는 ⚙️ 창은 칸을 막는다(명세 05 §6.1, §1.7)
-        var bodyLinked = BodyLinked();
-        _bodyControl.SetLinked(bodyLinked);
-        _bodyDialog?.SetDeviceLinked(bodyLinked);
-        var vishamosLink = VishamosLinkState();
-        _mainForm.SetVishamosLink(vishamosLink, _devices.Values.Count(d => d.Signature == SynapseClient.VishamosSignature));
+        // 바디·페이스 줄 점은 한 번에 칠한다(페이스는 아직 모듈 클래스가 없다)
+        _mainForm.SetDevices(_synapse.DeviceHealth(SynapseClient.BodySignature), _synapse.DeviceHealth(SynapseClient.FaceSignature));
         // ⏻ 실행: 경로가 쓸 수 있고, 11이 연결돼 있지 않고, 띄운 프로세스가 살아 있지 않을 때만(명세 05 §1.10)
-        _mainForm.SetVishamosRunEnabled(vishamosLink is not (VishamosLink.Connected or VishamosLink.Delay)
+        _mainForm.SetVishamosRunEnabled(_vishamos.Link is not (VishamosLink.Connected or VishamosLink.Delay)
             && !_vishamosProcess.IsRunning && ServerProcess.IsUsableExecutable(_settings.Vishamos.Path));
-        // 열려 있는 비샤모스 ⚙ 창: 연결이 생기면 값을 다시 읽고, 없어지면 칸을 막는다(명세 05 §1.7)
-        if (_vishamosDialog != null && _vishamosDialog.SetDeviceLinked(vishamosLink is VishamosLink.Connected or VishamosLink.Delay))
-            _ = _vishamos.SendAsync(c => c.RequestVishamosConfigAsync());
-    }
-
-    static Health ChzzkHealth(ChzzkState s) => s switch
-    {
-        ChzzkState.Connected => Health.Ok,
-        ChzzkState.Disconnected or ChzzkState.AuthRequired or ChzzkState.Disabled => Health.Error,
-        _ => Health.Warning,
-    };
-
-    (string server, string chzzk) Describe()
-    {
-        string server = _link switch
-        {
-            LinkState.Stopped => string.IsNullOrEmpty(_linkDetail) ? "중지" : _linkDetail,
-            LinkState.Connecting => "접속 중",
-            LinkState.Registering => "등록 중",
-            LinkState.Registered => "연결됨",
-            LinkState.Waiting => WaitingText(),
-            LinkState.Unsupported => "41 미지원(서버 업데이트 필요)",
-            LinkState.Forbidden => "같은 PC 주소(localhost)로 접속해야 함",
-            LinkState.Conflict => "다른 컨트롤러가 이미 연결됨",
-            _ => "",
-        };
-        string chzzk = _chzzk switch
-        {
-            ChzzkState.Connected => "채팅 받는 중",
-            ChzzkState.Disconnected => "재연결 중(채팅 못 받음)",
-            ChzzkState.AuthRequired => "재로그인 필요",
-            ChzzkState.Disabled => "연동 꺼짐",
-            _ => _link == LinkState.Registered ? "상태 대기" : "-",
-        };
-        return (server, chzzk);
-    }
-
-    /// <summary>시냅스 줄 글자. 등록 전에는 서버 상태(서버 꺼짐 등)가 있으면 그것을, 없으면 연결 단계 글자를 쓴다.</summary>
-    string SynapseText() => _link != LinkState.Registered && _phaseText != null ? _phaseText : LinkText();
-
-    /// <summary>
-    /// 시냅스 줄·로그에 쓰는 연결 단계 글자. 접속 중 설명(주소)과 끊긴 이유(예외 문구에 호스트가 섞일 수 있음)는 넣지 않는다.
-    /// </summary>
-    string LinkText()
-    {
-        switch (_link)
-        {
-            case LinkState.Registered:
-                return "연결됨";
-            case LinkState.Connecting:
-                return "접속 중";
-            default:
-                return Describe().server;
-        }
-    }
-
-    /// <summary>
-    /// 재접속 대기 글자. 설명은 "{이유} · N초 후 다시 접속" 형식인데, 이유(예외 문구)에 서버 호스트가 섞일 수 있어
-    /// 트레이 툴팁·시냅스 줄·로그 어디에도 이유는 쓰지 않는다(CLAUDE.md 안전 규칙 1).
-    /// </summary>
-    string WaitingText()
-    {
-        int i = _linkDetail.LastIndexOf(" · ", StringComparison.Ordinal);
-        return i >= 0 ? "연결 끊김" + _linkDetail[i..] : "연결 끊김";
     }
 
     // ── 설정·종료 ───────────────────────────────────────────
@@ -1091,38 +627,38 @@ public sealed class TrayContext : ApplicationContext
             bool isSynapse = module == Module.Synapse;
             bool isVishamos = module == Module.Vishamos;
             bool isBody = module == Module.Body;
-            bool vishamosLinked = VishamosLinkState() is VishamosLink.Connected or VishamosLink.Delay;
+            bool vishamosLinked = _vishamos.Link is VishamosLink.Connected or VishamosLink.Delay;
             using var dlg = new ModuleSettingsForm(module, current, isSynapse ? _settings.ServerUrl : null,
-                isVishamos ? vishamosLinked : isBody ? BodyLinked() : _link == LinkState.Registered);
+                isVishamos ? vishamosLinked : isBody ? BodyLinked() : _synapse.Registered);
             DialogResult result;
             if (isSynapse)
             {
-                _synapseDialog = dlg;
-                if (_link == LinkState.Registered) _ = RequestServerConfigAsync();   // 창을 열 때 서버 값을 받는다(명세 03 §4.4)
+                _synapse.SettingsDialog = dlg;
+                if (_synapse.Registered) _ = _synapse.RequestServerConfigAsync();   // 창을 열 때 서버 값을 받는다(명세 03 §4.4)
                 try { result = dlg.ShowDialog(_mainForm); }
-                finally { _synapseDialog = null; }
+                finally { _synapse.SettingsDialog = null; }
             }
             else if (isVishamos)
             {
-                _vishamosDialog = dlg;
+                _vishamos.SettingsDialog = dlg;
                 _ = _vishamos.SendAsync(c => c.RequestVishamosConfigAsync());   // 창을 열 때 값을 받는다(명세 07 §2.1 ④). 연결이 없으면 보내지 않는다
                 try { result = dlg.ShowDialog(_mainForm); }
-                finally { _vishamosDialog = null; }
+                finally { _vishamos.SettingsDialog = null; }
             }
             else if (isBody)
             {
-                _bodyDialog = dlg;
+                _bodyControl.SettingsDialog = dlg;
                 dlg.CalibrateClicked += () => _ = _bodyControl.CalibrateAsync();   // [확인]과 상관없이 바로 보낸다(명세 05 §6.4)
                 _bodyControl.ResetResult();   // 지난 결과 글자는 지우고 시작한다
                 OnBodyChanged();
                 _ = SendBodyAsync(c => c.RequestBodyConfigAsync());   // 창을 열 때 값을 받는다(명세 05 §6.1). 연결이 없으면 보내지 않는다
                 try { result = dlg.ShowDialog(_mainForm); }
-                finally { _bodyDialog = null; }
+                finally { _bodyControl.SettingsDialog = null; }
             }
             else result = dlg.ShowDialog(_mainForm);
             if (result != DialogResult.OK) return;
 
-            // 바뀐 경우만 보낸다. 답(config.get)은 OnServerConfig·ApplyVishamosConfig가 받는다
+            // 바뀐 경우만 보낸다. 답(config.get)은 SynapseControl·VishamosControl이 받는다
             var changed = dlg.ChangedDeviceValues;
             if (isSynapse && changed.TryGetValue(ModuleSettingsForm.ShutdownKey, out var minutes)
                 && _client != null && !await _client.SetShutdownMinutesAsync((int)minutes))
@@ -1147,9 +683,9 @@ public sealed class TrayContext : ApplicationContext
             _settings.Save();
             if (isVishamos) Refresh();   // 실행 경로가 바뀌면 ⏻ 활성 여부가 달라진다
             // 등록 거부 상태에서 확인을 누르면 주소가 같아도 60초를 기다리지 않고 바로 다시 접속한다(명세 03 §1.7)
-            bool retryNow = module == Module.Synapse && _link is LinkState.Forbidden or LinkState.Conflict;
+            bool retryNow = module == Module.Synapse && _synapse.Link is LinkState.Forbidden or LinkState.Conflict;
             // 등록된 상태에서 주소를 바꿨으면 지금 다시 접속할지 묻는다. 등록 전이면 묻지 않고 바로 다시 접속(명세 01 §2.9a). 창에 주소는 쓰지 않는다
-            if (urlChanged && _link == LinkState.Registered && _client != null && AppSettings.TryParseServerUrl(_settings.ServerUrl, out var nextUri))
+            if (urlChanged && _synapse.Registered && _client != null && AppSettings.TryParseServerUrl(_settings.ServerUrl, out var nextUri))
             {
                 _client.SetNextUri(nextUri);   // 아니오면 끊긴 뒤 다시 접속할 때부터 새 주소를 쓴다(앱을 다시 켜면 저장한 주소로 접속)
                 var answer = MessageBox.Show(_mainForm,
@@ -1171,12 +707,12 @@ public sealed class TrayContext : ApplicationContext
     {
         if (_exiting) return;
         _exiting = true;
-        _balloonTimer.Stop();
+        _chzzk.Dispose();         // 채팅 알림 타이머를 멈춘다
         _bodyControl.Dispose();   // 대기 중인 타이머를 멈춘다
         await _detect.StopAsync();   // 대기 상태를 보낼 수 있게 서버 연결보다 먼저 멈춘다
         if (_client != null) await _client.StopAsync();
         await _obs.StopAsync();
-        _server.Detach();   // 서버는 끄지 않는다(명세 03 §4.3)
+        _synapse.ReleaseServer();   // 서버는 끄지 않는다(명세 03 §4.3)
         _vishamosProcess.Detach();   // Vishamos도 끄지 않는다(명세 05 §1.9)
         _tray.Visible = false;
         _tray.Dispose();

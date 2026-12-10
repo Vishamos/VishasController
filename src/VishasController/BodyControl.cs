@@ -1,13 +1,15 @@
 using System.Text.Json.Nodes;
 using VishasController.Net;
+using VishasController.UI;
 
 namespace VishasController;
 
 /// <summary>
-/// 바디 제어 상태(명세 05 §6): ▶️/⏹️ 토글과 기준 자세 다시 재기. 화면은 만지지 않고 Changed로 알린다.
+/// 바디 제어 상태(명세 05 §6): ▶️/⏹️ 토글과 기준 자세 다시 재기. ▶️/⏹️·다시 재기 표시는 만지지 않고 Changed로 알린다.
+/// 바디 로그를 로그 탭에 넣고, 열려 있는 ⚙️ 창의 칸을 채우고 막는다.
 /// 타이머는 UI 스레드 타이머라 모든 메서드는 UI 스레드에서 부른다. 바디 ⚙️ 창이 닫혀 있어도 상태를 이어 간다(§6.6).
 /// </summary>
-public sealed class BodyControl : IDisposable
+public sealed class BodyControl : IModuleControl, IDisposable
 {
     static readonly TimeSpan ToggleTimeout = TimeSpan.FromSeconds(5);        // §6.3
     static readonly TimeSpan CalibrateTimeout = TimeSpan.FromSeconds(15);    // §6.6 (Body는 길어도 10초에 끝냄)
@@ -33,12 +35,65 @@ public sealed class BodyControl : IDisposable
     /// <summary>연결이 생겨 config.get을 보내야 할 때(§6.1)</summary>
     public event Action? ConfigRequested;
 
-    public BodyControl(Func<string, Task<bool>> send, Action<string, LogLevel> log)
+    readonly MainForm _mainForm;
+    readonly Func<bool> _isLinked;   // 시냅스 등록 + 기기 연결 표에 31이 있음
+
+    public BodyControl(Func<string, Task<bool>> send, Action<string, LogLevel> log, MainForm mainForm, Func<bool> isLinked)
     {
         _send = send;
         _log = log;
+        _mainForm = mainForm;
+        _isLinked = isLinked;
         _toggleTimer.Tick += (_, _) => OnToggleTimeout();
         _calibrateTimer.Tick += (_, _) => OnCalibrateTimeout();
+    }
+
+    // ── 모듈 공통 ───────────────────────────────────────────
+
+    /// <summary>열려 있는 바디 ⚙️ 창(config.get 답과 다시 재기 상태를 넣을 곳)</summary>
+    public ModuleSettingsForm? SettingsDialog { get; set; }
+
+    public void Attach(SynapseClient client)
+    {
+        client.BodyLogReceived += OnDeviceLog;
+        client.BodyConfigReceived += OnConfigReceived;
+    }
+
+    public void Detach(SynapseClient client)
+    {
+        client.BodyLogReceived -= OnDeviceLog;
+        client.BodyConfigReceived -= OnConfigReceived;
+    }
+
+    /// <summary>서버와 끊겨도 여기서는 비우지 않는다. 연결이 없어진 것은 UpdateView의 SetLinked가 맞춘다</summary>
+    public void Clear() { }
+
+    /// <summary>바디: 연결이 생기면 값을 받고, 없어지면 받은 값을 버린다. 열려 있는 ⚙️ 창은 칸을 막는다(명세 05 §6.1, §1.7).
+    /// 바디 줄 점은 페이스 줄과 함께 TrayContext가 칠한다</summary>
+    public string? UpdateView()
+    {
+        var linked = _isLinked();
+        SetLinked(linked);
+        SettingsDialog?.SetDeviceLinked(linked);
+        return null;
+    }
+
+    /// <summary>바디 로그(from 31)를 로그 탭 "바디"에 넣는다. 풍선은 없다(명세 05 §6.7). 결과 로그는 다시 재기 안내 글자에도 쓴다(§6.5)</summary>
+    void OnDeviceLog(DeviceLog log)
+    {
+        _mainForm.AddLog(Module.Body, log.Text, log.Level, log.Time.LocalDateTime);
+        OnLog(log.Message);
+    }
+
+    void OnConfigReceived(BodyConfig config)
+    {
+        OnConfig(config);
+        if (SettingsDialog == null) return;
+        // 답에 키가 없거나 범위 밖이면 그 칸은 비활성이 된다(명세 05 §6.2). 고치던 칸은 덮지 않는다(§1.7a)
+        SettingsDialog.SetDeviceValue(MessageParser.SeatRadiusMKey, config.SeatRadiusM);
+        SettingsDialog.SetDeviceValue(MessageParser.DisconnectPauseMinKey, config.DisconnectPauseMin);
+        SettingsDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
+        SettingsDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);
     }
 
     /// <summary>▶️/⏹️ 모양: ⏹️(true)는 tracking_enabled가 true일 때뿐(§6.2)</summary>

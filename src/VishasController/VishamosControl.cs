@@ -7,11 +7,12 @@ namespace VishasController;
 
 /// <summary>
 /// Vishamos(11) 제어: 사용자 선택 값, 캐릭터·공간 목록, 목록에서 고른 것과 프리셋 값 보내기(명세 10·11·12).
-/// 모든 메서드는 UI 스레드에서 부른다. 비샤모스 ⚙ 창과 Vishamos 실행(⏻)은 TrayContext가 맡는다.
+/// 모든 메서드는 UI 스레드에서 부른다. 비샤모스 ⚙ 창 열기와 Vishamos 실행(⏻)은 TrayContext가 맡는다.
 /// </summary>
-public sealed class VishamosControl
+public sealed class VishamosControl : IModuleControl
 {
     readonly MainForm _mainForm;
+    readonly SynapseControl _synapse;
     readonly Func<SynapseClient?> _linkedClient;   // 시냅스에 등록돼 있고 11이 연결돼 있으면 클라이언트, 아니면 null(명세 07 §2.5)
     readonly Action _markSent;                     // 11로 보낸 시각을 남긴다. 직후의 404를 로그에 남기지 않으려는 것(명세 07 §2.4)
     readonly Action _resendDetect;                 // 감지 상태를 다시 보낸다(명세 10 §2.7)
@@ -31,11 +32,12 @@ public sealed class VishamosControl
     /// <summary>프리셋 목록 표시를 다시 맞춰야 할 때</summary>
     public event Action? Changed;
 
-    public VishamosControl(MainForm mainForm, Func<SynapseClient?> linkedClient, Action markSent, Action resendDetect, List<ColorPreset> colorPresets, List<PresetSetting> presets, Action saveSettings)
+    public VishamosControl(MainForm mainForm, SynapseControl synapse, Action markSent, Action resendDetect, List<ColorPreset> colorPresets, List<PresetSetting> presets, Action saveSettings)
     {
         _presets = presets;
         _mainForm = mainForm;
-        _linkedClient = linkedClient;
+        _synapse = synapse;
+        _linkedClient = () => synapse.LinkedClient(SynapseClient.VishamosSignature);
         _markSent = markSent;
         _resendDetect = resendDetect;
         _colorPresets = colorPresets;
@@ -370,6 +372,9 @@ public sealed class VishamosControl
             sel.ColorPresetId = "";
             PushColorView();
         }
+        if (SettingsDialog == null) return;
+        SettingsDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
+        SettingsDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);
     }
 
     public void OnCharacters(IReadOnlyList<VishamosCharacter> list)
@@ -415,5 +420,50 @@ public sealed class VishamosControl
         if (client == null) return;
         _markSent();
         if (!await send(client)) _mainForm.AddLog(Module.Vishamos, "비샤모스 설정 요청을 보내지 못함");
+    }
+
+    // ── 모듈 공통 ───────────────────────────────────────────
+
+    /// <summary>열려 있는 비샤모스 ⚙ 창(config.get 답을 넣을 곳)</summary>
+    public ModuleSettingsForm? SettingsDialog { get; set; }
+
+    /// <summary>비샤모스 연결 상태(명세 03 §2.6, 명세 07 §1.2)</summary>
+    public VishamosLink Link =>
+        !_synapse.Registered ? VishamosLink.NotLinked
+        : !_synapse.DeviceListReceived ? VishamosLink.Checking
+        : _synapse.DeviceState(SynapseClient.VishamosSignature) switch
+        {
+            DeviceLinkState.Connected => VishamosLink.Connected,
+            DeviceLinkState.Delay => VishamosLink.Delay,
+            _ => VishamosLink.Offline,
+        };
+
+    public void Attach(SynapseClient client)
+    {
+        client.VishamosLogReceived += _mainForm.AddVishamosLog;
+        client.VishamosConfigReceived += OnConfig;
+        client.VishamosCharactersReceived += OnCharacters;
+        client.VishamosSpacesReceived += OnSpaces;
+    }
+
+    public void Detach(SynapseClient client)
+    {
+        client.VishamosLogReceived -= _mainForm.AddVishamosLog;
+        client.VishamosConfigReceived -= OnConfig;
+        client.VishamosCharactersReceived -= OnCharacters;
+        client.VishamosSpacesReceived -= OnSpaces;
+    }
+
+    /// <summary>서버와 끊겨도 여기서는 비우지 않는다. 목록·답은 기기 연결 표에서 11이 없어질 때 OnDevicesChanged가 비운다(지금 동작 그대로)</summary>
+    public void Clear() { }
+
+    public string? UpdateView()
+    {
+        var link = Link;
+        _mainForm.SetVishamosLink(link, _synapse.DeviceCount(SynapseClient.VishamosSignature));
+        // 열려 있는 비샤모스 ⚙ 창: 연결이 생기면 값을 다시 읽고, 없어지면 칸을 막는다(명세 05 §1.7)
+        if (SettingsDialog != null && SettingsDialog.SetDeviceLinked(link is VishamosLink.Connected or VishamosLink.Delay))
+            _ = SendAsync(c => c.RequestVishamosConfigAsync());
+        return null;
     }
 }
