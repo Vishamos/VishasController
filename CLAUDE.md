@@ -23,7 +23,7 @@ worklist·명세의 `기획: 시작자료 §N`은 VishaSynapse에서 옮긴 시�
 | 노션 `VishaSTD / VishasController` | 기획서 원본(사용자 작성, 읽기 전용) |
 | `docs/tech_spec/` | 기술 명세(구현 기준)와 명세별 "구현 현황" |
 | `docs/work/worklist.md` | 현재 진행과 남은 작업 |
-| `docs/work/plan_review.md` | 노션에 적을 것, 결정됨, 보류 |
+| GitHub `사용자확인` 이슈 | 사용자 할 일(화면 확인, push 등). 공개하면 안 되는 것은 `.private/user_todo.md` |
 | `docs/qa/` | qa 사용자 시나리오 |
 | `src/VishasController/` | 트레이 앱. `Net/`(서버 접속·메시지 해석), `UI/`(메인 창, `Tabs/` 탭별 화면, 설정 창, 아이콘), `TrayContext.cs`(상태·알림 조율) |
 | `.temp/`, `.private/` | 임시 파일, security 보고서 (git 제외) |
@@ -36,5 +36,5 @@ worklist·명세의 `기획: 시작자료 §N`은 VishaSynapse에서 옮긴 시�
 | `simple-test` | 구현 직후 최소 실행 테스트 (빌드) |
 | `qa-test` | qa의 자동 테스트·시나리오 로그 |
 | `controller-git` | `visha-common:git-commit`에 더하는 항목(작성 에이전트 이름), security 실행 조건 |
-| `controller-status` | `visha-common:status`에 더하는 항목(Synapse 규약 새 판, 구현 현황 확인 대기) |
+| `controller-status` | `visha-common:status`에 더하는 항목(Synapse 규약 새 판) |
 | `controller-design` | `visha-common:design-work`에 더하는 항목(노션 범위, 검토 때 볼 것) |
