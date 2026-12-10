@@ -3,7 +3,7 @@
 - **다루는 것:** 컨트롤러의 OBS 직접 연결, 장면 종류와 감시 장면, 감지 설정(토글·전환 묶음)과 설정 창, 판정, 감지 결과를 Vishamos로 보내기
 - **다루지 않는 것:** OBS 탭의 전환·마이크 음소거·녹음·방송 상태(명세 03 §3.4), 프리셋 적용(명세 03 §3.2), 게임컴의 게임 검사, Vishamos가 결과를 애니메이터에 적용하는 방법(Vishamos 쪽)
 - **근거 노션:** 없음(사용자 요청, 대화 2026-12-02)
-- **참조 규약:** obs-websocket 5.x 규약(`obsproject/obs-websocket:docs/generated/protocol.md`) `GetSourceScreenshot`, `GetCurrentProgramScene`, `CurrentProgramSceneChanged`, `SceneNameChanged`, `GetSceneList`(장면 구분은 `sceneUuid`). 감지 결과 메시지는 `Vishamos/VishaSynapse:docs/protocol/README.md @ca67815` §5f(`detect.state`. `data` 구조와 보내는 시점은 이 명세가 기준, §6.1)
+- **참조 규약:** obs-websocket 5.x 규약(`obsproject/obs-websocket:docs/generated/protocol.md`) `GetSourceScreenshot`, `GetCurrentProgramScene`, `CurrentProgramSceneChanged`, `SceneNameChanged`, `GetSceneList`(장면 구분은 `sceneUuid`). 감지 결과 메시지는 `Vishamos/VishaSynapse:docs/protocol/README.md @8c89aa9` §5f(`obs.input.key` 41 → 11, `data`는 §5e와 같은 형식. 개편 전 `detect.state`도 같은 절에 남음. 보내는 시점은 이 명세가 기준, §6.1)
 - **시험 근거:** `Desktop\test\ObsUiWatcher`(저장소 밖 시험 프로그램)로 2026-12-02 실제 게임에서 측정. 비교(`ImageCompare.cs`)와 OBS 접속(`ObsClient.cs`) 코드를 옮겨 쓴다
 - **2026-12-07 단순화 개편(Spec-4):** 감지 결과를 묶음·보낼 값(`detect.state`) 대신 감지 키(F13∼F24) 입력으로 보낸다(§4.11, §5.5∼§5.7, §6, §7.3). 이 명세는 개편 뒤 상태를 적는다(지금 동작하는 것은 구현 현황 참고). 사용자가 §5.7을 승인했고(2026-12-07), 같은 날짜의 나머지 `AI 제안`은 개편을 구현하는 세부로 함께 진행한다
 
