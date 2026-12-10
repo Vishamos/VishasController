@@ -39,3 +39,4 @@ Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(�
 
 ## 올린 이슈
 - VishaSynapse-#22 `obs.input.key` 41 → 11 방향을 규약 문서에 추가(Mod-32)
+- VishaSynapse-#25 치지직 시청자 수 받을 수 있는지 조사, 사용자와 의논(명세 14 준비)
