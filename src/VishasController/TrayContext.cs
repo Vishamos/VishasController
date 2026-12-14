@@ -28,7 +28,9 @@ public sealed class TrayContext : ApplicationContext
     readonly ObsConnection _obs = new();   // OBS 직접 연결(명세 08 §2)
     readonly DetectRunner _detect;         // 화면 감지 실행(명세 08 §5·§6)
     readonly ObsMicControl _obsMic;        // OBS 마이크 입력·음소거 상태(명세 14 §3). 위젯도 이 상태를 구독한다(Mod-53)
-    bool _balloonIsAuth;        // 마지막으로 띄운 풍선이 치지직 연동 알림인지 (클릭하면 인증 URL을 연다)
+    readonly WidgetForm _widget;           // 송출컴 위젯(명세 14 §4). 마이크·방송 정보 상태를 구독해 보여 주기만 한다
+    readonly ToolStripMenuItem _widgetItem;
+    bool _balloonIsAuth;       // 마지막으로 띄운 풍선이 치지직 연동 알림인지 (클릭하면 인증 URL을 연다)
     bool _exiting;
     readonly SynapseControl _synapse;     // 서버 연결 단계·기기 연결 표·서버 실행과 명령(명세 01·03)
     readonly ChzzkControl _chzzk;         // 치지직 상태·인증 URL·채팅 알림(명세 03 §5·§6)
@@ -77,6 +79,10 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.ObsMicListRequested += OnObsMicListRequested;
         _mainForm.ObsMicChosen += (uuid, name) => _obsMic.Select(uuid, name);
         _mainForm.ObsMicToggleRequested += () => _ = _obsMic.ToggleAsync();
+        _widget = new WidgetForm(_settings.Widget, () => SaveQuickSettings("위젯"), (text, level) => _mainForm.AddLog(Module.Obs, text, level));
+        _obsMic.Changed += UpdateWidget;
+        _broadcast.Changed += UpdateWidget;
+        UpdateWidget();
         _obs.LinkChanged += link =>
         {
             _ui.Post(_ => _mainForm.SetObs(link), null);
@@ -138,10 +144,14 @@ public sealed class TrayContext : ApplicationContext
         _soundItem = new ToolStripMenuItem("알림 소리", null, (_, _) => ToggleSound())
         { Checked = _settings.PlaySound };
 
+        _widgetItem = new ToolStripMenuItem("위젯", null, (_, _) => ToggleWidget())
+        { Checked = _settings.Widget.Visible };
+
         var menu = new TrayMenu();
         menu.Items.Add(_balloonItem);
         menu.Items.Add(_statusAlertItem);
         menu.Items.Add(_soundItem);
+        menu.Items.Add(_widgetItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("종료", null, async (_, _) => await ExitAsync());
 
@@ -159,9 +169,23 @@ public sealed class TrayContext : ApplicationContext
             else _mainForm.ShowAndActivate();   // 마지막에 보던 탭으로 연다(명세 02 §1.3)
         };
 
+        if (_settings.Widget.Visible) _widget.ShowWidget();   // 저장된 켬 상태를 잇는다(명세 14 §4.6)
+
         StartClient();
         _obs.Start(_settings.Obs.Url, () => EnvFile.Get(EnvFile.ObsPasswordKey));
         Refresh();
+    }
+
+    /// <summary>마이크·방송 정보 상태가 바뀌면 위젯에 넘긴다. 같은 값이면 위젯이 다시 그리지 않는다(명세 14 §4.8)</summary>
+    void UpdateWidget() => _widget.SetState(_obsMic.State, _broadcast.Chzzk, _broadcast.Registered);
+
+    void ToggleWidget()
+    {
+        _settings.Widget.Visible = !_settings.Widget.Visible;
+        _widgetItem.Checked = _settings.Widget.Visible;
+        if (_settings.Widget.Visible) _widget.ShowWidget();
+        else _widget.Hide();
+        SaveQuickSettings("위젯");
     }
 
     int _obsSceneSeq;                                   // 가장 최근 목록 요청만 반영하려는 번호
@@ -746,6 +770,7 @@ public sealed class TrayContext : ApplicationContext
         _tray.Visible = false;
         _tray.Dispose();
         _icons.Dispose();
+        _widget.Dispose();
         _mainForm.Dispose();
         ExitThread();
     }

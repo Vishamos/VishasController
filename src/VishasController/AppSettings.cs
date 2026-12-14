@@ -23,6 +23,7 @@ public sealed class AppSettings
     public ModuleSettings Vishamos { get; set; } = new();   // Path만 쓴다(명세 06 §2)
     public ObsSettings Obs { get; set; } = new();           // OBS 직접 연결(명세 08 §2). 비밀번호는 .env
     public BroadcastSettings Broadcast { get; set; } = new();   // 방송 정보의 정해 둔 카테고리(명세 14 §2.4b)
+    public WidgetSettings Widget { get; set; } = new();         // 송출컴 위젯(명세 14 §4)
     public List<PresetSetting> Presets { get; set; } = new();   // 프리셋 목록(명세 10 §3.4a)
     public PoseRangeSettings PoseRange { get; set; } = new();   // 공간 위치 창의 슬라이더 범위(명세 12 §2.4b)
     public List<ColorPreset> ColorPresets { get; set; } = new();   // 의상 색 프리셋 목록(명세 13 §5.1). 저장된 순서대로 보인다
@@ -70,6 +71,7 @@ public sealed class AppSettings
                 s.Obs.MicInputName ??= "";
                 s.Broadcast ??= new();
                 s.Broadcast.Normalize();
+                s.Widget ??= new();
                 s.PoseRange ??= new();
                 s.PoseRange.Normalize();
                 s.ColorPresets = s.ColorPresets?.Where(c => c != null).ToList() ?? new();
@@ -280,6 +282,15 @@ public sealed class ObsSettings
 
     /// <summary>마이크 대상 입력 이름(표시용). OBS에서 바뀌면 고친다</summary>
     public string MicInputName { get; set; } = "";
+}
+
+/// <summary>송출컴 위젯 설정(명세 14 §4.5∼§4.7). X·Y가 null이면 저장된 위치가 없는 것(주 화면 오른쪽 위)</summary>
+public sealed class WidgetSettings
+{
+    public bool Visible { get; set; } = false;               // 트레이 "위젯" 체크(§4.6)
+    public bool ExcludeFromCapture { get; set; } = true;     // 방송 캡처에서 뺀다(§4.5). 끄려면 false
+    public int? X { get; set; }
+    public int? Y { get; set; }
 }
 
 /// <summary>방송 정보의 정해 둔 치지직 카테고리(명세 14 §2.4b). 기본은 모두 비어 있음(null)</summary>

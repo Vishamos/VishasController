@@ -1,0 +1,234 @@
+using System.Runtime.InteropServices;
+using VishasController.Net;
+
+namespace VishasController.UI;
+
+/// <summary>
+/// 송출컴 위젯(명세 14 §4): 마이크 상태 띠, 플랫폼별 시청자 수, 방송 제목, 카테고리를 보여 주는 작은 항상 위 창.
+/// 보기만 한다(§4.4). 값이 바뀔 때만 다시 그리고 타이머·폴링은 없다(§4.8). UI 스레드에서만 쓴다.
+/// </summary>
+public sealed class WidgetForm : Form
+{
+    const uint WdaExcludeFromCapture = 0x11;   // WDA_EXCLUDEFROMCAPTURE(Windows 10 2004 이상)
+    const int WsExNoActivate = 0x08000000;
+    const int WsExToolWindow = 0x00000080;     // 작업 표시줄·Alt+Tab에 나오지 않게
+
+    const int Width96 = 260;     // 폭(논리 px, §4.7)
+    const int Pad = 10;
+    const int BandHeight = 52;
+    const int Gap = 8;
+    const int RowHeight = 22;
+
+    static readonly Color Back = Color.FromArgb(32, 32, 32);
+    static readonly Color Fore = Color.White;
+    static readonly Color Dim = Color.FromArgb(170, 170, 170);
+    static readonly Color Green = Color.FromArgb(40, 150, 70);
+    static readonly Color Red = Color.FromArgb(200, 50, 50);
+    static readonly Color Gray = Color.FromArgb(110, 110, 110);
+
+    readonly WidgetSettings _settings;
+    readonly Action _save;
+    readonly Action<string, LogLevel> _log;
+    readonly Font _bandFont;
+    readonly Font _rowFont;
+    readonly Font _textFont;
+
+    // 마지막으로 그린 값. 같으면 다시 그리지 않는다(§4.8)
+    MicState _mic;
+    string _chzzkViewers = "";
+    string _title = "";
+    string _category = "";
+    bool _hasState;
+
+    bool _dragging;
+    Point _dragStart;
+    Point _dragOrigin;
+
+    public WidgetForm(WidgetSettings settings, Action save, Action<string, LogLevel> log)
+    {
+        _settings = settings;
+        _save = save;
+        _log = log;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        TopMost = true;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = Back;
+        DoubleBuffered = true;
+        _bandFont = new Font(Font.FontFamily, 16f, FontStyle.Bold);
+        _rowFont = new Font(Font.FontFamily, 11f, FontStyle.Bold);
+        _textFont = new Font(Font.FontFamily, 9.5f);
+        MouseDown += OnDragDown;
+        MouseMove += OnDragMove;
+        MouseUp += OnDragUp;
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= WsExNoActivate | WsExToolWindow;
+            return cp;
+        }
+    }
+
+    /// <summary>마이크와 치지직 방송 값을 받는다. 보이는 글자·색이 같으면 아무것도 하지 않는다. chzzk가 null이면 모름</summary>
+    public void SetState(MicState mic, ChzzkBroadcast? chzzk, bool registered)
+    {
+        var viewers = "—";
+        var title = "—";
+        var category = "—";
+        if (registered && chzzk != null)
+        {
+            viewers = chzzk.State switch
+            {
+                BroadcastLive.Live => chzzk.Viewers is { } n ? n.ToString("N0") : "—",
+                BroadcastLive.Off => "꺼짐",
+                _ => "—",
+            };
+            title = chzzk.Title is { Length: > 0 } t ? t : "—";
+            category = !chzzk.CategoryKnown ? "—" : chzzk.Category == null ? "없음" : chzzk.Category.Name ?? "";
+        }
+        if (_hasState && mic == _mic && viewers == _chzzkViewers && title == _title && category == _category) return;
+        _hasState = true;
+        _mic = mic;
+        _chzzkViewers = viewers;
+        _title = title;
+        _category = category;
+        Relayout();
+        Invalidate();
+    }
+
+    /// <summary>보이기 전에 위치를 잡는다: 저장 위치가 어느 화면에도 없으면 주 화면 오른쪽 위(§4.7)</summary>
+    public void ShowWidget()
+    {
+        Relayout();
+        Location = SavedOrDefaultLocation();
+        Show();
+    }
+
+    Point SavedOrDefaultLocation()
+    {
+        if (_settings.X is { } x && _settings.Y is { } y)
+        {
+            var center = new Point(x + Width / 2, y + Height / 2);
+            if (Screen.AllScreens.Any(s => s.WorkingArea.Contains(center))) return new Point(x, y);
+        }
+        var area = (Screen.PrimaryScreen ?? Screen.AllScreens[0]).WorkingArea;
+        int margin = LogicalToDeviceUnits(16);
+        return new Point(area.Right - Width - margin, area.Top + margin);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!_settings.ExcludeFromCapture) return;
+        if (!SetWindowDisplayAffinity(Handle, WdaExcludeFromCapture))
+            _log("위젯을 화면 캡처에서 빼지 못함 (이 Windows가 지원하지 않음)", LogLevel.Warn);
+    }
+
+    // ── 그리기 ──────────────────────────────────────────────
+
+    int TitleHeight(int textWidth)
+    {
+        int line = TextRenderer.MeasureText("가", _textFont).Height;
+        int measured = TextRenderer.MeasureText(_title, _textFont, new Size(textWidth, 0), TextFormatFlags.WordBreak).Height;
+        return Math.Min(measured, line * 2);   // 두 줄까지, 넘치면 …
+    }
+
+    void Relayout()
+    {
+        int w = LogicalToDeviceUnits(Width96);
+        int pad = LogicalToDeviceUnits(Pad);
+        int gap = LogicalToDeviceUnits(Gap);
+        int line = TextRenderer.MeasureText("가", _textFont).Height;
+        int h = LogicalToDeviceUnits(BandHeight) + gap + LogicalToDeviceUnits(RowHeight) * 2 + gap
+            + TitleHeight(w - pad * 2) + line + pad * 2;
+        ClientSize = new Size(w, h);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var g = e.Graphics;
+        int pad = LogicalToDeviceUnits(Pad);
+        int gap = LogicalToDeviceUnits(Gap);
+        int inner = ClientSize.Width - pad * 2;
+        int y = pad;
+
+        var (bandColor, bandText) = _mic switch
+        {
+            MicState.On => (Green, "마이크 켜짐"),
+            MicState.Off => (Red, "마이크 꺼짐"),
+            _ => (Gray, "마이크 모름"),
+        };
+        var band = new Rectangle(pad, y, inner, LogicalToDeviceUnits(BandHeight));
+        using (var brush = new SolidBrush(bandColor)) g.FillRectangle(brush, band);
+        TextRenderer.DrawText(g, bandText, _bandFont, band, Fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        y = band.Bottom + gap;
+
+        int row = LogicalToDeviceUnits(RowHeight);
+        DrawRow(g, "치지직", _chzzkViewers, new Rectangle(pad, y, inner, row));
+        y += row;
+        DrawRow(g, "유튜브", "연동 안 됨", new Rectangle(pad, y, inner, row));
+        y += row + gap;
+
+        int titleH = TitleHeight(inner);
+        TextRenderer.DrawText(g, _title, _textFont, new Rectangle(pad, y, inner, titleH), Fore,
+            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        y += titleH;
+        TextRenderer.DrawText(g, _category, _textFont, new Rectangle(pad, y, inner, ClientSize.Height - y - pad), Dim,
+            TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+    }
+
+    void DrawRow(Graphics g, string name, string value, Rectangle r)
+    {
+        TextRenderer.DrawText(g, name, _textFont, r, Dim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, value, _rowFont, r, Fore, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+
+    // ── 끌어서 옮기기 (§4.7) ────────────────────────────────
+
+    void OnDragDown(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+        _dragging = true;
+        _dragStart = Cursor.Position;
+        _dragOrigin = Location;
+    }
+
+    void OnDragMove(object? sender, MouseEventArgs e)
+    {
+        if (!_dragging) return;
+        var now = Cursor.Position;
+        Location = new Point(_dragOrigin.X + now.X - _dragStart.X, _dragOrigin.Y + now.Y - _dragStart.Y);
+    }
+
+    void OnDragUp(object? sender, MouseEventArgs e)
+    {
+        if (!_dragging) return;
+        _dragging = false;
+        if (Location == _dragOrigin) return;
+        _settings.X = Location.X;
+        _settings.Y = Location.Y;
+        _save();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _bandFont.Dispose();
+            _rowFont.Dispose();
+            _textFont.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+}
