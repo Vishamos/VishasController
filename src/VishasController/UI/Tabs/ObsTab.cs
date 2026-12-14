@@ -3,11 +3,14 @@ using VishasController.Net;
 namespace VishasController.UI.Tabs;
 
 /// <summary>
-/// OBS 탭: 위에 연결 상태(색 점 + 글자)와 "⚙ 연결 설정"(명세 08 §2.1·§2.5).
-/// 장면 전환·마이크·녹음 자리는 아직 비활성(명세 03 §3.4).
+/// OBS 탭: 위에 연결 상태(색 점 + 글자)와 "⚙ 연결 설정"(명세 08 §2.1·§2.5), 아래에 하위 탭 "장면 / 방송"(명세 14 §1.1).
+/// 장면 전환·녹음 자리는 아직 비활성(명세 03 §3.4).
 /// </summary>
 public sealed class ObsTab : UserControl
 {
+    /// <summary>"방송" 하위 탭(마이크, 명세 14 §3)</summary>
+    public ObsBroadcastPage Broadcast { get; } = new();
+
     readonly Label _dot = new() { Text = "●", AutoSize = true, Margin = new Padding(3, 6, 0, 3) };
     readonly Label _status = new() { AutoSize = true, Margin = new Padding(3, 6, 12, 3) };
 
@@ -83,7 +86,6 @@ public sealed class ObsTab : UserControl
         scenes.Controls.Add(sceneButtons);
 
         var controls = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
-        controls.Controls.Add(new CheckBox { Text = "마이크 음소거", Appearance = Appearance.Button, AutoSize = true, Enabled = false });
         controls.Controls.Add(new Button { Text = "녹음 시작", AutoSize = true, Enabled = false });
         controls.Controls.Add(new Label { Text = "방송 상태: -", AutoSize = true, Enabled = false, Margin = new Padding(12, 8, 3, 3) });
 
@@ -94,8 +96,18 @@ public sealed class ObsTab : UserControl
         top.Controls.Add(_status);
         top.Controls.Add(settings);
 
-        Controls.Add(scenes);
-        Controls.Add(controls);
+        // 하위 탭 "장면 / 방송"(명세 14 §1.1). 연결 상태 줄은 하위 탭 위에 둔다
+        var scenePage = new TabPage("장면");
+        scenePage.Controls.Add(scenes);
+        scenePage.Controls.Add(controls);
+        var broadcastPage = new TabPage("방송");
+        Broadcast.Dock = DockStyle.Fill;
+        broadcastPage.Controls.Add(Broadcast);
+        var subTabs = new TabControl { Dock = DockStyle.Fill };
+        subTabs.TabPages.Add(scenePage);
+        subTabs.TabPages.Add(broadcastPage);
+
+        Controls.Add(subTabs);
         Controls.Add(top);   // 나중에 넣은 것이 먼저 배치되어 맨 위에 온다
 
         SetLink(ObsLink.Disconnected);

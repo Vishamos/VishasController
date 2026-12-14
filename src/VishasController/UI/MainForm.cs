@@ -45,6 +45,15 @@ public sealed class MainForm : Form
     /// <summary>OBS 탭에서 게임 장면의 "감시 장면 만들기"를 눌렀을 때(sceneUuid)</summary>
     public event Action<string>? ObsMakeWatchRequested;
 
+    /// <summary>OBS 탭 방송 하위 탭에서 마이크 입력 드롭다운을 열었을 때</summary>
+    public event Action? ObsMicListRequested;
+
+    /// <summary>마이크 입력을 골랐을 때(inputUuid, 이름. 고르지 않음은 "")</summary>
+    public event Action<string, string>? ObsMicChosen;
+
+    /// <summary>"마이크 음소거"를 눌렀을 때</summary>
+    public event Action? ObsMicToggleRequested;
+
     /// <summary>시냅스 › 프리셋에서 ⚙️를 눌렀을 때</summary>
     public event Action<PresetSetting>? PresetEditRequested;
 
@@ -127,6 +136,9 @@ public sealed class MainForm : Form
         _obs.MakeWatchClicked += uuid => ObsMakeWatchRequested?.Invoke(uuid);
         _obs.SceneKindChosen +=(uuid, kind) => ObsSceneKindChosen?.Invoke(uuid, kind);
         _obs.SceneWatchChosen += (uuid, watch) => ObsSceneWatchChosen?.Invoke(uuid, watch);
+        _obs.Broadcast.MicListRequested += () => ObsMicListRequested?.Invoke();
+        _obs.Broadcast.MicChosen += (uuid, name) => ObsMicChosen?.Invoke(uuid, name);
+        _obs.Broadcast.MicToggleRequested += () => ObsMicToggleRequested?.Invoke();
 
         Controls.Add(_tabs);
     }
@@ -175,6 +187,12 @@ public sealed class MainForm : Form
 
     /// <summary>OBS 탭 장면 목록의 감지 상태 글자를 바꾼다(명세 08 §3.1a).</summary>
     public void SetObsDetectStatus(string text) => _obs.SetDetectStatus(text);
+
+    /// <summary>OBS 탭 방송 하위 탭의 마이크 상태·대상 입력을 바꾼다(명세 14 §3).</summary>
+    public void SetObsMic(MicState state, string uuid, string name) => _obs.Broadcast.SetMic(state, uuid, name);
+
+    /// <summary>OBS 탭 방송 하위 탭의 마이크 입력 드롭다운 목록을 바꾼다(명세 14 §3.1).</summary>
+    public void SetObsMicInputs(IReadOnlyList<ObsInputInfo> inputs) => _obs.Broadcast.SetMicInputs(inputs);
 
     /// <summary>치지직 탭 점을 바꾼다.</summary>
     public void SetChzzk(Health health) => SetDot(_chzzkPage, health);

@@ -65,6 +65,8 @@ public sealed class AppSettings
                 foreach (var p in s.Presets) p.Keys = p.Keys?.Where(PresetKey.IsValid).ToList();   // 깨진 키 줄은 버린다(명세 10 §1.4)
                 s.Obs.Scenes = s.Obs.Scenes?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value) ?? new();
                 if (string.IsNullOrWhiteSpace(s.Obs.Url) || !TryParseServerUrl(s.Obs.Url, out _)) s.Obs.Url = ObsSettings.DefaultUrl;
+                s.Obs.MicInputUuid ??= "";
+                s.Obs.MicInputName ??= "";
                 s.PoseRange ??= new();
                 s.PoseRange.Normalize();
                 s.ColorPresets = s.ColorPresets?.Where(c => c != null).ToList() ?? new();
@@ -269,6 +271,12 @@ public sealed class ObsSettings
 
     /// <summary>장면 종류·감시 장면 연결. 키는 OBS 장면의 sceneUuid(명세 08 §3.6)</summary>
     public Dictionary<string, ObsSceneSetting> Scenes { get; set; } = new();
+
+    /// <summary>마이크 대상 입력의 inputUuid(명세 14 §3.2). ""은 고르지 않음</summary>
+    public string MicInputUuid { get; set; } = "";
+
+    /// <summary>마이크 대상 입력 이름(표시용). OBS에서 바뀌면 고친다</summary>
+    public string MicInputName { get; set; } = "";
 }
 
 /// <summary>장면 종류(명세 08 §3.2). 순서는 화면 콤보 상자 순서와 같다.</summary>

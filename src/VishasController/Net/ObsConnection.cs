@@ -9,6 +9,9 @@ public enum ObsLink { Connecting, Connected, Disconnected }
 /// <summary>OBS 장면 하나(sceneUuid와 이름)</summary>
 public sealed record ObsSceneInfo(string Uuid, string Name);
 
+/// <summary>OBS 입력 하나(inputUuid와 이름, 명세 14 §3.1)</summary>
+public sealed record ObsInputInfo(string Uuid, string Name);
+
 /// <summary>
 /// OBS 직접 연결 관리(명세 08 §2). 연결이 끊기거나 실패하면 다시 연결한다:
 /// 1초부터 2배씩 최대 30초(명세 01 §2.5와 같음, 연결에 성공한 뒤 끊기면 1초부터), 인증 실패는 60초마다(명세 01 §2.7 방식).

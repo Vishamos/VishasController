@@ -27,6 +27,7 @@ public sealed class TrayContext : ApplicationContext
     SynapseClient? _client;
     readonly ObsConnection _obs = new();   // OBS 직접 연결(명세 08 §2)
     readonly DetectRunner _detect;         // 화면 감지 실행(명세 08 §5·§6)
+    readonly ObsMicControl _obsMic;        // OBS 마이크 입력·음소거 상태(명세 14 §3). 위젯도 이 상태를 구독한다(Mod-53)
     bool _balloonIsAuth;        // 마지막으로 띄운 풍선이 치지직 연동 알림인지 (클릭하면 인증 URL을 연다)
     bool _exiting;
     readonly SynapseControl _synapse;     // 서버 연결 단계·기기 연결 표·서버 실행과 명령(명세 01·03)
@@ -62,9 +63,16 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.ModuleRunRequested += m => { if (m == Module.Synapse) _synapse.OnRunClicked(); };   // 바디·페이스 ⏻는 Proc-1
         _mainForm.ChzzkAuthRequested += _chzzk.OpenAuthUrl;
         _mainForm.ObsSettingsRequested += OpenObsSettings;
+        _obsMic = new ObsMicControl(_obs, _settings.Obs, SaveObsScenes, (text, level) => _mainForm.AddLog(Module.Obs, text, level));
+        _obsMic.Changed += () => _mainForm.SetObsMic(_obsMic.State, _obsMic.TargetUuid, _obsMic.TargetName);
+        _mainForm.SetObsMic(_obsMic.State, _obsMic.TargetUuid, _obsMic.TargetName);   // 저장된 대상 이름을 처음부터 보인다
+        _mainForm.ObsMicListRequested += OnObsMicListRequested;
+        _mainForm.ObsMicChosen += (uuid, name) => _obsMic.Select(uuid, name);
+        _mainForm.ObsMicToggleRequested += () => _ = _obsMic.ToggleAsync();
         _obs.LinkChanged += link =>
         {
             _ui.Post(_ => _mainForm.SetObs(link), null);
+            _ui.Post(_ => _obsMic.OnLink(link), null);
             if (link == ObsLink.Connected)
             {
                 _ = RefreshObsScenesAsync();
@@ -81,6 +89,8 @@ public sealed class TrayContext : ApplicationContext
             // 장면 바뀜·이름 변경·추가·삭제는 목록을 다시 받아 반영한다(명세 08 §3.1, §3.7)
             if (type is "CurrentProgramSceneChanged" or "SceneNameChanged" or "SceneListChanged" or "SceneCreated" or "SceneRemoved")
                 _ = RefreshObsScenesAsync();
+            else if (type is "InputMuteStateChanged" or "InputNameChanged" or "InputRemoved")
+                _ui.Post(_ => _obsMic.OnEvent(type, data), null);   // 마이크 상태는 이벤트로만 바뀐다(명세 14 §3.4)
         };
         _mainForm.PresetAddRequested += () => EditPreset(null);
         _mainForm.PresetEditRequested += EditPreset;
@@ -345,6 +355,17 @@ public sealed class TrayContext : ApplicationContext
         var detail = ex is ObsRequestException ? ex.Message : ex.GetType().Name;
         MessageBox.Show(_mainForm, $"감시 장면을 만들지 못했습니다. ({detail})", "감시 장면 만들기",
             MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    /// <summary>방송 탭 마이크 입력 드롭다운을 열 때 목록을 새로 받는다(명세 14 §3.1). 연결이 없으면 있던 목록을 그대로 둔다.</summary>
+    async void OnObsMicListRequested()
+    {
+        if (!_obs.IsConnected) return;
+        try { _mainForm.SetObsMicInputs(await _obsMic.ListInputsAsync()); }
+        catch (Exception ex)
+        {
+            _mainForm.AddLog(Module.Obs, $"마이크 입력 목록을 받지 못함 ({(ex is ObsRequestException ? ex.Message : ex.GetType().Name)})", LogLevel.Warn);
+        }
     }
 
     void SaveObsScenes()
