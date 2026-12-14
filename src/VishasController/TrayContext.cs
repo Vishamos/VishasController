@@ -177,7 +177,7 @@ public sealed class TrayContext : ApplicationContext
     }
 
     /// <summary>마이크·방송 정보 상태가 바뀌면 위젯에 넘긴다. 같은 값이면 위젯이 다시 그리지 않는다(명세 14 §4.8)</summary>
-    void UpdateWidget() => _widget.SetState(_obsMic.State, _broadcast.Chzzk, _broadcast.Registered);
+    void UpdateWidget() => _widget.SetState(_obsMic.State, _broadcast.Status, _broadcast.Registered);
 
     void ToggleWidget()
     {

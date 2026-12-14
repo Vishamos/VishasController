@@ -41,9 +41,6 @@ public sealed class BroadcastControl : IModuleControl
     /// <summary>받은 방송 상태(치지직·유튜브). 아직 받지 못했거나 서버와 끊겼으면 null(= 모름). Youtube가 null이면 연동 안 됨(§2.1)</summary>
     public BroadcastStatus? Status { get; private set; }
 
-    /// <summary>치지직 값만(위젯이 Mod-55에서 Status로 옮기기 전까지)</summary>
-    public ChzzkBroadcast? Chzzk => Status?.Chzzk;
-
     /// <summary>시냅스에 등록돼 있는지(§2.9). 아니면 검색·적용을 하지 못한다</summary>
     public bool Registered => _registered();
 

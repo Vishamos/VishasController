@@ -36,6 +36,7 @@ public sealed class WidgetForm : Form
     // 마지막으로 그린 값. 같으면 다시 그리지 않는다(§4.8)
     MicState _mic;
     string _chzzkViewers = "";
+    string _youtubeViewers = "";
     string _title = "";
     string _category = "";
     bool _hasState;
@@ -75,27 +76,34 @@ public sealed class WidgetForm : Form
         }
     }
 
-    /// <summary>마이크와 치지직 방송 값을 받는다. 보이는 글자·색이 같으면 아무것도 하지 않는다. chzzk가 null이면 모름</summary>
-    public void SetState(MicState mic, ChzzkBroadcast? chzzk, bool registered)
+    /// <summary>시청자 수 글자(§4.3): 방송 중이면 숫자, 꺼짐이면 "꺼짐", 모르면 "—"</summary>
+    static string ViewersText(BroadcastLive state, int? viewers) => state switch
+    {
+        BroadcastLive.Live => viewers is { } n ? n.ToString("N0") : "—",
+        BroadcastLive.Off => "꺼짐",
+        _ => "—",
+    };
+
+    /// <summary>마이크와 방송 값을 받는다. 보이는 글자·색이 같으면 아무것도 하지 않는다. status가 null이면 모름, status.Youtube가 null이면 유튜브는 연동 안 됨</summary>
+    public void SetState(MicState mic, BroadcastStatus? status, bool registered)
     {
         var viewers = "—";
+        var youtubeViewers = "—";
         var title = "—";
         var category = "—";
-        if (registered && chzzk != null)
+        if (registered && status != null)
         {
-            viewers = chzzk.State switch
-            {
-                BroadcastLive.Live => chzzk.Viewers is { } n ? n.ToString("N0") : "—",
-                BroadcastLive.Off => "꺼짐",
-                _ => "—",
-            };
+            var chzzk = status.Chzzk;
+            viewers = ViewersText(chzzk.State, chzzk.Viewers);
+            youtubeViewers = status.Youtube is { } y ? ViewersText(y.State, y.Viewers) : "연동 안 됨";
             title = chzzk.Title is { Length: > 0 } t ? t : "—";
             category = !chzzk.CategoryKnown ? "—" : chzzk.Category == null ? "없음" : chzzk.Category.Name ?? "";
         }
-        if (_hasState && mic == _mic && viewers == _chzzkViewers && title == _title && category == _category) return;
+        if (_hasState && mic == _mic && viewers == _chzzkViewers && youtubeViewers == _youtubeViewers && title == _title && category == _category) return;
         _hasState = true;
         _mic = mic;
         _chzzkViewers = viewers;
+        _youtubeViewers = youtubeViewers;
         _title = title;
         _category = category;
         Relayout();
@@ -173,7 +181,7 @@ public sealed class WidgetForm : Form
         int row = LogicalToDeviceUnits(RowHeight);
         DrawRow(g, "치지직", _chzzkViewers, new Rectangle(pad, y, inner, row));
         y += row;
-        DrawRow(g, "유튜브", "연동 안 됨", new Rectangle(pad, y, inner, row));
+        DrawRow(g, "유튜브", _youtubeViewers, new Rectangle(pad, y, inner, row));
         y += row + gap;
 
         int titleH = TitleHeight(inner);
