@@ -54,6 +54,15 @@ public sealed class MainForm : Form
     /// <summary>"마이크 음소거"를 눌렀을 때</summary>
     public event Action? ObsMicToggleRequested;
 
+    /// <summary>OBS 탭 방송 하위 탭에서 카테고리 "검색"을 눌렀을 때(검색어, 명세 14 §2.4a)</summary>
+    public event Action<string>? BroadcastSearchRequested;
+
+    /// <summary>방송 하위 탭에서 "적용"을 눌렀을 때(제목, 종류, 게임이면 고른 카테고리, 명세 14 §2.6)</summary>
+    public event Action<string, BroadcastKind, BroadcastCategory?>? BroadcastApplyRequested;
+
+    /// <summary>검색 결과를 대화·그림·종합 게임(Game)의 카테고리로 지정했을 때(명세 14 §2.4b)</summary>
+    public event Action<BroadcastKind, BroadcastCategory>? BroadcastCategoryAssigned;
+
     /// <summary>시냅스 › 프리셋에서 ⚙️를 눌렀을 때</summary>
     public event Action<PresetSetting>? PresetEditRequested;
 
@@ -139,6 +148,9 @@ public sealed class MainForm : Form
         _obs.Broadcast.MicListRequested += () => ObsMicListRequested?.Invoke();
         _obs.Broadcast.MicChosen += (uuid, name) => ObsMicChosen?.Invoke(uuid, name);
         _obs.Broadcast.MicToggleRequested += () => ObsMicToggleRequested?.Invoke();
+        _obs.Broadcast.BroadcastSearchRequested += q => BroadcastSearchRequested?.Invoke(q);
+        _obs.Broadcast.BroadcastApplyRequested += (title, kind, game) => BroadcastApplyRequested?.Invoke(title, kind, game);
+        _obs.Broadcast.BroadcastCategoryAssigned += (kind, c) => BroadcastCategoryAssigned?.Invoke(kind, c);
 
         Controls.Add(_tabs);
     }
@@ -193,6 +205,9 @@ public sealed class MainForm : Form
 
     /// <summary>OBS 탭 방송 하위 탭의 마이크 입력 드롭다운 목록을 바꾼다(명세 14 §3.1).</summary>
     public void SetObsMicInputs(IReadOnlyList<ObsInputInfo> inputs) => _obs.Broadcast.SetMicInputs(inputs);
+
+    /// <summary>OBS 탭 방송 하위 탭의 방송 정보를 BroadcastControl의 지금 값으로 맞춘다(명세 14 §2).</summary>
+    public void SetBroadcast(BroadcastControl info) => _obs.Broadcast.SetBroadcast(info);
 
     /// <summary>치지직 탭 점을 바꾼다.</summary>
     public void SetChzzk(Health health) => SetDot(_chzzkPage, health);

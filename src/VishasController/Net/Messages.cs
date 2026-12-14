@@ -136,6 +136,18 @@ public sealed record ChzzkChat(
     public string DisplayContent => Content.Replace("{:", ":").Replace(":}", ":");
 }
 
+/// <summary>broadcast.status의 chzzk.state(규약 §5g). 모르는 값·조회 실패는 Unknown</summary>
+public enum BroadcastLive { Unknown, Live, Off }
+
+/// <summary>치지직 카테고리 {type, id, name}(규약 §5g). type은 GAME·SPORTS·ETC. settings.json에도 이 모양으로 저장한다(명세 14 §2.4b)</summary>
+public sealed record BroadcastCategory(string Type, string Id, string Name);
+
+/// <summary>broadcast.status의 chzzk(규약 §5g). Title null = 모름. CategoryKnown이 false면 모름, true인데 Category null이면 "없음"</summary>
+public sealed record ChzzkBroadcast(BroadcastLive State, int? Viewers, string? Title, bool CategoryKnown, BroadcastCategory? Category);
+
+/// <summary>broadcast.apply.result의 chzzk(규약 §5g). Code는 실패 코드(짧은 코드만, 원문은 받지 않는다)</summary>
+public sealed record BroadcastApplyResult(bool Ok, string Code);
+
 /// <summary>서버 JSON 메시지 해석. 모르는 type·키는 무시한다.</summary>
 public static class MessageParser
 {
@@ -337,6 +349,78 @@ public static class MessageParser
         };
         return state is DeviceLinkState st ? new DeviceConn(signature, index, st) : null;
     }
+
+    /// <summary>카테고리 검색 요청(규약 §5g, 41 → 서버)</summary>
+    public static string BroadcastSearchJson(int signature, string requestId, string query)
+    {
+        var data = new System.Text.Json.Nodes.JsonObject { ["requestId"] = requestId, ["query"] = query };
+        var msg = new System.Text.Json.Nodes.JsonObject { ["to"] = 0, ["from"] = signature, ["type"] = "broadcast.category.search", ["data"] = data };
+        return msg.ToJsonString();
+    }
+
+    /// <summary>방송 정보 적용 요청(규약 §5g, 41 → 서버). title·category가 null이면 키를 보내지 않는다(그대로 둠)</summary>
+    public static string BroadcastApplyJson(int signature, string requestId, string? title, BroadcastCategory? category)
+    {
+        var data = new System.Text.Json.Nodes.JsonObject { ["requestId"] = requestId };
+        if (title != null) data["title"] = title;
+        if (category != null) data["category"] = new System.Text.Json.Nodes.JsonObject { ["type"] = category.Type, ["id"] = category.Id };
+        var msg = new System.Text.Json.Nodes.JsonObject { ["to"] = 0, ["from"] = signature, ["type"] = "broadcast.apply", ["data"] = data };
+        return msg.ToJsonString();
+    }
+
+    /// <summary>broadcast.status의 data(규약 §5g). 객체가 아니면 null(버림). chzzk 키가 없으면 모름</summary>
+    public static ChzzkBroadcast? ParseBroadcastStatus(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object) return null;
+        if (!data.TryGetProperty("chzzk", out var c) || c.ValueKind != JsonValueKind.Object)
+            return new ChzzkBroadcast(BroadcastLive.Unknown, null, null, false, null);
+        var state = GetString(c, "state") switch { "live" => BroadcastLive.Live, "off" => BroadcastLive.Off, _ => BroadcastLive.Unknown };
+        int? viewers = state == BroadcastLive.Live && c.TryGetProperty("viewers", out var v) && v.ValueKind == JsonValueKind.Number
+            && v.TryGetInt32(out var n) && n >= 0 ? n : null;
+        string? title = c.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? Sanitize(t.GetString() ?? "", MaxTitle) : null;
+        bool known = false;
+        BroadcastCategory? category = null;
+        if (c.TryGetProperty("category", out var cat))
+        {
+            if (cat.ValueKind == JsonValueKind.Null) known = true;   // 카테고리가 없음
+            else if (ParseCategory(cat) is { } parsed) { known = true; category = parsed; }
+        }
+        return new ChzzkBroadcast(state, viewers, title, known, category);
+    }
+
+    /// <summary>broadcast.category.result의 data. requestId가 없으면 null(버림). 항목 하나가 잘못되면 그 항목만 뺀다. error는 짧은 코드(없으면 "")</summary>
+    public static (string RequestId, IReadOnlyList<BroadcastCategory> Items, string Error)? ParseBroadcastSearchResult(JsonElement data)
+    {
+        if (GetString(data, "requestId") is not { Length: > 0 } id) return null;
+        var items = new List<BroadcastCategory>();
+        if (data.TryGetProperty("items", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            foreach (var i in arr.EnumerateArray())
+                if (ParseCategory(i) is { } c) items.Add(c);
+        return (id, items, GetString(data, "error") is { Length: > 0 } e ? ParseCode(e) : "");
+    }
+
+    /// <summary>broadcast.apply.result의 data. requestId가 없으면 null(버림). chzzk 키가 없으면 Chzzk가 null</summary>
+    public static (string RequestId, BroadcastApplyResult? Chzzk)? ParseBroadcastApplyResult(JsonElement data)
+    {
+        if (GetString(data, "requestId") is not { Length: > 0 } id) return null;
+        if (!data.TryGetProperty("chzzk", out var c) || c.ValueKind != JsonValueKind.Object) return (id, null);
+        var ok = GetString(c, "result") == "ok";
+        return (id, new BroadcastApplyResult(ok, ok ? "" : ParseCode(GetString(c, "code"))));
+    }
+
+    static BroadcastCategory? ParseCategory(JsonElement e)
+    {
+        var type = GetString(e, "type");
+        var id = GetString(e, "id");
+        if (type.Length == 0 || id.Length == 0) return null;
+        return new BroadcastCategory(type, id, Sanitize(GetString(e, "name"), MaxTitle));
+    }
+
+    /// <summary>실패 코드(timeout, http_403 등)는 소문자·숫자·밑줄 32자까지만 받는다. 그 밖의 글자(플랫폼 오류 원문)는 화면·로그에 쓰지 않으려고 버린다</summary>
+    static string ParseCode(string code) => CodePattern.IsMatch(code) ? code : "unknown";
+
+    static readonly Regex CodePattern = new("^[a-z0-9_]{1,32}$");
+    const int MaxTitle = 200;
 
     /// <summary>client.list의 data. clients가 배열이 아니면 null(메시지를 버림). 항목 하나가 잘못됐거나 disconnected면 그 항목만 뺀다.</summary>
     public static List<DeviceConn>? ParseClientList(JsonElement data)

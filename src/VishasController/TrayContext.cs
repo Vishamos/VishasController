@@ -34,7 +34,8 @@ public sealed class TrayContext : ApplicationContext
     readonly ChzzkControl _chzzk;         // 치지직 상태·인증 URL·채팅 알림(명세 03 §5·§6)
     readonly BodyControl _bodyControl;    // 바디 ▶️/⏹️·다시 재기 상태(명세 05 §6)
     readonly VishamosControl _vishamos;   // Vishamos 선택 값·목록·보내기(명세 10·11·12)
-    readonly IModuleControl[] _modules;   // 위 네 모듈. 이벤트 달기·떼기, 상태 비우기, 화면 맞추기를 같은 때 부른다
+    readonly BroadcastControl _broadcast; // 치지직 방송 정보(상태·시청자 수·제목·카테고리, 적용). 위젯도 이 상태를 구독한다(Mod-53, 명세 14 §2)
+    readonly IModuleControl[] _modules;   // 위 모듈. 이벤트 달기·떼기, 상태 비우기, 화면 맞추기를 같은 때 부른다
     long _lastVishamosSend;               // 마지막으로 11에 보낸 시각(Environment.TickCount64). 직후의 404를 로그에 남기지 않으려는 것(명세 07 §2.4)
 
     public TrayContext()
@@ -56,7 +57,14 @@ public sealed class TrayContext : ApplicationContext
         _vishamos = new VishamosControl(_mainForm, _synapse, () => _lastVishamosSend = Environment.TickCount64, () => _detect!.ResendCurrent(),   // _detect는 아래에서 만든다. 생성자 안에서는 부르지 않는다
             _settings.ColorPresets, _settings.Presets, () => SaveQuickSettings("색 프리셋"));
         _vishamos.Changed += UpdatePresetViews;
-        _modules = [_synapse, _chzzk, _bodyControl, _vishamos];
+        _broadcast = new BroadcastControl(_settings.Broadcast, () => _synapse.Registered, () => SaveQuickSettings("방송 정보"),
+            (text, level) => _mainForm.AddLog(Module.Obs, text, level));
+        _broadcast.Changed += () => _mainForm.SetBroadcast(_broadcast);
+        _mainForm.SetBroadcast(_broadcast);   // 저장된 카테고리를 처음부터 보인다
+        _mainForm.BroadcastSearchRequested += q => _ = _broadcast.SearchAsync(q);
+        _mainForm.BroadcastApplyRequested += (title, kind, game) => _ = _broadcast.ApplyAsync(title, kind, game);
+        _mainForm.BroadcastCategoryAssigned += _broadcast.Assign;
+        _modules = [_synapse, _chzzk, _bodyControl, _vishamos, _broadcast];
         _vishamosProcess = new ServerProcess(_ui);
         _vishamosProcess.Exited += _ => Refresh();   // 프로세스가 끝나면 ⏻를 다시 켠다
         _mainForm.VishamosRunRequested += OnVishamosRun;

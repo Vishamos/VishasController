@@ -22,6 +22,7 @@ public sealed class AppSettings
     public ModuleSettings Face { get; set; } = new();
     public ModuleSettings Vishamos { get; set; } = new();   // Path만 쓴다(명세 06 §2)
     public ObsSettings Obs { get; set; } = new();           // OBS 직접 연결(명세 08 §2). 비밀번호는 .env
+    public BroadcastSettings Broadcast { get; set; } = new();   // 방송 정보의 정해 둔 카테고리(명세 14 §2.4b)
     public List<PresetSetting> Presets { get; set; } = new();   // 프리셋 목록(명세 10 §3.4a)
     public PoseRangeSettings PoseRange { get; set; } = new();   // 공간 위치 창의 슬라이더 범위(명세 12 §2.4b)
     public List<ColorPreset> ColorPresets { get; set; } = new();   // 의상 색 프리셋 목록(명세 13 §5.1). 저장된 순서대로 보인다
@@ -67,6 +68,8 @@ public sealed class AppSettings
                 if (string.IsNullOrWhiteSpace(s.Obs.Url) || !TryParseServerUrl(s.Obs.Url, out _)) s.Obs.Url = ObsSettings.DefaultUrl;
                 s.Obs.MicInputUuid ??= "";
                 s.Obs.MicInputName ??= "";
+                s.Broadcast ??= new();
+                s.Broadcast.Normalize();
                 s.PoseRange ??= new();
                 s.PoseRange.Normalize();
                 s.ColorPresets = s.ColorPresets?.Where(c => c != null).ToList() ?? new();
@@ -277,6 +280,25 @@ public sealed class ObsSettings
 
     /// <summary>마이크 대상 입력 이름(표시용). OBS에서 바뀌면 고친다</summary>
     public string MicInputName { get; set; } = "";
+}
+
+/// <summary>방송 정보의 정해 둔 치지직 카테고리(명세 14 §2.4b). 기본은 모두 비어 있음(null)</summary>
+public sealed class BroadcastSettings
+{
+    public BroadcastCategory? TalkCategory { get; set; }
+    public BroadcastCategory? ArtCategory { get; set; }
+    public BroadcastCategory? GameFallbackCategory { get; set; }
+
+    /// <summary>type·id가 비어 있거나 깨진 값은 비운다</summary>
+    public void Normalize()
+    {
+        TalkCategory = Valid(TalkCategory);
+        ArtCategory = Valid(ArtCategory);
+        GameFallbackCategory = Valid(GameFallbackCategory);
+    }
+
+    static BroadcastCategory? Valid(BroadcastCategory? c) =>
+        c != null && !string.IsNullOrEmpty(c.Type) && !string.IsNullOrEmpty(c.Id) ? c with { Name = c.Name ?? "" } : null;
 }
 
 /// <summary>장면 종류(명세 08 §3.2). 순서는 화면 콤보 상자 순서와 같다.</summary>

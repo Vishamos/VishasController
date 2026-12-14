@@ -35,6 +35,9 @@ public sealed class SynapseClient
     public event Action<IReadOnlyList<VishamosSpace>>? VishamosSpacesReceived;   // Vishamos spaces.get 답(from 11)
     public event Action<IReadOnlyList<DeviceConn>>? ClientListReceived;   // 등록 직후 기기 연결 목록(규약 §5d)
     public event Action<DeviceConn>? ClientStatusReceived;                // 기기 연결 하나의 상태 변화(규약 §5d)
+    public event Action<ChzzkBroadcast>? BroadcastStatusReceived;         // 방송 상태(규약 §5g)
+    public event Action<string, IReadOnlyList<BroadcastCategory>, string>? BroadcastSearchResultReceived;   // (requestId, 항목, 오류 코드. 없으면 "")
+    public event Action<string, BroadcastApplyResult?>? BroadcastApplyResultReceived;   // (requestId, 치지직 결과. 답에 없으면 null)
 
     readonly SynchronizationContext _ui;
     Uri _uri;                                                   // 접속 시도마다 읽는다. SetNextUri로 바뀐다
@@ -221,6 +224,13 @@ public sealed class SynapseClient
     public Task<bool> SendDetectKeyAsync(int rawcode, bool down) =>
         SendAsync(MessageParser.InputKeyJson(Signature, VishamosSignature, down, rawcode));
 
+    /// <summary>치지직 카테고리를 검색한다(규약 §5g). 답은 BroadcastSearchResultReceived로 온다.</summary>
+    public Task<bool> SendBroadcastSearchAsync(string requestId, string query) => SendAsync(MessageParser.BroadcastSearchJson(Signature, requestId, query));
+
+    /// <summary>방송 제목·카테고리를 바꾼다(규약 §5g). null인 값은 보내지 않는다. 답은 BroadcastApplyResultReceived로 온다.</summary>
+    public Task<bool> SendBroadcastApplyAsync(string requestId, string? title, BroadcastCategory? category) =>
+        SendAsync(MessageParser.BroadcastApplyJson(Signature, requestId, title, category));
+
     async Task<bool> SendAsync(string json)
     {
         var ws = Volatile.Read(ref _ws);
@@ -304,6 +314,22 @@ public sealed class SynapseClient
                         Post(() => ClientStatusReceived?.Invoke(conn));
                     break;
 
+                // 방송 정보(규약 §5g)는 서버(from 0)가 보낸 것만 받는다
+                case "broadcast.status":
+                    if (FromServer(root) && MessageParser.ParseBroadcastStatus(data) is { } bstatus)
+                        Post(() => BroadcastStatusReceived?.Invoke(bstatus));
+                    break;
+
+                case "broadcast.category.result":
+                    if (FromServer(root) && MessageParser.ParseBroadcastSearchResult(data) is var (sid, sitems, serr))
+                        Post(() => BroadcastSearchResultReceived?.Invoke(sid, sitems, serr));
+                    break;
+
+                case "broadcast.apply.result":
+                    if (FromServer(root) && MessageParser.ParseBroadcastApplyResult(data) is var (aid, achzzk))
+                        Post(() => BroadcastApplyResultReceived?.Invoke(aid, achzzk));
+                    break;
+
                 case "log":
                     // 서버 로그만 받는다(from 0). 기기 로그(§5b)는 이 단계에서 다루지 않는다.
                     // from 0은 서버 로그, from 11은 Vishamos 로그(규약 §5b). 다른 기기 로그는 무시한다.
@@ -366,6 +392,8 @@ public sealed class SynapseClient
         }
         return HandleResult.Ok;
     }
+
+    static bool FromServer(JsonElement root) => root.TryGetProperty("from", out var f) && f.TryGetInt32(out var from) && from == 0;
 
     /// <summary>텍스트 메시지 하나를 받는다. 닫히면 null, 버릴 메시지면 "".</summary>
     static async Task<string?> ReceiveTextAsync(ClientWebSocket ws, byte[] buffer, CancellationToken ct)
