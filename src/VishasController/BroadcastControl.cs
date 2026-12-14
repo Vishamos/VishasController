@@ -38,8 +38,11 @@ public sealed class BroadcastControl : IModuleControl
     /// <summary>받은 방송 상태, 검색·적용 결과, 정해 둔 카테고리가 바뀌었을 때</summary>
     public event Action? Changed;
 
-    /// <summary>치지직 방송 상태. 아직 받지 못했거나 서버와 끊겼으면 null(= 모름)</summary>
-    public ChzzkBroadcast? Chzzk { get; private set; }
+    /// <summary>받은 방송 상태(치지직·유튜브). 아직 받지 못했거나 서버와 끊겼으면 null(= 모름). Youtube가 null이면 연동 안 됨(§2.1)</summary>
+    public BroadcastStatus? Status { get; private set; }
+
+    /// <summary>치지직 값만(위젯이 Mod-55에서 Status로 옮기기 전까지)</summary>
+    public ChzzkBroadcast? Chzzk => Status?.Chzzk;
 
     /// <summary>시냅스에 등록돼 있는지(§2.9). 아니면 검색·적용을 하지 못한다</summary>
     public bool Registered => _registered();
@@ -82,11 +85,11 @@ public sealed class BroadcastControl : IModuleControl
     /// <summary>서버와 끊기면 받은 값과 기다리던 요청을 비운다(§2.9)</summary>
     public void Clear()
     {
-        bool had = Chzzk != null || SearchItems.Count > 0 || SearchText != "" || ApplyText != "" || _searchId != null || _applyId != null;
+        bool had = Status != null || SearchItems.Count > 0 || SearchText != "" || ApplyText != "" || _searchId != null || _applyId != null;
         if (_applyId != null) _log("방송 정보 요청이 끊겨 취소됨", LogLevel.Warn);
         EndSearch();
         EndApply();
-        Chzzk = null;
+        Status = null;
         SearchItems = [];
         SearchText = "";
         ApplyText = "";
@@ -190,30 +193,40 @@ public sealed class BroadcastControl : IModuleControl
         }
     }
 
-    void OnApplyResult(string id, BroadcastApplyResult? chzzk)
+    void OnApplyResult(string id, BroadcastApplyResult? chzzk, BroadcastApplyResult? youtube)
     {
         if (id != _applyId) return;   // 짝이 없는 답은 버린다
         EndApply();
-        if (chzzk == null) ApplyText = "";   // 답에 없는 플랫폼은 쓰지 않는다(§2.8)
-        else if (chzzk.Ok)
-        {
-            ApplyText = "치지직: 성공";
-            _log("방송 정보 적용: 치지직 성공", LogLevel.Info);
-        }
-        else
-        {
-            ApplyText = FailText("치지직: 실패", chzzk.Code);
-            _log($"방송 정보 적용: 치지직 실패 ({chzzk.Code})", LogLevel.Warn);
-        }
+        var lines = new List<string>();   // 답에 없는 플랫폼은 쓰지 않는다(§2.8)
+        if (chzzk != null) lines.Add(ResultLine("치지직", chzzk));
+        if (youtube != null) lines.Add(ResultLine("유튜브", youtube));
+        ApplyText = string.Join("\n", lines);
         Changed?.Invoke();
+    }
+
+    /// <summary>플랫폼 결과 한 줄을 만들고 로그에 남긴다. 유튜브 대기(pending)는 방송이 켜지면 서버가 적용한다(§2.7)</summary>
+    string ResultLine(string platform, BroadcastApplyResult r)
+    {
+        if (r.Ok)
+        {
+            _log($"방송 정보 적용: {platform} 성공", LogLevel.Info);
+            return $"{platform}: 성공";
+        }
+        if (r.Pending)
+        {
+            _log($"방송 정보 적용: {platform} 대기(방송이 켜지면 적용)", LogLevel.Info);
+            return $"{platform}: 방송이 켜지면 적용";
+        }
+        _log($"방송 정보 적용: {platform} 실패 ({r.Code})", LogLevel.Warn);
+        return FailText($"{platform}: 실패", r.Code, platform == "유튜브");
     }
 
     // ── 상태 ────────────────────────────────────────────────
 
-    void OnStatus(ChzzkBroadcast status)
+    void OnStatus(BroadcastStatus status)
     {
-        if (status == Chzzk) return;
-        Chzzk = status;
+        if (status == Status) return;
+        Status = status;
         Changed?.Invoke();
     }
 
@@ -270,7 +283,7 @@ public sealed class BroadcastControl : IModuleControl
         _applyCts = null;
     }
 
-    /// <summary>실패 글자. 코드는 Synapse가 준 짧은 코드뿐이다. http_403이면 다시 인증하라고 덧붙인다(§2.8)</summary>
-    static string FailText(string prefix, string code) =>
-        $"{prefix} ({code})" + (code == "http_403" ? " - 치지직 다시 인증 필요" : "");
+    /// <summary>실패 글자. 코드는 Synapse가 준 짧은 코드뿐이다. 치지직 http_403은 다시 인증하라고, 유튜브 http_403은 하루 할당량 초과일 수 있다고 덧붙인다(§2.8)</summary>
+    static string FailText(string prefix, string code, bool youtube = false) =>
+        $"{prefix} ({code})" + (code != "http_403" ? "" : youtube ? " - 하루 할당량 초과일 수 있음" : " - 치지직 다시 인증 필요");
 }

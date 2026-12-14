@@ -18,6 +18,9 @@ public sealed class ObsBroadcastPage : UserControl
     // 방송 정보
     readonly Label _chzzkDot = new() { Text = "●", AutoSize = true, Margin = new Padding(3, 6, 0, 3), ForeColor = SystemColors.GrayText };
     readonly Label _chzzkText = new() { AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+    readonly Label _youtubeDot = new() { Text = "●", AutoSize = true, Margin = new Padding(3, 3, 0, 3), ForeColor = SystemColors.GrayText };
+    readonly Label _youtubeText = new() { AutoSize = true, Margin = new Padding(3, 3, 3, 3), ForeColor = SystemColors.GrayText };
+    readonly Label _nowYoutubeTitle = new() { AutoSize = true, MaximumSize = new Size(560, 0), Margin = new Padding(3, 0, 3, 0) };
     readonly Label _nowTitle = new() { AutoSize = true, MaximumSize = new Size(560, 0), Margin = new Padding(3, 3, 3, 0) };
     readonly Label _nowCategory = new() { AutoSize = true, MaximumSize = new Size(560, 0), Margin = new Padding(3, 0, 3, 3) };
     readonly TextBox _title = new() { Width = 420, PlaceholderText = "제목(비우면 바꾸지 않음)" };
@@ -83,10 +86,10 @@ public sealed class ObsBroadcastPage : UserControl
         chzzkRow.Controls.Add(new Label { Text = "치지직", AutoSize = true, Margin = new Padding(3, 6, 12, 3) });
         chzzkRow.Controls.Add(_chzzkDot);
         chzzkRow.Controls.Add(_chzzkText);
-        var youtubeRow = new FlowLayoutPanel { AutoSize = true };   // 유튜브는 Synapse 2단계. 키가 없으면 회색 "연동 안 됨"(§2.1)
+        var youtubeRow = new FlowLayoutPanel { AutoSize = true };   // 키가 없으면 회색 "연동 안 됨"(§2.1)
         youtubeRow.Controls.Add(new Label { Text = "유튜브", AutoSize = true, Margin = new Padding(3, 3, 12, 3) });
-        youtubeRow.Controls.Add(new Label { Text = "●", AutoSize = true, Margin = new Padding(3, 3, 0, 3), ForeColor = SystemColors.GrayText });
-        youtubeRow.Controls.Add(new Label { Text = "연동 안 됨", AutoSize = true, Margin = new Padding(3, 3, 3, 3), ForeColor = SystemColors.GrayText });
+        youtubeRow.Controls.Add(_youtubeDot);
+        youtubeRow.Controls.Add(_youtubeText);
         var titleRow = new FlowLayoutPanel { AutoSize = true };
         titleRow.Controls.Add(new Label { Text = "제목", AutoSize = true, Margin = new Padding(3, 7, 0, 3) });
         titleRow.Controls.Add(_title);
@@ -103,7 +106,7 @@ public sealed class ObsBroadcastPage : UserControl
         foreach (var (text, kind) in new[] { ("대화로 지정", BroadcastKind.Talk), ("그림으로 지정", BroadcastKind.Art), ("종합 게임으로 지정", BroadcastKind.Game) })
             _menu.Items.Add(text, null, (_, _) => { if (_menuTarget != null) BroadcastCategoryAssigned?.Invoke(kind, _menuTarget); });
 
-        root.Controls.AddRange([chzzkRow, youtubeRow, _nowTitle, _nowCategory, titleRow, kindRow, _hint, _gameRow, _results, applyRow]);
+        root.Controls.AddRange([chzzkRow, youtubeRow, _nowTitle, _nowYoutubeTitle, _nowCategory, titleRow, kindRow, _hint, _gameRow, _results, applyRow]);
 
         _talk.Click += (_, _) => OnKindClick(BroadcastKind.Talk, _talk);
         _art.Click += (_, _) => OnKindClick(BroadcastKind.Art, _art);
@@ -173,17 +176,28 @@ public sealed class ObsBroadcastPage : UserControl
     public void SetBroadcast(BroadcastControl info)
     {
         _info = info;
-        var b = info.Registered ? info.Chzzk : null;   // 미등록이면 받은 값이 있어도 모름(§2.9)
+        var status = info.Registered ? info.Status : null;   // 미등록이면 받은 값이 있어도 모름(§2.9)
+        var b = status?.Chzzk;
         _chzzkDot.ForeColor = b?.State == BroadcastLive.Live ? TrayIcons.ColorOf(Health.Ok) : SystemColors.GrayText;
-        var state = b?.State switch { BroadcastLive.Live => "방송 중", BroadcastLive.Off => "꺼짐", _ => "모름" };
-        var viewers = b?.State == BroadcastLive.Live && b.Viewers is { } n ? n.ToString("N0") : "—";
-        _chzzkText.Text = $"{state} · 시청자 {viewers}";
-        _nowTitle.Text = "지금 제목: " + (b?.Title is { Length: > 0 } t ? t : "—");
+        _chzzkText.Text = LiveText(b?.State, b?.Viewers);
+        var y = status?.Youtube;
+        _youtubeDot.ForeColor = y?.State == BroadcastLive.Live ? TrayIcons.ColorOf(Health.Ok) : SystemColors.GrayText;
+        _youtubeText.Text = status != null && y == null ? "연동 안 됨" : LiveText(y?.State, y?.Viewers);
+        _youtubeText.ForeColor = status != null && y == null ? SystemColors.GrayText : SystemColors.ControlText;
+        _nowTitle.Text = "지금 제목(치지직): " + (b?.Title is { Length: > 0 } t ? t : "—");
+        _nowYoutubeTitle.Text = "지금 제목(유튜브): " + (y?.Title is { Length: > 0 } yt ? yt : "—");
         _nowCategory.Text = "지금 카테고리: " + (b == null || !b.CategoryKnown ? "—" : b.Category?.Name ?? "없음");
         _applyResult.Text = info.ApplyText;
         _hint.Visible = info.TalkCategory == null || info.ArtCategory == null;
         RebuildResults(info);
         UpdateEnabled();
+    }
+
+    static string LiveText(BroadcastLive? state, int? viewers)
+    {
+        var text = state switch { BroadcastLive.Live => "방송 중", BroadcastLive.Off => "꺼짐", _ => "모름" };
+        var count = state == BroadcastLive.Live && viewers is { } n ? n.ToString("N0") : "—";
+        return $"{text} · 시청자 {count}";
     }
 
     void OnKindClick(BroadcastKind kind, CheckBox box)

@@ -35,9 +35,9 @@ public sealed class SynapseClient
     public event Action<IReadOnlyList<VishamosSpace>>? VishamosSpacesReceived;   // Vishamos spaces.get 답(from 11)
     public event Action<IReadOnlyList<DeviceConn>>? ClientListReceived;   // 등록 직후 기기 연결 목록(규약 §5d)
     public event Action<DeviceConn>? ClientStatusReceived;                // 기기 연결 하나의 상태 변화(규약 §5d)
-    public event Action<ChzzkBroadcast>? BroadcastStatusReceived;         // 방송 상태(규약 §5g)
+    public event Action<BroadcastStatus>? BroadcastStatusReceived;         // 방송 상태(규약 §5g)
     public event Action<string, IReadOnlyList<BroadcastCategory>, string>? BroadcastSearchResultReceived;   // (requestId, 항목, 오류 코드. 없으면 "")
-    public event Action<string, BroadcastApplyResult?>? BroadcastApplyResultReceived;   // (requestId, 치지직 결과. 답에 없으면 null)
+    public event Action<string, BroadcastApplyResult?, BroadcastApplyResult?>? BroadcastApplyResultReceived;   // (requestId, 치지직 결과, 유튜브 결과. 답에 없으면 null)
 
     readonly SynchronizationContext _ui;
     Uri _uri;                                                   // 접속 시도마다 읽는다. SetNextUri로 바뀐다
@@ -326,8 +326,8 @@ public sealed class SynapseClient
                     break;
 
                 case "broadcast.apply.result":
-                    if (FromServer(root) && MessageParser.ParseBroadcastApplyResult(data) is var (aid, achzzk))
-                        Post(() => BroadcastApplyResultReceived?.Invoke(aid, achzzk));
+                    if (FromServer(root) && MessageParser.ParseBroadcastApplyResult(data) is var (aid, achzzk, ayoutube))
+                        Post(() => BroadcastApplyResultReceived?.Invoke(aid, achzzk, ayoutube));
                     break;
 
                 case "log":

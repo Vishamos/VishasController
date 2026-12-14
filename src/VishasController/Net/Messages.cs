@@ -145,8 +145,14 @@ public sealed record BroadcastCategory(string Type, string Id, string Name);
 /// <summary>broadcast.status의 chzzk(규약 §5g). Title null = 모름. CategoryKnown이 false면 모름, true인데 Category null이면 "없음"</summary>
 public sealed record ChzzkBroadcast(BroadcastLive State, int? Viewers, string? Title, bool CategoryKnown, BroadcastCategory? Category);
 
-/// <summary>broadcast.apply.result의 chzzk(규약 §5g). Code는 실패 코드(짧은 코드만, 원문은 받지 않는다)</summary>
-public sealed record BroadcastApplyResult(bool Ok, string Code);
+/// <summary>broadcast.status의 youtube(규약 §5g). 카테고리는 없다. Title null = 방송이 꺼져 있거나 모름</summary>
+public sealed record YoutubeBroadcast(BroadcastLive State, int? Viewers, string? Title);
+
+/// <summary>broadcast.status 전체. Youtube null = youtube 키가 없음(연동 안 됨, 명세 14 §2.1)</summary>
+public sealed record BroadcastStatus(ChzzkBroadcast Chzzk, YoutubeBroadcast? Youtube);
+
+/// <summary>broadcast.apply.result의 플랫폼 하나(규약 §5g). Pending = 유튜브가 꺼져 있어 서버가 제목을 보관함(치지직에는 없음). Code는 실패 코드(짧은 코드만, 원문은 받지 않는다)</summary>
+public sealed record BroadcastApplyResult(bool Ok, string Code, bool Pending = false);
 
 /// <summary>서버 JSON 메시지 해석. 모르는 type·키는 무시한다.</summary>
 public static class MessageParser
@@ -368,16 +374,35 @@ public static class MessageParser
         return msg.ToJsonString();
     }
 
-    /// <summary>broadcast.status의 data(규약 §5g). 객체가 아니면 null(버림). chzzk 키가 없으면 모름</summary>
-    public static ChzzkBroadcast? ParseBroadcastStatus(JsonElement data)
+    /// <summary>broadcast.status의 data(규약 §5g). 객체가 아니면 null(버림). chzzk 키가 없으면 모름, youtube 키가 없으면 연동 안 됨</summary>
+    public static BroadcastStatus? ParseBroadcastStatus(JsonElement data)
     {
         if (data.ValueKind != JsonValueKind.Object) return null;
-        if (!data.TryGetProperty("chzzk", out var c) || c.ValueKind != JsonValueKind.Object)
-            return new ChzzkBroadcast(BroadcastLive.Unknown, null, null, false, null);
+        var chzzk = data.TryGetProperty("chzzk", out var c) && c.ValueKind == JsonValueKind.Object
+            ? ParseChzzk(c)
+            : new ChzzkBroadcast(BroadcastLive.Unknown, null, null, false, null);
+        YoutubeBroadcast? youtube = null;
+        if (data.TryGetProperty("youtube", out var y) && y.ValueKind == JsonValueKind.Object)
+        {
+            var (state, viewers, title) = ParseLiveFields(y);
+            youtube = new YoutubeBroadcast(state, viewers, title);
+        }
+        return new BroadcastStatus(chzzk, youtube);
+    }
+
+    /// <summary>state·viewers(live일 때만)·title(없으면 null) 공통 해석</summary>
+    static (BroadcastLive State, int? Viewers, string? Title) ParseLiveFields(JsonElement c)
+    {
         var state = GetString(c, "state") switch { "live" => BroadcastLive.Live, "off" => BroadcastLive.Off, _ => BroadcastLive.Unknown };
         int? viewers = state == BroadcastLive.Live && c.TryGetProperty("viewers", out var v) && v.ValueKind == JsonValueKind.Number
             && v.TryGetInt32(out var n) && n >= 0 ? n : null;
         string? title = c.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? Sanitize(t.GetString() ?? "", MaxTitle) : null;
+        return (state, viewers, title);
+    }
+
+    static ChzzkBroadcast ParseChzzk(JsonElement c)
+    {
+        var (state, viewers, title) = ParseLiveFields(c);
         bool known = false;
         BroadcastCategory? category = null;
         if (c.TryGetProperty("category", out var cat))
@@ -399,13 +424,20 @@ public static class MessageParser
         return (id, items, GetString(data, "error") is { Length: > 0 } e ? ParseCode(e) : "");
     }
 
-    /// <summary>broadcast.apply.result의 data. requestId가 없으면 null(버림). chzzk 키가 없으면 Chzzk가 null</summary>
-    public static (string RequestId, BroadcastApplyResult? Chzzk)? ParseBroadcastApplyResult(JsonElement data)
+    /// <summary>broadcast.apply.result의 data. requestId가 없으면 null(버림). chzzk·youtube 키가 없으면 그 값이 null(답에 없는 플랫폼)</summary>
+    public static (string RequestId, BroadcastApplyResult? Chzzk, BroadcastApplyResult? Youtube)? ParseBroadcastApplyResult(JsonElement data)
     {
         if (GetString(data, "requestId") is not { Length: > 0 } id) return null;
-        if (!data.TryGetProperty("chzzk", out var c) || c.ValueKind != JsonValueKind.Object) return (id, null);
-        var ok = GetString(c, "result") == "ok";
-        return (id, new BroadcastApplyResult(ok, ok ? "" : ParseCode(GetString(c, "code"))));
+        return (id, ParseApplyPlatform(data, "chzzk", allowPending: false), ParseApplyPlatform(data, "youtube", allowPending: true));
+    }
+
+    static BroadcastApplyResult? ParseApplyPlatform(JsonElement data, string key, bool allowPending)
+    {
+        if (!data.TryGetProperty(key, out var c) || c.ValueKind != JsonValueKind.Object) return null;
+        var result = GetString(c, "result");
+        if (result == "ok") return new BroadcastApplyResult(true, "");
+        if (allowPending && result == "pending") return new BroadcastApplyResult(false, "", true);
+        return new BroadcastApplyResult(false, ParseCode(GetString(c, "code")));
     }
 
     static BroadcastCategory? ParseCategory(JsonElement e)
