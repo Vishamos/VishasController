@@ -11,7 +11,7 @@
 - 다음: Mod-54·55(유튜브 상태·제목·pending, 위젯) 구현·커밋됨(ff3eb47, 78751a6) → publish 뒤 사용자 화면 확인, #23·#24 결과에 따라 수정. push 뒤 사후 security 통과(2026-12-14, 2d3339e..991494a, 높음·중간 0)
 
 ## 영역
-Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-5, Net-12, UI-16, Mod-57, Admin-5, Proc-7, Test-2
+Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-5, Net-12, UI-17, Mod-57, Admin-5, Proc-7, Test-2
 
 ## Net. 서버 접속
 - [ ] Net-4 [P2] 옛 위치(AppData Roaming) 설정 파일 정리 시점 정하기 — 기획: 없음(security 점검) / 명세: 06 §1 / 보안: UI-7 점검(보고서 파일 없음)

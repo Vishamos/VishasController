@@ -2,7 +2,7 @@ namespace VishasController.UI;
 
 /// <summary>
 /// OBS 연결 설정 창(모달, 명세 08 §2.1). 주소만 입력한다. 비밀번호는 .env에 사용자가 직접 적고
-/// 이 창은 위치만 안내한다(명세 08 §2.1·§2.3).
+/// 이 창은 위치 안내와 폴더 열기만 한다(명세 08 §2.1·§2.3).
 /// </summary>
 public sealed class ObsSettingsForm : Form
 {
@@ -40,6 +40,14 @@ public sealed class ObsSettingsForm : Form
             Text = @"비밀번호는 %LOCALAPPDATA%\VishaSTD\controller\.env 의 OBS_PASSWORD",
             AutoSize = true, MaximumSize = new Size(320, 0), Margin = new Padding(3, 12, 3, 3),
         });
+        var openFolder = new Button { Text = "폴더 열기", AutoSize = true };
+        openFolder.Click += (_, _) =>
+        {
+            // OpenFolder의 사유는 서버 폴더 기준 문구라 쓰지 않는다
+            if (ServerProcess.OpenFolder(AppSettings.DirPath) != null)
+                MessageBox.Show(this, "폴더를 열지 못했습니다.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        };
+        layout.Controls.Add(openFolder);
 
         var ok = new Button { Text = "확인", AutoSize = true, DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "취소", AutoSize = true, DialogResult = DialogResult.Cancel };
