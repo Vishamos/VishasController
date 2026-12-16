@@ -14,8 +14,8 @@ public sealed class KeyEditForm : Form
     static readonly string[] Heads = ["입력", "키", "할 일", "내용", "방식"];
     static readonly string[] DoNames = ["이동", "동작", "무기", "무기 기능"];
     static readonly string[] DoValues = [PresetKey.DoMove, PresetKey.DoAction, PresetKey.DoWeapon, PresetKey.DoWeaponFunc];
-    static readonly string[] ShapeNames = ["주먹", "손 펴기"];
-    static readonly string[] ShapeValues = [PresetKey.ShapeFist, PresetKey.ShapeOpen];
+    static readonly string[] ShapeNames = ["주먹", "손 펴기", "검지 펴기"];
+    static readonly string[] ShapeValues = [PresetKey.ShapeFist, PresetKey.ShapeOpen, PresetKey.ShapePoint];
     static readonly string[] DirNames = ["앞", "뒤", "왼쪽", "오른쪽"];
     static readonly Color SelectedBack = Color.FromArgb(214, 232, 255);
 

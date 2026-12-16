@@ -237,6 +237,7 @@ public sealed class PresetKey
     public const string InputGesture = "gesture";       // 손동작 입력(명세 11 §2.18). 무기 기능 줄만, 코드 없이 Shape
     public const string ShapeFist = "fist";
     public const string ShapeOpen = "open";
+    public const string ShapePoint = "point";
     public const string TypeOnce = "once";
     public const string TypeHold = "hold";
     /// <summary>F13 키 코드. F13∼F24가 감지 키다(명세 11 §2.8)</summary>
@@ -266,7 +267,7 @@ public sealed class PresetKey
     /// <summary>settings.json에서 읽은 줄이 쓸 수 있는 형식인지</summary>
     public static bool IsValid(PresetKey? k) =>
         k != null && k.Input is InputKey or InputMouse or InputGesture && k.Do is DoAction or DoWeapon or DoMove or DoWeaponFunc
-        && (k.Input switch { InputKey => k.Code is >= 0 and <= 255, InputMouse => k.Code is >= 1 and <= 5, _ => k.Do == DoWeaponFunc && k.Shape is ShapeFist or ShapeOpen })
+        && (k.Input switch { InputKey => k.Code is >= 0 and <= 255, InputMouse => k.Code is >= 1 and <= 5, _ => k.Do == DoWeaponFunc && k.Shape is ShapeFist or ShapeOpen or ShapePoint })
         && (k.Do != DoMove || (k.Input == InputKey && Directions.Contains(k.Direction)))
         && (k.Do != DoAction || (k.Type is TypeOnce or TypeHold && k.Layer != null && k.State != null))
         && (k.Do != DoWeaponFunc || k.Func is >= 1 and <= FuncMax);
