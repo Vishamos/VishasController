@@ -45,7 +45,7 @@ public sealed class TrayContext : ApplicationContext
         _settings = AppSettings.Load();
 
         // MainForm(Control)을 먼저 만들면 UI 스레드의 SynchronizationContext가 설치된다
-        _mainForm = new MainForm();
+        _mainForm = new MainForm(_settings.Window, () => SaveQuickSettings("창 위치·크기"));
         _mainForm.ModuleSettingsRequested += OpenModuleSettings;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _synapse = new SynapseControl(_mainForm, _settings, _ui, ShowBalloon, Refresh,
@@ -760,6 +760,7 @@ public sealed class TrayContext : ApplicationContext
     {
         if (_exiting) return;
         _exiting = true;
+        _mainForm.FlushWindow();   // 기다리던 창 위치·크기 저장이 있으면 지금 한다
         _chzzk.Dispose();         // 채팅 알림 타이머를 멈춘다
         _bodyControl.Dispose();   // 대기 중인 타이머를 멈춘다
         await _detect.StopAsync();   // 대기 상태를 보낼 수 있게 서버 연결보다 먼저 멈춘다

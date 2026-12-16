@@ -63,7 +63,7 @@ public sealed class ChzzkControl : IModuleControl, IDisposable
         _mainForm.SetChzzkAuth(_authUrl != null);
         _mainForm.SetChzzk(!_registered() ? Health.Error
             : _state == ChzzkState.Unknown ? Health.Warning   // 상태 대기
-            : StateHealth(_state));
+            : StateHealth(_state), _registered() && _state == ChzzkState.AuthRequired);   // 글자는 "연동 필요"(명세 14 §1.1)
         return $"치지직: {StateText()}";
     }
 
@@ -118,7 +118,7 @@ public sealed class ChzzkControl : IModuleControl, IDisposable
         }
         // 자동으로 브라우저를 열지 않는다. 풍선이나 "치지직 연동" 버튼을 누르면 연다(명세 03 §6.2)
         if (newAuthUrl)
-            _showBalloon("치지직 연동 필요", "이 알림이나 치지직 탭의 \"치지직 연동\" 버튼을 누르면 로그인 페이지가 열립니다.",
+            _showBalloon("치지직 연동 필요", "이 알림이나 방송 탭의 \"치지직 연동\" 버튼을 누르면 로그인 페이지가 열립니다.",
                 ToolTipIcon.Error, true, true);
         _refresh();
     }

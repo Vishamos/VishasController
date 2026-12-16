@@ -5,21 +5,28 @@ using VishasController.UI.Tabs;
 namespace VishasController.UI;
 
 /// <summary>
-/// 메인 창: 탭 5개. 닫기 버튼을 눌러도 종료하지 않고 트레이로 숨는다.
+/// 메인 창: 탭 4개(시냅스, 방송, 비샤모스, 로그). 닫기 버튼을 눌러도 종료하지 않고 트레이로 숨는다.
+/// 창의 위치·크기·최대화와 채팅 | 방송 정보 경계 비율을 settings.json의 Window에 기억한다(명세 03 §1.2a).
 /// </summary>
 public sealed class MainForm : Form
 {
+    const int DefaultWidth = 900, DefaultHeight = 560;   // 논리 px(명세 03 §1.2)
+    const int MinWidth = 640, MinHeight = 360;
+
     readonly TabControl _tabs;
-    readonly TabPage _chzzkPage;
     readonly TabPage _synapsePage;
     readonly TabPage _vishamosPage;
-    readonly TabPage _obsPage;
-    readonly ObsTab _obs = new();
+    readonly TabPage _broadcastPage;
+    readonly BroadcastTab _broadcastTab;
     readonly Dictionary<TabPage, Color> _dots = new();   // 없는 탭(로그)은 점을 그리지 않는다
     readonly SynapsePage _synapse = new();
-    readonly ChatTab _chat = new();
     readonly LogTab _log = new();
     readonly VishamosTab _vishamos = new();
+    readonly WindowSettings _window;
+    readonly Action _saveWindow;
+    readonly System.Windows.Forms.Timer _saveTimer = new() { Interval = 500 };   // 옮기기·크기 조절이 멈춘 뒤 저장한다
+    bool _ready;          // 처음 열린 뒤에만 저장한다. 열리는 중의 배치 변경이 저장 값을 덮어쓰지 않게
+    bool _inSizeMove;     // 끌어서 옮기거나 크기를 바꾸는 중(끝날 때 저장)
 
     /// <summary>모듈 줄의 ⚙️를 눌렀을 때</summary>
     public event Action<Module>? ModuleSettingsRequested;
@@ -94,13 +101,28 @@ public sealed class MainForm : Form
     public event Action<string>? VishamosSpaceChosen;  // 공간 목록에서 ▶를 눌렀을 때(명세 12 §2.3)
     public event Action? PoseRangeChanged;   // 위치 창에서 슬라이더 범위를 고쳤을 때(명세 12 §2.4b)
 
-    public MainForm()
+    /// <param name="window">저장된 창 위치·크기(명세 03 §1.2a)</param>
+    /// <param name="saveWindow">window를 바꾼 뒤 settings.json에 저장하는 동작</param>
+    public MainForm(WindowSettings window, Action saveWindow)
     {
+        _window = window;
+        _saveWindow = saveWindow;
+        _broadcastTab = new BroadcastTab(window.ChatRatio);
         Text = "VishasController";
-        Size = new Size(720, 480);
-        MinimumSize = new Size(420, 240);
-        StartPosition = FormStartPosition.CenterScreen;
+        MinimumSize = ScaledSize(MinWidth, MinHeight, DeviceDpi);
         ShowInTaskbar = true;
+        ApplyStartBounds();
+        _saveTimer.Tick += (_, _) =>
+        {
+            _saveTimer.Stop();
+            SaveWindow();
+        };
+        _broadcastTab.ChatRatioChanged += ratio =>
+        {
+            if (_window.ChatRatio == ratio) return;
+            _window.ChatRatio = ratio;
+            _saveWindow();
+        };
 
         // 탭 제목 앞 색 점은 이모지가 흑백으로 나올 수 있어 직접 그린다. Padding.X로 점 자리를 넓힌다.
         _tabs = new TabControl
@@ -112,8 +134,7 @@ public sealed class MainForm : Form
         _tabs.DrawItem += DrawTab;
 
         _synapsePage = AddPage("시냅스", _synapse, dot: TrayIcons.ColorOf(Health.Warning));
-        _obsPage = AddPage("OBS", _obs, dot: TrayIcons.ColorOf(Health.Error));
-        _chzzkPage = AddPage("치지직", _chat, dot: TrayIcons.ColorOf(Health.Error));
+        _broadcastPage = AddPage("방송", _broadcastTab, dot: TrayIcons.ColorOf(Health.Error));   // 점은 OBS 연결 상태만(명세 03 §2.3)
         _vishamosPage = AddPage("비샤모스", _vishamos, dot: TrayIcons.PendingColor);
         AddPage("로그", _log, dot: null);
 
@@ -139,25 +160,118 @@ public sealed class MainForm : Form
         _synapse.PresetKeyEditClicked += p => PresetKeyEditRequested?.Invoke(p);
         _synapse.PresetApplyClicked += p => PresetApplyRequested?.Invoke(p);
         _synapse.PresetAddClicked += () => PresetAddRequested?.Invoke();
-        _chat.AuthClicked += () => ChzzkAuthRequested?.Invoke();
-        _obs.SettingsClicked += () => ObsSettingsRequested?.Invoke();
-        _obs.DetectSettingsClicked += uuid => ObsDetectSettingsRequested?.Invoke(uuid);
-        _obs.MakeWatchClicked += uuid => ObsMakeWatchRequested?.Invoke(uuid);
-        _obs.SceneKindChosen +=(uuid, kind) => ObsSceneKindChosen?.Invoke(uuid, kind);
-        _obs.SceneWatchChosen += (uuid, watch) => ObsSceneWatchChosen?.Invoke(uuid, watch);
-        _obs.Broadcast.MicListRequested += () => ObsMicListRequested?.Invoke();
-        _obs.Broadcast.MicChosen += (uuid, name) => ObsMicChosen?.Invoke(uuid, name);
-        _obs.Broadcast.MicToggleRequested += () => ObsMicToggleRequested?.Invoke();
-        _obs.Broadcast.BroadcastSearchRequested += q => BroadcastSearchRequested?.Invoke(q);
-        _obs.Broadcast.BroadcastApplyRequested += (title, kind, game) => BroadcastApplyRequested?.Invoke(title, kind, game);
-        _obs.Broadcast.BroadcastCategoryAssigned += (kind, c) => BroadcastCategoryAssigned?.Invoke(kind, c);
+        _broadcastTab.AuthClicked += () => ChzzkAuthRequested?.Invoke();
+        _broadcastTab.SettingsClicked += () => ObsSettingsRequested?.Invoke();
+        _broadcastTab.DetectSettingsClicked += uuid => ObsDetectSettingsRequested?.Invoke(uuid);
+        _broadcastTab.MakeWatchClicked += uuid => ObsMakeWatchRequested?.Invoke(uuid);
+        _broadcastTab.SceneKindChosen +=(uuid, kind) => ObsSceneKindChosen?.Invoke(uuid, kind);
+        _broadcastTab.SceneWatchChosen += (uuid, watch) => ObsSceneWatchChosen?.Invoke(uuid, watch);
+        _broadcastTab.Broadcast.MicListRequested += () => ObsMicListRequested?.Invoke();
+        _broadcastTab.Broadcast.MicChosen += (uuid, name) => ObsMicChosen?.Invoke(uuid, name);
+        _broadcastTab.Broadcast.MicToggleRequested += () => ObsMicToggleRequested?.Invoke();
+        _broadcastTab.Broadcast.BroadcastSearchRequested += q => BroadcastSearchRequested?.Invoke(q);
+        _broadcastTab.Broadcast.BroadcastApplyRequested += (title, kind, game) => BroadcastApplyRequested?.Invoke(title, kind, game);
+        _broadcastTab.Broadcast.BroadcastCategoryAssigned += (kind, c) => BroadcastCategoryAssigned?.Invoke(kind, c);
 
         Controls.Add(_tabs);
     }
 
-    /// <summary>창이 보이고 포커스가 있고 치지직 탭이 선택됐는지 (이때는 채팅 알림 풍선을 띄우지 않는다)</summary>
+    /// <summary>창이 보이고 포커스가 있고 방송 탭의 "방송" 하위 탭(채팅이 보이는 곳)이 선택됐는지 (이때는 채팅 알림 풍선을 띄우지 않는다, 명세 02 §2.2)</summary>
     public bool IsBeingWatched =>
-        Visible && WindowState != FormWindowState.Minimized && ContainsFocus && _tabs.SelectedTab == _chzzkPage;
+        Visible && WindowState != FormWindowState.Minimized && ContainsFocus && _tabs.SelectedTab == _broadcastPage && _broadcastTab.ChatVisible;
+
+    static Size ScaledSize(int width, int height, int dpi) =>
+        new((int)Math.Round(width * dpi / 96.0), (int)Math.Round(height * dpi / 96.0));
+
+    // 저장된 위치·크기로 연다. 값이 없거나 이상하거나, 중앙점이 어느 화면에도 없으면 기본 크기로 주 화면 가운데(명세 03 §1.2a)
+    void ApplyStartBounds()
+    {
+        StartPosition = FormStartPosition.Manual;
+        if (_window.TryGetBounds(out var saved)
+            && saved.Width >= MinimumSize.Width && saved.Height >= MinimumSize.Height
+            && Screen.AllScreens.Any(s => s.WorkingArea.Contains(saved.X + saved.Width / 2, saved.Y + saved.Height / 2)))
+        {
+            Bounds = saved;
+            if (_window.Maximized) WindowState = FormWindowState.Maximized;   // 복원 크기는 위에서 정한 Bounds
+            return;
+        }
+        var size = ScaledSize(DefaultWidth, DefaultHeight, DeviceDpi);
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
+        Bounds = new Rectangle(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2, size.Width, size.Height);
+    }
+
+    // 지금 창 상태를 Window에 담아 저장한다. 최소화 상태는 저장하지 않고, 최대화 중에는 복원 크기를 저장한다.
+    // 맞춤(반반) 상태는 WindowState가 Normal이라 RestoreBounds(맞춤 전 크기일 수 있음) 대신 Bounds를 쓴다.
+    void SaveWindow()
+    {
+        if (!_ready || !IsHandleCreated || WindowState == FormWindowState.Minimized) return;
+        var maximized = WindowState == FormWindowState.Maximized;
+        var bounds = maximized ? RestoreBounds : Bounds;
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        if (_window.X == bounds.X && _window.Y == bounds.Y && _window.Width == bounds.Width && _window.Height == bounds.Height
+            && _window.Maximized == maximized) return;
+        _window.SetBounds(bounds);
+        _window.Maximized = maximized;
+        _saveWindow();
+    }
+
+    /// <summary>기다리던 저장이 있으면 지금 한다(숨기기·종료 직전)</summary>
+    public void FlushWindow()
+    {
+        if (!_saveTimer.Enabled) return;
+        _saveTimer.Stop();
+        SaveWindow();
+    }
+
+    void QueueSaveWindow()
+    {
+        if (!_ready || _inSizeMove) return;
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        _ready = true;
+    }
+
+    protected override void OnResizeBegin(EventArgs e)
+    {
+        base.OnResizeBegin(e);
+        _inSizeMove = true;
+    }
+
+    protected override void OnResizeEnd(EventArgs e)
+    {
+        base.OnResizeEnd(e);
+        _inSizeMove = false;
+        QueueSaveWindow();
+    }
+
+    protected override void OnLocationChanged(EventArgs e)
+    {
+        base.OnLocationChanged(e);
+        QueueSaveWindow();
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        QueueSaveWindow();
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        MinimumSize = ScaledSize(MinWidth, MinHeight, e.DeviceDpiNew);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _saveTimer.Dispose();
+        base.Dispose(disposing);
+    }
 
     /// <summary>마지막에 보던 탭으로 창을 연다.</summary>
     public void ShowAndActivate()
@@ -167,7 +281,7 @@ public sealed class MainForm : Form
         Activate();
     }
 
-    public void AddChat(ChzzkChat chat) => _chat.AddChat(chat);
+    public void AddChat(ChzzkChat chat) => _broadcastTab.Chat.AddChat(chat);
 
     /// <summary>공간 위치 창의 슬라이더 범위(명세 12 §2.4b)</summary>
     public void SetPoseRange(PoseRangeSettings range) => _vishamos.Space.SetPoseRange(range);
@@ -179,38 +293,38 @@ public sealed class MainForm : Form
         _synapse.SetSynapse(health, status, registered, runEnabled);
     }
 
-    /// <summary>치지직 탭 "치지직 연동" 버튼을 켜거나 끈다(인증 URL이 있을 때만 켬).</summary>
-    public void SetChzzkAuth(bool available) => _chat.SetAuthAvailable(available);
+    /// <summary>방송 탭 "치지직 연동" 버튼을 켜거나 끈다(인증 URL이 있을 때만 켬).</summary>
+    public void SetChzzkAuth(bool available) => _broadcastTab.SetChzzkAuth(available);
 
     /// <summary>프리셋 목록을 다시 그린다(명세 10 §3.1).</summary>
     public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied, Func<PresetSetting, bool> keyEditEnabled) =>
         _synapse.SetPresets(presets, lastApplied, keyEditEnabled);
 
-    /// <summary>OBS 탭 점과 상태 글자를 바꾼다(명세 08 §2.5).</summary>
+    /// <summary>방송 탭 점(OBS 연결 상태)과 맨 위 줄의 OBS 상태 글자를 바꾼다(명세 08 §2.5, 03 §2.3).</summary>
     public void SetObs(ObsLink link)
     {
-        SetDot(_obsPage, link switch { ObsLink.Connected => Health.Ok, ObsLink.Connecting => Health.Warning, _ => Health.Error });
-        _obs.SetLink(link);
+        SetDot(_broadcastPage, link switch { ObsLink.Connected => Health.Ok, ObsLink.Connecting => Health.Warning, _ => Health.Error });
+        _broadcastTab.SetLink(link);
     }
 
-    /// <summary>OBS 탭 장면 목록을 바꾼다(명세 08 §3.1).</summary>
+    /// <summary>방송 탭 › 장면 하위 탭의 장면 목록을 바꾼다(명세 08 §3.1).</summary>
     public void SetObsScenes(IReadOnlyList<ObsSceneInfo> scenes, string? programUuid, IReadOnlyDictionary<string, ObsSceneSetting> settings) =>
-        _obs.SetScenes(scenes, programUuid, settings);
+        _broadcastTab.SetScenes(scenes, programUuid, settings);
 
-    /// <summary>OBS 탭 장면 목록의 감지 상태 글자를 바꾼다(명세 08 §3.1a).</summary>
-    public void SetObsDetectStatus(string text) => _obs.SetDetectStatus(text);
+    /// <summary>방송 탭 › 장면 하위 탭 목록의 감지 상태 글자를 바꾼다(명세 08 §3.1a).</summary>
+    public void SetObsDetectStatus(string text) => _broadcastTab.SetDetectStatus(text);
 
-    /// <summary>OBS 탭 방송 하위 탭의 마이크 상태·대상 입력을 바꾼다(명세 14 §3).</summary>
-    public void SetObsMic(MicState state, string uuid, string name) => _obs.Broadcast.SetMic(state, uuid, name);
+    /// <summary>방송 탭 › 방송 하위 탭의 마이크 상태·대상 입력을 바꾼다(명세 14 §3).</summary>
+    public void SetObsMic(MicState state, string uuid, string name) => _broadcastTab.Broadcast.SetMic(state, uuid, name);
 
-    /// <summary>OBS 탭 방송 하위 탭의 마이크 입력 드롭다운 목록을 바꾼다(명세 14 §3.1).</summary>
-    public void SetObsMicInputs(IReadOnlyList<ObsInputInfo> inputs) => _obs.Broadcast.SetMicInputs(inputs);
+    /// <summary>방송 탭 › 방송 하위 탭의 마이크 입력 드롭다운 목록을 바꾼다(명세 14 §3.1).</summary>
+    public void SetObsMicInputs(IReadOnlyList<ObsInputInfo> inputs) => _broadcastTab.Broadcast.SetMicInputs(inputs);
 
-    /// <summary>OBS 탭 방송 하위 탭의 방송 정보를 BroadcastControl의 지금 값으로 맞춘다(명세 14 §2).</summary>
-    public void SetBroadcast(BroadcastControl info) => _obs.Broadcast.SetBroadcast(info);
+    /// <summary>방송 탭 › 방송 하위 탭의 방송 정보를 BroadcastControl의 지금 값으로 맞춘다(명세 14 §2).</summary>
+    public void SetBroadcast(BroadcastControl info) => _broadcastTab.Broadcast.SetBroadcast(info);
 
-    /// <summary>치지직 탭 점을 바꾼다.</summary>
-    public void SetChzzk(Health health) => SetDot(_chzzkPage, health);
+    /// <summary>방송 탭 맨 위 줄의 치지직 점·상태 글자를 바꾼다. 탭 점에는 넣지 않는다(명세 03 §2.3).</summary>
+    public void SetChzzk(Health health, bool authRequired) => _broadcastTab.SetChzzk(health, authRequired);
 
     /// <summary>로그 탭에 한 줄을 더한다. 서버 주소·채팅 내용·닉네임은 넣지 않는다.</summary>
     public void AddLog(Module module, string text, LogLevel level = LogLevel.Info, DateTime? time = null) =>
@@ -285,6 +399,7 @@ public sealed class MainForm : Form
         if (e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
+            FlushWindow();
             Hide();
             return;
         }

@@ -3,7 +3,7 @@ using VishasController.Net;
 namespace VishasController.UI.Tabs;
 
 /// <summary>
-/// OBS 탭의 "방송" 하위 탭(명세 14 §1.1). 위쪽에 방송 정보(§2: 플랫폼 상태, 지금 제목·카테고리, 제목·종류·게임 검색, 적용), 아래에 마이크(§3).
+/// 방송 탭 › 방송 하위 탭의 오른쪽(명세 14 §1.1a). 위쪽에 방송 정보(§2: 플랫폼 상태, 지금 제목·카테고리, 제목·종류·게임 검색, 적용), 아래에 마이크(§3).
 /// 값은 BroadcastControl·ObsMicControl이 갖고, 이 화면은 SetBroadcast·SetMic으로 받아 그리기만 한다.
 /// </summary>
 public sealed class ObsBroadcastPage : UserControl
@@ -14,6 +14,10 @@ public sealed class ObsBroadcastPage : UserControl
     }
 
     const string FallbackKey = "fallback";   // 검색 목록 맨 끝 "종합 게임" 줄의 표시
+
+    readonly FlowLayoutPanel _root;
+    readonly Label _titleLabel = new() { Text = "제목", AutoSize = true, Margin = new Padding(3, 7, 0, 3) };
+    readonly Label _micLabel = new() { Text = "마이크 입력", AutoSize = true, Margin = new Padding(3, 7, 0, 3) };
 
     // 방송 정보
     readonly Label _chzzkDot = new() { Text = "●", AutoSize = true, Margin = new Padding(3, 6, 0, 3), ForeColor = SystemColors.GrayText };
@@ -78,8 +82,11 @@ public sealed class ObsBroadcastPage : UserControl
 
     public ObsBroadcastPage()
     {
+        // 폭은 창에 맞춰 FitWidth가 정하고, 높이가 모자라면 세로 스크롤한다(명세 14 §1.1a). Dock을 쓰면 AutoScroll이 높이를 못 잰다
         AutoScroll = true;
-        var root = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        _root = new FlowLayoutPanel { Location = Point.Empty, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        var root = _root;
+        ClientSizeChanged += (_, _) => FitWidth();
 
         // ── 방송 정보(§2) ──
         var chzzkRow = new FlowLayoutPanel { AutoSize = true };
@@ -91,7 +98,7 @@ public sealed class ObsBroadcastPage : UserControl
         youtubeRow.Controls.Add(_youtubeDot);
         youtubeRow.Controls.Add(_youtubeText);
         var titleRow = new FlowLayoutPanel { AutoSize = true };
-        titleRow.Controls.Add(new Label { Text = "제목", AutoSize = true, Margin = new Padding(3, 7, 0, 3) });
+        titleRow.Controls.Add(_titleLabel);
         titleRow.Controls.Add(_title);
         var kindRow = new FlowLayoutPanel { AutoSize = true };
         kindRow.Controls.Add(new Label { Text = "종류", AutoSize = true, Margin = new Padding(3, 7, 0, 3) });
@@ -143,7 +150,7 @@ public sealed class ObsBroadcastPage : UserControl
 
         // ── 마이크(§3) ──
         var row = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 12, 0, 0) };
-        row.Controls.Add(new Label { Text = "마이크 입력", AutoSize = true, Margin = new Padding(3, 7, 0, 3) });
+        row.Controls.Add(_micLabel);
         row.Controls.Add(_mic);
         row.SetFlowBreak(_mic, true);
         row.Controls.Add(_mute);
@@ -165,6 +172,24 @@ public sealed class ObsBroadcastPage : UserControl
         };
         Rebuild();
         SetMic(MicState.Unknown, "", "");
+        FitWidth();
+    }
+
+    // 입력칸·목록·긴 글자 줄의 폭을 지금 폭에 맞춘다(명세 14 §1.1a). 방송 정보 최소 폭 280(논리 px)에서도 들어가는 크기까지 줄어든다
+    void FitWidth()
+    {
+        int inner = Math.Max(150, ClientSize.Width - 6);   // 각 줄의 좌우 바깥 여백 3px씩
+        static int Used(Control c) => c.Width + c.Margin.Horizontal;
+        var wrap = new Size(inner - 6, 0);
+        _nowTitle.MaximumSize = wrap;
+        _nowYoutubeTitle.MaximumSize = wrap;
+        _nowCategory.MaximumSize = wrap;
+        _hint.MaximumSize = wrap;
+        _title.Width = Math.Max(60, inner - Used(_titleLabel) - _title.Margin.Horizontal);
+        _query.Width = Math.Max(60, inner - Used(_search) - _query.Margin.Horizontal);
+        _results.Width = Math.Max(100, inner - _results.Margin.Horizontal);
+        _applyResult.MaximumSize = new Size(Math.Max(60, inner - Used(_apply) - _applyResult.Margin.Horizontal), 0);
+        _mic.Width = Math.Max(60, inner - Used(_micLabel) - _mic.Margin.Horizontal);
     }
 
     BroadcastCategory? SelectedGame =>

@@ -27,6 +27,7 @@ public sealed class AppSettings
     public List<PresetSetting> Presets { get; set; } = new();   // 프리셋 목록(명세 10 §3.4a)
     public PoseRangeSettings PoseRange { get; set; } = new();   // 공간 위치 창의 슬라이더 범위(명세 12 §2.4b)
     public List<ColorPreset> ColorPresets { get; set; } = new();   // 의상 색 프리셋 목록(명세 13 §5.1). 저장된 순서대로 보인다
+    public WindowSettings Window { get; set; } = new();            // 컨트롤 창의 위치·크기와 채팅|방송 정보 경계(명세 03 §1.2a, 14 §1.1a). 옛 파일에 없으면 기본값
 
     static readonly string Dir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VishaSTD", "controller");
@@ -72,6 +73,8 @@ public sealed class AppSettings
                 s.Broadcast ??= new();
                 s.Broadcast.Normalize();
                 s.Widget ??= new();
+                s.Window ??= new();
+                s.Window.Normalize();
                 s.PoseRange ??= new();
                 s.PoseRange.Normalize();
                 s.ColorPresets = s.ColorPresets?.Where(c => c != null).ToList() ?? new();
@@ -291,6 +294,49 @@ public sealed class WidgetSettings
     public bool ExcludeFromCapture { get; set; } = true;     // 방송 캡처에서 뺀다(§4.5). 끄려면 false
     public int? X { get; set; }
     public int? Y { get; set; }
+}
+
+/// <summary>
+/// 컨트롤 창의 위치·크기(물리 픽셀, 명세 03 §1.2a)와 채팅|방송 정보 경계 비율(명세 14 §1.1a).
+/// 값이 없으면 null. 손으로 고친 이상한 값(NaN, 범위 밖)이 설정 전체를 못 읽게 하지 않도록 숫자는 double로 읽고 Normalize에서 거른다.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)]
+public sealed class WindowSettings
+{
+    const double Limit = 100000;   // 이보다 큰 좌표·크기는 이상한 값으로 본다
+
+    public double? X { get; set; }
+    public double? Y { get; set; }
+    public double? Width { get; set; }
+    public double? Height { get; set; }
+    public bool Maximized { get; set; }
+    public double? ChatRatio { get; set; }   // 채팅 폭 / (채팅 + 방송 정보). 0∼1 사이(제외)
+
+    /// <summary>파일에서 읽은 값이 쓸 수 없으면 비운다(위치·크기는 넷 모두, 비율은 따로)</summary>
+    public void Normalize()
+    {
+        if (!TryGetBounds(out _)) X = Y = Width = Height = null;
+        if (ChatRatio is not { } r || !double.IsFinite(r) || r <= 0 || r >= 1) ChatRatio = null;
+    }
+
+    /// <summary>X·Y·Width·Height가 모두 있고 쓸 수 있는 값이면 사각형으로 돌려준다(최소 크기·화면 안 여부는 창이 따로 본다)</summary>
+    public bool TryGetBounds(out Rectangle bounds)
+    {
+        bounds = default;
+        if (X is not { } x || Y is not { } y || Width is not { } w || Height is not { } h) return false;
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(w) || !double.IsFinite(h)) return false;
+        if (w <= 0 || h <= 0 || w > Limit || h > Limit || Math.Abs(x) > Limit || Math.Abs(y) > Limit) return false;
+        bounds = new Rectangle((int)Math.Round(x), (int)Math.Round(y), (int)Math.Round(w), (int)Math.Round(h));
+        return true;
+    }
+
+    public void SetBounds(Rectangle b)
+    {
+        X = b.X;
+        Y = b.Y;
+        Width = b.Width;
+        Height = b.Height;
+    }
 }
 
 /// <summary>방송 정보의 정해 둔 치지직 카테고리(명세 14 §2.4b). 기본은 모두 비어 있음(null)</summary>
