@@ -16,5 +16,5 @@ description: VishasController에서 커밋할 때 visha-common:git-commit에 더
 
 | 종류 | 대상 |
 |---|---|
-| 파일 | `AppSettings.cs`, `CLAUDE.md`(안전 규칙 절), 이 스킬 파일(security 실행 조건 절), `.claude/settings.json`, `.gitignore`, `*.csproj`(패키지 참조) |
+| 파일 | `AppSettings.cs`(서버 주소·비밀 값·설정 파일 위치를 다루는 부분이 바뀔 때만), `CLAUDE.md`(안전 규칙 절), 이 스킬 파일(security 실행 조건 절), `.claude/settings.json`, `.gitignore`, `*.csproj`(패키지 참조) |
 | 내용 | 새 외부 통신(새 소켓·HTTP 요청, 이모지 이미지 내려받기 등), 외부 프로그램·파일 실행(`Process.Start`), 받은 메시지나 설정 객체를 통째로 로그·화면에 쓰는 코드 |
