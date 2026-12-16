@@ -12,23 +12,29 @@ public sealed class KeyEditForm : Form
     const int NoCode = -1;   // 아직 키를 받지 않은 줄
     static readonly int[] Widths = [76, 130, 76, 230, 110];
     static readonly string[] Heads = ["입력", "키", "할 일", "내용", "방식"];
-    static readonly string[] DoNames = ["이동", "동작", "무기"];
-    static readonly string[] DoValues = [PresetKey.DoMove, PresetKey.DoAction, PresetKey.DoWeapon];
+    static readonly string[] DoNames = ["이동", "동작", "무기", "무기 기능"];
+    static readonly string[] DoValues = [PresetKey.DoMove, PresetKey.DoAction, PresetKey.DoWeapon, PresetKey.DoWeaponFunc];
+    static readonly string[] ShapeNames = ["주먹", "손 펴기"];
+    static readonly string[] ShapeValues = [PresetKey.ShapeFist, PresetKey.ShapeOpen];
+    static readonly string[] FuncHowNames = ["누르는 동안", "켜고 끄기", "한 번"];
+    static readonly string[] FuncHowValues = [PresetKey.TypeHold, PresetKey.TypeToggle, PresetKey.TypeOnce];
     static readonly string[] DirNames = ["앞", "뒤", "왼쪽", "오른쪽"];
     static readonly Color SelectedBack = Color.FromArgb(214, 232, 255);
 
-    /// <summary>내용 칸 항목. 동작은 A=레이어·B=상태, 무기는 A=주무기·B=보조무기(null은 맨손·없음), 이동은 A=방향</summary>
+    /// <summary>내용 칸 항목. 동작은 A=레이어·B=상태, 무기는 A=주무기·B=보조무기(null은 맨손·없음), 이동은 A=방향, 무기 기능은 A=무기 id·B=기능 번호</summary>
     sealed record WhatItem(string Text, string? A, string? B)
     {
         public override string ToString() => Text;
     }
 
-    readonly bool _tracking;   // 트래킹이면 할 일은 무기만(§2.15)
+    readonly bool _tracking;   // 트래킹이면 할 일은 무기·무기 기능만(§2.15, §2.16)
     readonly string[] _doNames;
     readonly string[] _doValues;
     readonly bool _hasInfo;   // 캐릭터 목록을 받았는지. 아니면 동작·무기 목록에는 저장된 값만 있다(§2.6)
     readonly List<WhatItem> _actionItems;
     readonly List<WhatItem> _weaponItems;
+    readonly List<WhatItem> _funcItems;
+    readonly Dictionary<string, string> _weaponNames;   // 무기 id → 이름(무기 기능 내용 글자)
     readonly List<PresetKey> _stored;
     readonly Func<List<PresetKey>, bool> _save;
     readonly IReadOnlyDictionary<int, string> _detectNames;
@@ -50,14 +56,17 @@ public sealed class KeyEditForm : Form
     public KeyEditForm(PresetSetting preset, VishamosCharacter? info, string motion, Func<List<PresetKey>, bool> save, IReadOnlyDictionary<int, string> detectNames)
     {
         _tracking = motion == VishamosMotion.Tracking;
-        _doNames = _tracking ? ["무기"] : DoNames;
-        _doValues = _tracking ? [PresetKey.DoWeapon] : DoValues;
+        _doNames = _tracking ? DoNames[2..] : DoNames;
+        _doValues = _tracking ? DoValues[2..] : DoValues;
         _hasInfo = info != null;
         _save = save;
         _detectNames = detectNames;
         _stored = preset.KeysOrDefault();
         _actionItems = (info?.Sets ?? []).SelectMany(s => s.Actions).Distinct().Select(a => ActionItem(a.Layer, a.State)).ToList();
         _weaponItems = WeaponCombos.Build(info).Select(c => new WhatItem(c.Text, c.Weapon, c.SubWeapon)).ToList();
+        _weaponNames = new();
+        foreach (var set in info?.Sets ?? []) if (set.Weapon != null && set.Name != "") _weaponNames.TryAdd(set.Weapon, set.Name);
+        _funcItems = WeaponCombos.FuncSets(info).SelectMany(set => set.Funcs!.Select(f => FuncItem(set.Weapon!, f))).ToList();
 
         Text = $"키 편집 — {preset.Name} ({preset.Character})";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -165,10 +174,14 @@ public sealed class KeyEditForm : Form
     static WhatItem WeaponItem(string? weapon, string? sub) =>
         new((weapon ?? "맨손") + (sub != null ? $" + {sub}" : ""), weapon, sub);
 
-    static WhatItem? ItemOf(PresetKey k) => k.Do switch
+    WhatItem FuncItem(string weapon, int func) =>
+        new($"{(_weaponNames.TryGetValue(weapon, out var name) ? name : weapon)} / 기능 {func}", weapon, func.ToString());
+
+    WhatItem? ItemOf(PresetKey k) => k.Do switch
     {
         PresetKey.DoAction => ActionItem(k.Layer, k.State),
         PresetKey.DoWeapon => WeaponItem(k.Weapon, k.SubWeapon),
+        PresetKey.DoWeaponFunc => FuncItem(k.Weapon ?? "", k.Func),
         _ => Array.IndexOf(PresetKey.Directions, k.Direction) is var i and >= 0 ? new WhatItem(DirNames[i], k.Direction, null) : null,
     };
 
@@ -179,6 +192,7 @@ public sealed class KeyEditForm : Form
         {
             PresetKey.DoAction => new List<WhatItem>(_actionItems),
             PresetKey.DoWeapon => new List<WhatItem>(_weaponItems),
+            PresetKey.DoWeaponFunc => new List<WhatItem>(_funcItems),
             _ => DirNames.Select((n, i) => new WhatItem(n, PresetKey.Directions[i], null)).ToList(),
         };
         if (kind == PresetKey.DoWeapon && !_hasInfo) items.Add(WeaponItem(null, null));
@@ -262,6 +276,7 @@ public sealed class KeyEditForm : Form
         readonly Button _key = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
         readonly ComboBox _mouse = Combo(130);
         readonly ComboBox _detect = Combo(130);
+        readonly ComboBox _shape = Combo(130);
         readonly ComboBox _do = Combo(76);
         readonly ComboBox _what = Combo(230);
         readonly ComboBox _how = Combo(110);
@@ -276,7 +291,9 @@ public sealed class KeyEditForm : Form
             Padding = new Padding(1);
             for (var i = 0; i < Widths.Length; i++) ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Widths[i] + 4));
 
-            if (form._tracking && k.Do != PresetKey.DoWeapon)
+            // 트래킹에서 쓰지 않는 동작·이동 줄, 애니메이터에서 새로 고를 수 없는 손동작 줄은 흐리게(§2.15, §2.18)
+            var lockedInTracking = form._tracking && k.Do is not (PresetKey.DoWeapon or PresetKey.DoWeaponFunc);
+            if (lockedInTracking || (!form._tracking && k.Input == PresetKey.InputGesture))
             {
                 _locked = k.Clone();
                 var label = new Label
@@ -290,7 +307,8 @@ public sealed class KeyEditForm : Form
                 return;
             }
 
-            _input.Items.AddRange(["키", "마우스", "감지"]);
+            _input.Items.AddRange(["키", "마우스", "감지"]);   // "손동작"은 트래킹에서 할 일이 무기 기능일 때만 더한다(UpdateDo)
+            _shape.Items.AddRange(ShapeNames);
             _mouse.Items.AddRange(Enumerable.Range(1, 5).Select(n => (object)$"마우스 {n}").ToArray());
             _detect.Items.AddRange(Enumerable.Range(PresetKey.DetectFirst, PresetKey.DetectLast - PresetKey.DetectFirst + 1).Select(c => (object)(form._detectNames.TryGetValue(c, out var used) ? $"{KeyName(c)} ({used})" : KeyName(c))).ToArray());
             _detect.DropDownWidth = 260;
@@ -302,27 +320,29 @@ public sealed class KeyEditForm : Form
             slot.Controls.Add(_key);
             slot.Controls.Add(_mouse);
             slot.Controls.Add(_detect);
-            _mouse.Dock = _detect.Dock = DockStyle.Fill;
+            slot.Controls.Add(_shape);
+            _mouse.Dock = _detect.Dock = _shape.Dock = DockStyle.Fill;
             foreach (var c in new Control[] { _input, slot, _do, _what, _how }) Controls.Add(c);
 
             // 값 채우기. F13∼F24 키는 감지로 보인다(§2.8)
             var isDetect = k.Input == PresetKey.InputKey && k.Code is >= PresetKey.DetectFirst and <= PresetKey.DetectLast;
-            _input.SelectedIndex = k.Input == PresetKey.InputMouse ? 1 : isDetect ? 2 : 0;
+            _shape.SelectedIndex = Math.Max(0, Array.IndexOf(ShapeValues, k.Shape));
+            _do.SelectedIndex = Math.Max(0, Array.IndexOf(form._doValues, k.Do));
+            if (k.Input == PresetKey.InputGesture) _input.Items.Add("손동작");
+            _input.SelectedIndex = k.Input == PresetKey.InputMouse ? 1 : k.Input == PresetKey.InputGesture ? 3 : isDetect ? 2 : 0;
             _code = k.Input == PresetKey.InputKey ? k.Code : NoCode;
             _mouse.SelectedIndex = k.Input == PresetKey.InputMouse && k.Code is >= 1 and <= 5 ? k.Code - 1 : 0;
             _detect.SelectedIndex = isDetect ? k.Code - PresetKey.DetectFirst : 0;
-            _do.SelectedIndex = Math.Max(0, Array.IndexOf(form._doValues, k.Do));
             FillWhat(k.Code == NoCode ? null : k);   // 새 줄은 내용을 비워 둔다
-            _how.SelectedIndex = k.Type == PresetKey.TypeHold ? 1 : 0;
             UpdateInput();
-            UpdateDo();
+            UpdateDo(k.Do == PresetKey.DoAction ? (k.Type == PresetKey.TypeHold ? 1 : 0) : Math.Max(0, Array.IndexOf(FuncHowValues, k.Type)));
             UpdateKeyText();
 
             _input.SelectedIndexChanged += (_, _) => UpdateInput();
             _do.SelectedIndexChanged += (_, _) =>
             {
                 FillWhat(null);   // 할 일을 바꾸면 내용을 비운다(§2.5)
-                UpdateDo();
+                UpdateDo(0);
             };
             _key.Click += (_, _) =>
             {
@@ -347,9 +367,15 @@ public sealed class KeyEditForm : Form
         /// <summary>흐린 줄에 보일 한 줄 요약: 입력, 키, 할 일, 내용</summary>
         string Summary(PresetKey k)
         {
-            var input = k.Input == PresetKey.InputMouse ? $"마우스 {k.Code}" : KeyName(k.Code);
+            var input = k.Input switch
+            {
+                PresetKey.InputMouse => $"마우스 {k.Code}",
+                PresetKey.InputGesture => ShapeNames[Math.Max(0, Array.IndexOf(ShapeValues, k.Shape))],
+                _ => KeyName(k.Code),
+            };
             var kind = DoNames[Math.Max(0, Array.IndexOf(DoValues, k.Do))];
-            return $"{input}  |  {kind}  |  {ItemOf(k)?.Text ?? ""}  (트래킹에서는 쓰지 않음)";
+            var note = k.Input == PresetKey.InputGesture && !_form._tracking ? "(손동작은 트래킹에서만 동작)" : "(트래킹에서는 쓰지 않음)";
+            return $"{input}  |  {kind}  |  {_form.ItemOf(k)?.Text ?? ""}  {note}";
         }
 
         /// <summary>내용 목록을 할 일에 맞게 바꾸고, own이 있으면 그 저장값을 고른다</summary>
@@ -358,7 +384,7 @@ public sealed class KeyEditForm : Form
             _what.Items.Clear();
             var items = _form.WhatItems(Kind, own);
             _what.Items.AddRange(items.Cast<object>().ToArray());
-            var selected = own != null && ItemOf(own) is { } item ? items.FindIndex(x => x.A == item.A && x.B == item.B) : -1;
+            var selected = own != null && _form.ItemOf(own) is { } item ? items.FindIndex(x => x.A == item.A && x.B == item.B) : -1;
             _what.SelectedIndex = selected;
         }
 
@@ -370,22 +396,42 @@ public sealed class KeyEditForm : Form
             _key.Visible = kind == 0;
             _mouse.Visible = kind == 1;
             _detect.Visible = kind == 2;
+            _shape.Visible = kind == 3;
         }
 
-        /// <summary>방식은 동작일 때만 고른다. 무기·이동은 빈칸으로 비활성(§2.9)</summary>
-        void UpdateDo()
+        /// <summary>
+        /// 방식은 동작·무기 기능일 때만 고른다(무기·이동은 빈칸으로 비활성, §2.9). 동작은 한 번/누르는 동안, 무기 기능은 누르는 동안/켜고 끄기/한 번(§2.19).
+        /// 손동작 입력은 트래킹의 무기 기능 줄에서만 고를 수 있어, 다른 할 일로 바꾸면 입력을 키로 되돌린다(§2.18). how는 고를 방식 번호
+        /// </summary>
+        void UpdateDo(int how)
         {
+            var func = Kind == PresetKey.DoWeaponFunc;
+            var gestureOk = func && _form._tracking;
+            if (!gestureOk && _input.Items.Count > 3)
+            {
+                if (_input.SelectedIndex == 3)
+                {
+                    _input.SelectedIndex = 0;
+                    _code = NoCode;
+                    UpdateKeyText();
+                }
+                _input.Items.RemoveAt(3);
+            }
+            else if (gestureOk && _input.Items.Count == 3) _input.Items.Add("손동작");
+
             var action = Kind == PresetKey.DoAction;
-            _how.Enabled = action;
-            if (!action) _how.SelectedIndex = -1;
-            else if (_how.SelectedIndex < 0) _how.SelectedIndex = 0;
+            _how.Items.Clear();
+            _how.Enabled = action || func;
+            if (!_how.Enabled) return;
+            _how.Items.AddRange(action ? ["한 번", "누르는 동안"] : FuncHowNames);
+            _how.SelectedIndex = how;
         }
 
         /// <summary>저장 전 검사(§2.11). 문제가 없으면 null, 있으면 "<칸>을 넣으세요" 꼴의 안내</summary>
         public string? Problem()
         {
             if (_locked != null) return null;   // 흐린 줄은 검사에서 뺀다(§2.15)
-            if (_input.SelectedIndex == 0 && _code == NoCode) return "키를 넣으세요";
+            if (_input.SelectedIndex == 0 && _code == NoCode) return "키를 넣으세요";   // 손동작은 목록에서 고르므로 비는 일이 없다
             if (_input.SelectedIndex == 1 && Kind == PresetKey.DoMove) return "이동에는 마우스를 쓸 수 없습니다";
             if (_what.SelectedItem is not WhatItem) return "내용을 넣으세요";
             return null;
@@ -399,6 +445,7 @@ public sealed class KeyEditForm : Form
             {
                 case 1: k.Input = PresetKey.InputMouse; k.Code = _mouse.SelectedIndex + 1; break;
                 case 2: k.Code = PresetKey.DetectFirst + _detect.SelectedIndex; break;
+                case 3: k.Input = PresetKey.InputGesture; k.Code = 0; k.Shape = ShapeValues[Math.Max(0, _shape.SelectedIndex)]; break;
                 default: k.Code = _code; break;
             }
             var what = _what.SelectedItem as WhatItem;
@@ -412,6 +459,11 @@ public sealed class KeyEditForm : Form
                 case PresetKey.DoWeapon:
                     k.Weapon = what?.A;
                     k.SubWeapon = what?.B;
+                    break;
+                case PresetKey.DoWeaponFunc:
+                    k.Weapon = what?.A;
+                    k.Func = int.TryParse(what?.B, out var func) ? func : 0;
+                    k.Type = FuncHowValues[Math.Max(0, _how.SelectedIndex)];
                     break;
                 default:
                     k.Direction = what?.A ?? "";

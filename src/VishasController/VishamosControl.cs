@@ -255,7 +255,7 @@ public sealed class VishamosControl : IModuleControl
         var next = new PresetSetting
         {
             SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Motion = p.Motion, Outfit = p.Outfit, ColorPresetId = p.ColorPresetId, Space = p.Space,
-            Weapon = p.Weapon, SubWeapon = p.SubWeapon,
+            Weapon = p.Weapon, SubWeapon = p.SubWeapon, Gesture = p.Gesture,
             Keys = p.Keys?.Select(k => k.Clone()).ToList(),
         };
         if (!p.KeepWeapon && p.Character != "") return next;
@@ -278,7 +278,7 @@ public sealed class VishamosControl : IModuleControl
     JsonObject BuildCharacterData(PresetSetting s)
     {
         var motion = EffectiveMotion(s);
-        var data = new JsonObject { ["character"] = s.Character, ["motion"] = motion, ["game"] = null };
+        var data = new JsonObject { ["character"] = s.Character, ["motion"] = motion, ["game"] = null, ["gesture"] = s.Gesture };
         KeyLists.AddTo(data, s.KeysOrDefault(), motion);
         if (!s.KeepWeapon)
         {

@@ -37,6 +37,7 @@ public sealed class PresetEditForm : Form
     readonly ComboBox _body = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly RadioButton _tracking = new() { Text = "트래킹", AutoSize = true };
     readonly RadioButton _animator = new() { Text = "애니메이터", AutoSize = true };
+    readonly CheckBox _gesture = new() { Text = "손동작", AutoSize = true, Checked = true, Margin = new Padding(12, 3, 3, 3) };   // 명세 10 §3.4h
     readonly FlowLayoutPanel _motion = new() { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 3, 3, 3) };
     readonly ComboBox _main = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly ComboBox _sub = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
@@ -123,6 +124,9 @@ public sealed class PresetEditForm : Form
         _body.SelectedIndex = Math.Max(0, _body.Items.Cast<BodyChoice>().ToList().FindIndex(b => b.Id == wantBody));
         _motion.Controls.Add(_tracking);
         _motion.Controls.Add(_animator);
+        _motion.Controls.Add(_gesture);
+        _gesture.Checked = preset?.Gesture ?? true;
+        _tracking.CheckedChanged += (_, _) => _gesture.Enabled = _tracking.Checked;   // 애니메이터면 비활성, 값은 유지(§3.4h)
         _filling = true;
         RefreshOutfits(preset?.Outfit ?? "", preset?.ColorPresetId ?? "", keepUnknown: true);
         RefreshMotion(VishamosMotion.Normalize(preset?.Motion));
@@ -241,6 +245,7 @@ public sealed class PresetEditForm : Form
         var motion = VishamosMotion.Effective(wanted, c);
         _tracking.Checked = motion == VishamosMotion.Tracking;
         _animator.Checked = motion == VishamosMotion.Animator;
+        _gesture.Enabled = _tracking.Checked;
     }
 
     /// <summary>
@@ -345,6 +350,7 @@ public sealed class PresetEditForm : Form
         preset.WatchUuid = _watch.Enabled ? (_watch.SelectedItem as SceneChoice)?.Uuid ?? "" : "";
         preset.Character = (_body.SelectedItem as BodyChoice)?.Id ?? "";
         preset.Motion = _animator.Checked ? VishamosMotion.Animator : VishamosMotion.Tracking;
+        preset.Gesture = _gesture.Checked;
         preset.KeepWeapon = KeepWeapon;
         preset.Weapon = SelectedValue(_main);
         preset.SubWeapon = _sub.Enabled ? SelectedValue(_sub) : null;

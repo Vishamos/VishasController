@@ -85,7 +85,7 @@ public sealed record VishamosSpace(string Id);
 /// Weapon은 weapon 키에 넣을 값(null은 맨손), Slot은 main·sub·both(그 밖은 ""), AllowSub는 주무기로 들 때 보조무기를 함께 들 수 있는지.
 /// </summary>
 public sealed record VishamosCharacterSet(int Set, string Name, IReadOnlyList<(string Layer, string State)> Actions,
-    string? Weapon = null, string Slot = "", bool AllowSub = true);
+    string? Weapon = null, string Slot = "", bool AllowSub = true, IReadOnlyList<int>? Funcs = null);
 
 /// <summary>Vishamos characters.get 답의 캐릭터 하나(규약 §2.3). 이 컨트롤러는 id·motions·outfits·sets·eyes를 쓴다. Eyes는 캐릭터마다 하나이고 모든 의상이 같이 쓰는 눈 텍스처 id(없으면 빈 목록). Motions는 지원하는 움직임(트래킹 먼저). 비었으면 모르는 것으로 보고 둘 다 지원한다고 본다.</summary>
 public sealed record VishamosCharacter(string Id, IReadOnlyList<string> Motions, IReadOnlyList<string> Outfits, IReadOnlyList<VishamosCharacterSet>? Sets = null, IReadOnlyList<string>? Eyes = null, IReadOnlyDictionary<string, IReadOnlyList<string>>? ColorItems = null)
@@ -263,7 +263,11 @@ public static class MessageParser
                     if (GetString(a, "layer") is { Length: > 0 } layer && GetString(a, "state") is { Length: > 0 } state) actions.Add((layer, state));
             var weapon = s.TryGetProperty("weapon", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() : null;
             var allowSub = !(s.TryGetProperty("allow_sub", out var allow) && allow.ValueKind == JsonValueKind.False);
-            sets.Add(new VishamosCharacterSet(setNo, GetString(s, "name"), actions, weapon, GetString(s, "slot"), allowSub));
+            var funcs = new List<int>();   // 없는(옛 Vishamos) 응답은 빈 목록
+            if (s.TryGetProperty("funcs", out var fs) && fs.ValueKind == JsonValueKind.Array)
+                foreach (var f in fs.EnumerateArray())
+                    if (f.ValueKind == JsonValueKind.Number && f.TryGetInt32(out var n) && n is 1 or 2 && !funcs.Contains(n)) funcs.Add(n);
+            sets.Add(new VishamosCharacterSet(setNo, GetString(s, "name"), actions, weapon, GetString(s, "slot"), allowSub, funcs));
         }
         return sets;
     }

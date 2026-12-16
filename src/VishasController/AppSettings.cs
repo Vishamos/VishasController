@@ -136,6 +136,7 @@ public sealed class PresetSetting
     public string? Weapon { get; set; }           // 시작 주무기(명세 10 §1.3c). null은 맨손(값이 없는 기존 프리셋도)
     public string? SubWeapon { get; set; }        // 시작 보조무기. null은 없음
     public bool KeepWeapon { get; set; }          // 무기 "(현재 유지)"(명세 10 §1.3e). 켜지면 Weapon·SubWeapon은 쓰지 않는다. 사용자 선택 값에서는 "들고 있는 무기를 모름"(무기를 보내지 않음)
+    public bool Gesture { get; set; } = true;     // 손동작으로 무기 기능을 쓰는지(명세 10 §1.3f). 값이 없는 기존 프리셋은 켬
     public string ColorPresetId { get; set; } = "";   // 의상 색 프리셋 id(명세 13 §5.2). 비우면 원본. 시냅스 프리셋 의상 칸과 사용자 선택 값에서 쓴다
     /// <summary>키 표(명세 10 §1.4, 11 §2.14). 줄 순서대로 저장한다. null이면 저장된 키가 없는 것(이동 WASD, §1.4b). 옛 파일의 "Game"은 읽어도 쓰지 않는다</summary>
     public List<PresetKey>? Keys { get; set; }
@@ -232,8 +233,13 @@ public sealed class PresetKey
     public const string DoAction = "action";
     public const string DoWeapon = "weapon";
     public const string DoMove = "move";
+    public const string DoWeaponFunc = "weapon_func";   // 무기 기능(명세 11 §2.16)
+    public const string InputGesture = "gesture";       // 손동작 입력(명세 11 §2.18). 무기 기능 줄만, 코드 없이 Shape
+    public const string ShapeFist = "fist";
+    public const string ShapeOpen = "open";
     public const string TypeOnce = "once";
     public const string TypeHold = "hold";
+    public const string TypeToggle = "toggle";   // 무기 기능만
     /// <summary>F13 키 코드. F13∼F24가 감지 키다(명세 11 §2.8)</summary>
     public const int DetectFirst = 124;
     public const int DetectLast = 135;
@@ -251,15 +257,19 @@ public sealed class PresetKey
     public string? SubWeapon { get; set; }
     // 이동: forward | back | left | right
     public string Direction { get; set; } = "";
+    // 무기 기능: Weapon은 무기 id(null 아님), Func는 1·2, 손동작이면 Shape(Code는 쓰지 않음)
+    public int Func { get; set; }
+    public string? Shape { get; set; }
 
     public PresetKey Clone() => (PresetKey)MemberwiseClone();
 
     /// <summary>settings.json에서 읽은 줄이 쓸 수 있는 형식인지</summary>
     public static bool IsValid(PresetKey? k) =>
-        k != null && k.Input is InputKey or InputMouse && k.Do is DoAction or DoWeapon or DoMove
-        && (k.Input == InputKey ? k.Code is >= 0 and <= 255 : k.Code is >= 1 and <= 5)
+        k != null && k.Input is InputKey or InputMouse or InputGesture && k.Do is DoAction or DoWeapon or DoMove or DoWeaponFunc
+        && (k.Input switch { InputKey => k.Code is >= 0 and <= 255, InputMouse => k.Code is >= 1 and <= 5, _ => k.Do == DoWeaponFunc && k.Shape is ShapeFist or ShapeOpen })
         && (k.Do != DoMove || (k.Input == InputKey && Directions.Contains(k.Direction)))
-        && (k.Do != DoAction || (k.Type is TypeOnce or TypeHold && k.Layer != null && k.State != null));
+        && (k.Do != DoAction || (k.Type is TypeOnce or TypeHold && k.Layer != null && k.State != null))
+        && (k.Do != DoWeaponFunc || (!string.IsNullOrEmpty(k.Weapon) && k.Func is 1 or 2 && k.Type is TypeOnce or TypeHold or TypeToggle));
 
     /// <summary>새 프리셋의 키: 이동 WASD 네 줄(명세 10 §1.4b)</summary>
     public static List<PresetKey> DefaultKeys() =>
