@@ -16,12 +16,10 @@ public sealed class KeyEditForm : Form
     static readonly string[] DoValues = [PresetKey.DoMove, PresetKey.DoAction, PresetKey.DoWeapon, PresetKey.DoWeaponFunc];
     static readonly string[] ShapeNames = ["주먹", "손 펴기"];
     static readonly string[] ShapeValues = [PresetKey.ShapeFist, PresetKey.ShapeOpen];
-    static readonly string[] FuncHowNames = ["누르는 동안", "켜고 끄기", "한 번"];
-    static readonly string[] FuncHowValues = [PresetKey.TypeHold, PresetKey.TypeToggle, PresetKey.TypeOnce];
     static readonly string[] DirNames = ["앞", "뒤", "왼쪽", "오른쪽"];
     static readonly Color SelectedBack = Color.FromArgb(214, 232, 255);
 
-    /// <summary>내용 칸 항목. 동작은 A=레이어·B=상태, 무기는 A=주무기·B=보조무기(null은 맨손·없음), 이동은 A=방향, 무기 기능은 A=무기 id·B=기능 번호</summary>
+    /// <summary>내용 칸 항목. 동작은 A=레이어·B=상태, 무기는 A=주무기·B=보조무기(null은 맨손·없음), 이동은 A=방향, 무기 기능은 A=기능 번호</summary>
     sealed record WhatItem(string Text, string? A, string? B)
     {
         public override string ToString() => Text;
@@ -33,8 +31,6 @@ public sealed class KeyEditForm : Form
     readonly bool _hasInfo;   // 캐릭터 목록을 받았는지. 아니면 동작·무기 목록에는 저장된 값만 있다(§2.6)
     readonly List<WhatItem> _actionItems;
     readonly List<WhatItem> _weaponItems;
-    readonly List<WhatItem> _funcItems;
-    readonly Dictionary<string, string> _weaponNames;   // 무기 id → 이름(무기 기능 내용 글자)
     readonly List<PresetKey> _stored;
     readonly Func<List<PresetKey>, bool> _save;
     readonly IReadOnlyDictionary<int, string> _detectNames;
@@ -64,9 +60,6 @@ public sealed class KeyEditForm : Form
         _stored = preset.KeysOrDefault();
         _actionItems = (info?.Sets ?? []).SelectMany(s => s.Actions).Distinct().Select(a => ActionItem(a.Layer, a.State)).ToList();
         _weaponItems = WeaponCombos.Build(info).Select(c => new WhatItem(c.Text, c.Weapon, c.SubWeapon)).ToList();
-        _weaponNames = new();
-        foreach (var set in info?.Sets ?? []) if (set.Weapon != null && set.Name != "") _weaponNames.TryAdd(set.Weapon, set.Name);
-        _funcItems = WeaponCombos.FuncSets(info).SelectMany(set => set.Funcs!.Select(f => FuncItem(set.Weapon!, f))).ToList();
 
         Text = $"키 편집 — {preset.Name} ({preset.Character})";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -174,14 +167,13 @@ public sealed class KeyEditForm : Form
     static WhatItem WeaponItem(string? weapon, string? sub) =>
         new((weapon ?? "맨손") + (sub != null ? $" + {sub}" : ""), weapon, sub);
 
-    WhatItem FuncItem(string weapon, int func) =>
-        new($"{(_weaponNames.TryGetValue(weapon, out var name) ? name : weapon)} / 기능 {func}", weapon, func.ToString());
+    static WhatItem FuncItem(int func) => new($"기능 {func}", func.ToString(), null);
 
     WhatItem? ItemOf(PresetKey k) => k.Do switch
     {
         PresetKey.DoAction => ActionItem(k.Layer, k.State),
         PresetKey.DoWeapon => WeaponItem(k.Weapon, k.SubWeapon),
-        PresetKey.DoWeaponFunc => FuncItem(k.Weapon ?? "", k.Func),
+        PresetKey.DoWeaponFunc => FuncItem(k.Func),
         _ => Array.IndexOf(PresetKey.Directions, k.Direction) is var i and >= 0 ? new WhatItem(DirNames[i], k.Direction, null) : null,
     };
 
@@ -192,7 +184,7 @@ public sealed class KeyEditForm : Form
         {
             PresetKey.DoAction => new List<WhatItem>(_actionItems),
             PresetKey.DoWeapon => new List<WhatItem>(_weaponItems),
-            PresetKey.DoWeaponFunc => new List<WhatItem>(_funcItems),
+            PresetKey.DoWeaponFunc => Enumerable.Range(1, PresetKey.FuncMax).Select(FuncItem).ToList(),   // 항상 모두 보인다(§2.17)
             _ => DirNames.Select((n, i) => new WhatItem(n, PresetKey.Directions[i], null)).ToList(),
         };
         if (kind == PresetKey.DoWeapon && !_hasInfo) items.Add(WeaponItem(null, null));
@@ -335,7 +327,7 @@ public sealed class KeyEditForm : Form
             _detect.SelectedIndex = isDetect ? k.Code - PresetKey.DetectFirst : 0;
             FillWhat(k.Code == NoCode ? null : k);   // 새 줄은 내용을 비워 둔다
             UpdateInput();
-            UpdateDo(k.Do == PresetKey.DoAction ? (k.Type == PresetKey.TypeHold ? 1 : 0) : Math.Max(0, Array.IndexOf(FuncHowValues, k.Type)));
+            UpdateDo(k.Type == PresetKey.TypeHold ? 1 : 0);
             UpdateKeyText();
 
             _input.SelectedIndexChanged += (_, _) => UpdateInput();
@@ -400,13 +392,12 @@ public sealed class KeyEditForm : Form
         }
 
         /// <summary>
-        /// 방식은 동작·무기 기능일 때만 고른다(무기·이동은 빈칸으로 비활성, §2.9). 동작은 한 번/누르는 동안, 무기 기능은 누르는 동안/켜고 끄기/한 번(§2.19).
+        /// 방식은 동작일 때만 고른다(무기·무기 기능·이동은 빈칸으로 비활성, §2.9, §2.19).
         /// 손동작 입력은 트래킹의 무기 기능 줄에서만 고를 수 있어, 다른 할 일로 바꾸면 입력을 키로 되돌린다(§2.18). how는 고를 방식 번호
         /// </summary>
         void UpdateDo(int how)
         {
-            var func = Kind == PresetKey.DoWeaponFunc;
-            var gestureOk = func && _form._tracking;
+            var gestureOk = Kind == PresetKey.DoWeaponFunc && _form._tracking;
             if (!gestureOk && _input.Items.Count > 3)
             {
                 if (_input.SelectedIndex == 3)
@@ -419,12 +410,8 @@ public sealed class KeyEditForm : Form
             }
             else if (gestureOk && _input.Items.Count == 3) _input.Items.Add("손동작");
 
-            var action = Kind == PresetKey.DoAction;
-            _how.Items.Clear();
-            _how.Enabled = action || func;
-            if (!_how.Enabled) return;
-            _how.Items.AddRange(action ? ["한 번", "누르는 동안"] : FuncHowNames);
-            _how.SelectedIndex = how;
+            _how.Enabled = Kind == PresetKey.DoAction;
+            _how.SelectedIndex = _how.Enabled ? how : -1;
         }
 
         /// <summary>저장 전 검사(§2.11). 문제가 없으면 null, 있으면 "<칸>을 넣으세요" 꼴의 안내</summary>
@@ -461,9 +448,7 @@ public sealed class KeyEditForm : Form
                     k.SubWeapon = what?.B;
                     break;
                 case PresetKey.DoWeaponFunc:
-                    k.Weapon = what?.A;
-                    k.Func = int.TryParse(what?.B, out var func) ? func : 0;
-                    k.Type = FuncHowValues[Math.Max(0, _how.SelectedIndex)];
+                    k.Func = int.TryParse(what?.A, out var func) ? func : 0;
                     break;
                 default:
                     k.Direction = what?.A ?? "";

@@ -65,7 +65,7 @@ public sealed class AppSettings
                 s.Obs ??= new();
                 s.Presets = s.Presets?.Where(p => p != null).ToList() ?? new();
                 foreach (var p in s.Presets) p.Motion = VishamosMotion.Normalize(p.Motion);
-                foreach (var p in s.Presets) p.Keys = p.Keys?.Where(PresetKey.IsValid).ToList();   // 깨진 키 줄은 버린다(명세 10 §1.4)
+                foreach (var p in s.Presets) p.Keys = PresetKey.Normalize(p.Keys);   // 깨진 키 줄은 버린다(명세 10 §1.4)
                 s.Obs.Scenes = s.Obs.Scenes?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value) ?? new();
                 if (string.IsNullOrWhiteSpace(s.Obs.Url) || !TryParseServerUrl(s.Obs.Url, out _)) s.Obs.Url = ObsSettings.DefaultUrl;
                 s.Obs.MicInputUuid ??= "";
@@ -239,7 +239,6 @@ public sealed class PresetKey
     public const string ShapeOpen = "open";
     public const string TypeOnce = "once";
     public const string TypeHold = "hold";
-    public const string TypeToggle = "toggle";   // 무기 기능만
     /// <summary>F13 키 코드. F13∼F24가 감지 키다(명세 11 §2.8)</summary>
     public const int DetectFirst = 124;
     public const int DetectLast = 135;
@@ -257,7 +256,8 @@ public sealed class PresetKey
     public string? SubWeapon { get; set; }
     // 이동: forward | back | left | right
     public string Direction { get; set; } = "";
-    // 무기 기능: Weapon은 무기 id(null 아님), Func는 1·2, 손동작이면 Shape(Code는 쓰지 않음)
+    // 무기 기능: Func는 1∼FuncMax, 손동작이면 Shape(Code는 쓰지 않음). 무기와 방식은 정하지 않는다(명세 11 §2.16, §2.19)
+    public const int FuncMax = 3;
     public int Func { get; set; }
     public string? Shape { get; set; }
 
@@ -269,7 +269,30 @@ public sealed class PresetKey
         && (k.Input switch { InputKey => k.Code is >= 0 and <= 255, InputMouse => k.Code is >= 1 and <= 5, _ => k.Do == DoWeaponFunc && k.Shape is ShapeFist or ShapeOpen })
         && (k.Do != DoMove || (k.Input == InputKey && Directions.Contains(k.Direction)))
         && (k.Do != DoAction || (k.Type is TypeOnce or TypeHold && k.Layer != null && k.State != null))
-        && (k.Do != DoWeaponFunc || (!string.IsNullOrEmpty(k.Weapon) && k.Func is 1 or 2 && k.Type is TypeOnce or TypeHold or TypeToggle));
+        && (k.Do != DoWeaponFunc || k.Func is >= 1 and <= FuncMax);
+
+    /// <summary>settings.json에서 읽은 키 표 정리: 깨진 줄을 버리고, 옛 무기 기능 줄의 무기·방식을 버린 뒤 똑같아진 줄은 첫 줄만 남긴다(명세 11 §2.19a)</summary>
+    public static List<PresetKey>? Normalize(List<PresetKey>? keys)
+    {
+        if (keys == null) return null;
+        var result = new List<PresetKey>();
+        var funcs = new HashSet<(int, string, int, string?)>();
+        foreach (var k in keys.Where(IsValid))
+        {
+            if (k.Do == DoWeaponFunc)
+            {
+                k.Weapon = null;
+                k.Type = TypeOnce;
+                if (!funcs.Add(k.FuncInput())) continue;
+            }
+            result.Add(k);
+        }
+        return result;
+    }
+
+    /// <summary>무기 기능 줄이 같은지 보는 값: 기능 번호와 입력(손동작은 모양, 그 밖은 코드)</summary>
+    public (int Func, string Input, int Code, string? Shape) FuncInput() =>
+        Input == InputGesture ? (Func, Input, 0, Shape) : (Func, Input, Code, null);
 
     /// <summary>새 프리셋의 키: 이동 WASD 네 줄(명세 10 §1.4b)</summary>
     public static List<PresetKey> DefaultKeys() =>

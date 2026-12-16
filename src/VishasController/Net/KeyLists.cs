@@ -23,10 +23,10 @@ public static class KeyLists
         {
             ["input"] = k.Input, ["code"] = k.Code, ["weapon"] = k.Weapon, ["sub_weapon"] = k.SubWeapon,
         }).ToArray());
-        // 무기 기능은 두 움직임 모두 보낸다(빈 목록도, 명세 11 §2.20). 손동작 줄은 code 없이 shape
-        data["weapon_func_keys"] = new JsonArray(list.Where(k => k.Do == PresetKey.DoWeaponFunc).Select(k =>
+        // 무기 기능은 두 움직임 모두 보낸다(빈 목록도, 명세 11 §2.20). 손동작 줄은 code 없이 shape. 같은 항목은 한 번만
+        data["weapon_func_keys"] = new JsonArray(list.Where(k => k.Do == PresetKey.DoWeaponFunc).DistinctBy(k => k.FuncInput()).Select(k =>
         {
-            var o = new JsonObject { ["weapon"] = k.Weapon, ["func"] = k.Func, ["type"] = k.Type, ["input"] = k.Input };
+            var o = new JsonObject { ["func"] = k.Func, ["input"] = k.Input };
             if (k.Input == PresetKey.InputGesture) o["shape"] = k.Shape;
             else o["code"] = k.Code;
             return (JsonNode)o;
@@ -63,11 +63,6 @@ public static class WeaponCombos
     /// <summary>보조무기 후보: slot이 sub·both. name이 ""이거나 weapon이 null인 항목은 뺀다. 같은 weapon은 첫 항목만</summary>
     public static IReadOnlyList<VishamosCharacterSet> SubSets(VishamosCharacter? c) =>
         FirstPerWeapon((c?.Sets ?? []).Where(s => s.Name != "" && s.Weapon != null && s.Slot is "sub" or "both"));
-
-    /// <summary>무기 기능 후보: weapon이 있고 funcs가 있는 구성. 같은 weapon은 첫 항목만(명세 11 §2.17)</summary>
-    public static IReadOnlyList<VishamosCharacterSet> FuncSets(VishamosCharacter? c) =>
-        FirstPerWeapon((c?.Sets ?? []).Where(s => s.Weapon != null && s.Name != ""))
-            .Where(s => s.Funcs is { Count: > 0 }).ToList();
 
     static IReadOnlyList<VishamosCharacterSet> FirstPerWeapon(IEnumerable<VishamosCharacterSet> sets)
     {
