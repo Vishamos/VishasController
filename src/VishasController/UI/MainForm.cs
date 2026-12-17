@@ -100,6 +100,8 @@ public sealed class MainForm : Form
     public event Action<string, string, string>? VishamosColorPresetEditRequested;   // 의상 탭 ⚙️·"+ 색 프리셋 추가": 색 프리셋 id("" = 새로), 캐릭터 id, 의상 id(명세 13 §2.1)
     public event Action<string>? VishamosSpaceChosen;  // 공간 목록에서 ▶를 눌렀을 때(명세 12 §2.3)
     public event Action? PoseRangeChanged;   // 위치 창에서 슬라이더 범위를 고쳤을 때(명세 12 §2.4b)
+    public event Action<string, string>? VishamosSpacePresetChosen;   // 공간 설정 팝업에서 프리셋을 골랐을 때(공간 id, 공간 프리셋 id. ""은 원본, 명세 12 §5.3a)
+    public event Action? VishamosSpaceImagesRequested;   // 공간 설정 팝업을 열거나 ⟳를 눌러 배경 그림 목록이 필요할 때(명세 12 §5.3f)
 
     /// <param name="window">저장된 창 위치·크기(명세 03 §1.2a)</param>
     /// <param name="saveWindow">window를 바꾼 뒤 settings.json에 저장하는 동작</param>
@@ -151,6 +153,8 @@ public sealed class MainForm : Form
         _vishamos.Space.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
         _vishamos.Space.SpaceChosen += id => VishamosSpaceChosen?.Invoke(id);
         _vishamos.Space.PoseRangeChanged += () => PoseRangeChanged?.Invoke();
+        _vishamos.Space.SpacePresetChosen += (space, preset) => VishamosSpacePresetChosen?.Invoke(space, preset);
+        _vishamos.Space.SpaceImagesRequested += () => VishamosSpaceImagesRequested?.Invoke();
         _vishamos.Settings.SettingsClicked += () => ModuleSettingsRequested?.Invoke(Module.Vishamos);
         _vishamos.Settings.RunClicked += () => VishamosRunRequested?.Invoke();
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
@@ -354,6 +358,15 @@ public sealed class MainForm : Form
 
     /// <summary>Vishamos 공간 목록(연결이 없어 비웠으면 null)을 비샤모스 › 공간에 알린다(명세 12 §2.2).</summary>
     public void SetVishamosSpaces(IReadOnlyList<VishamosSpace>? spaces) => _vishamos.Space.SetSpaces(spaces);
+
+    /// <summary>공간 프리셋 목록(명세 12 §5)을 비샤모스 › 공간에 알린다.</summary>
+    public void SetSpacePresetBook(SpacePresetBook book) => _vishamos.Space.SetBook(book);
+
+    /// <summary>배경 그림 목록(연결이 없어 비웠으면 null)을 공간 설정 팝업에 알린다(명세 12 §5.3f).</summary>
+    public void SetSpaceImages(IReadOnlyList<string>? images) => _vishamos.Space.SetImages(images);
+
+    /// <summary>공간 프리셋이 바뀌어 공간 목록 줄의 이름을 다시 맞춘다(명세 12 §5.2b).</summary>
+    public void RefreshVishamosSpaces() => _vishamos.Space.RefreshList();
 
     /// <summary>Vishamos 캐릭터 목록(연결이 없어 비웠으면 null)을 비샤모스 › 캐릭터에 알린다(명세 11 §1.2).</summary>
     public void SetVishamosCharacters(IReadOnlyList<VishamosCharacter>? characters)

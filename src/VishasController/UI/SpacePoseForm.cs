@@ -4,13 +4,13 @@ using VishasController.Net;
 namespace VishasController.UI;
 
 /// <summary>
-/// 공간 위치 창(모달, 명세 12 §2.4a): 지금 공간 안 캐릭터 위치(x·y·z·yaw)를 조정한다. 값은 바꾸면 바로 보낸다(확인·취소 없음).
+/// 공간 설정 창(모달, 명세 12 §2.4a). 수정할 수 있는 면이 없는 공간용(면이 있는 공간은 SpaceSettingsForm): 지금 공간 안 캐릭터 위치(x·y·z·yaw)를 조정한다. 값은 바꾸면 바로 보낸다(확인·취소 없음).
 /// 닫을 때(닫기·Esc·X) 입력 중인 값과 기다리는 값을 확정해 보낸다. 연결이 끊겨 닫을 때는 보내지 않는다.
 /// </summary>
 public sealed class SpacePoseForm : Form
 {
     /// <summary>직접 입력 중인 값을 확정하는 숫자 칸(닫을 때 쓴다)</summary>
-    class CommitBox : NumericUpDown
+    internal class CommitBox : NumericUpDown
     {
         public void Commit()
         {
@@ -19,7 +19,7 @@ public sealed class SpacePoseForm : Form
     }
 
     /// <summary>yaw 칸: 끝에서 ▲▼를 누르면 반대쪽으로 넘어간다(180에서 ▲ → −175, 명세 12 §2.4)</summary>
-    sealed class WrapNumericUpDown : CommitBox
+    internal sealed class WrapNumericUpDown : CommitBox
     {
         public override void UpButton()
         {
@@ -35,7 +35,7 @@ public sealed class SpacePoseForm : Form
     }
 
     /// <summary>슬라이더. TrackBar는 정수만 다루므로 값 ÷ 한 칸(step)으로 바꿔 쓴다</summary>
-    sealed class PoseSlider : TrackBar
+    internal sealed class PoseSlider : TrackBar
     {
         readonly decimal _step;
 
@@ -96,7 +96,7 @@ public sealed class SpacePoseForm : Form
     {
         _spaceId = spaceId;
         _send = send;
-        Text = $"위치 — {spaceId}";
+        Text = $"공간 설정 — {spaceId}";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = false;
@@ -198,7 +198,7 @@ public sealed class SpacePoseForm : Form
     }
 
     /// <summary>슬라이더를 칸 값에 맞추고, 값이 슬라이더 범위 밖이면 칸을 빨갛게 표시한다(§2.4b)</summary>
-    static void ShowOnSlider(PoseSlider slider, CommitBox box)
+    internal static void ShowOnSlider(PoseSlider slider, CommitBox box)
     {
         slider.MoveTo(box.Value);
         var inside = slider.Contains(box.Value);

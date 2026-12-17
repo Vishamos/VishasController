@@ -27,6 +27,10 @@ public sealed class AppSettings
     public List<PresetSetting> Presets { get; set; } = new();   // 프리셋 목록(명세 10 §3.4a)
     public PoseRangeSettings PoseRange { get; set; } = new();   // 공간 위치 창의 슬라이더 범위(명세 12 §2.4b)
     public List<ColorPreset> ColorPresets { get; set; } = new();   // 의상 색 프리셋 목록(명세 13 §5.1). 저장된 순서대로 보인다
+    public List<SpacePreset> SpacePresets { get; set; } = new();   // 공간 프리셋 목록(명세 12 §5.1c, §5.6)
+    public Dictionary<string, SpacePoseSetting> SpaceOrigins { get; set; } = new();   // 공간 id → 원본 위치(명세 12 §5.1d)
+    public Dictionary<string, string> SpaceLast { get; set; } = new();   // 공간 id → 마지막에 쓴 공간 프리셋 id. 없으면 원본(명세 12 §5.1e)
+    public FaceRangeSettings FaceRange { get; set; } = new();   // 배경 면 슬라이더 범위(명세 12 §5.2g)
     public WindowSettings Window { get; set; } = new();            // 컨트롤 창의 위치·크기와 채팅|방송 정보 경계(명세 03 §1.2a, 14 §1.1a). 옛 파일에 없으면 기본값
 
     static readonly string Dir = Path.Combine(
@@ -79,6 +83,15 @@ public sealed class AppSettings
                 s.PoseRange.Normalize();
                 s.ColorPresets = s.ColorPresets?.Where(c => c != null).ToList() ?? new();
                 foreach (var c in s.ColorPresets) c.Normalize();
+                s.SpacePresets = s.SpacePresets?.Where(p => p != null).ToList() ?? new();
+                foreach (var p in s.SpacePresets) p.Normalize();
+                s.SpacePresets.RemoveAll(p => p.Space == "");
+                s.SpaceOrigins = s.SpaceOrigins?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value) ?? new();
+                foreach (var o in s.SpaceOrigins.Values) o.Normalize();
+                s.SpaceLast = s.SpaceLast?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value) ?? new();
+                s.FaceRange ??= new();
+                s.FaceRange.Normalize();
+                foreach (var p in s.Presets) p.SpacePresetId ??= "";
                 s.Vishamos.Path ??= "";   // "Path": null이면 Refresh마다 예외가 나지 않게
                 return s;
             }
@@ -132,6 +145,7 @@ public sealed class PresetSetting
     public string Motion { get; set; } = VishamosMotion.Tracking;   // 움직임 "tracking"|"animator"(명세 10 §1.3b). 없거나 틀리면 트래킹
     public string Outfit { get; set; } = "";      // 비우면 의상을 바꾸지 않음
     public string Space { get; set; } = "";       // Vishamos 공간 id(명세 10 §1.6). 비우면 공간을 바꾸지 않음
+    public string SpacePresetId { get; set; } = "";   // 공간 프리셋 id(명세 12 §5.5a). 비우면 그 공간의 원본. Space가 비었으면 쓰지 않는다
     public bool Start { get; set; }               // "시작 시"(명세 10 §2.2). 프리셋 중 하나만 true
     public bool Last { get; set; }                // 마지막으로 적용한 프리셋(명세 10 §2.2b). 프리셋 중 하나만 true
     public string? Weapon { get; set; }           // 시작 주무기(명세 10 §1.3c). null은 맨손(값이 없는 기존 프리셋도)

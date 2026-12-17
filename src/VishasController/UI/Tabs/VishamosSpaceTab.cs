@@ -21,7 +21,10 @@ public sealed class VishamosSpaceTab : UserControl
     VishamosConfig? _config;   // 지금 연결에서 받은 마지막 config.get 답. 연결이 없어지면 null(§2.7)
     IReadOnlyList<VishamosSpace>? _spaces;
     string? _listKey;   // 지금 그려진 목록의 내용 요약. 같으면 다시 그리지 않는다(§2.2a)
-    SpacePoseForm? _poseForm;   // 열려 있는 위치 창(모달)
+    SpacePoseForm? _poseForm;   // 열려 있는 위치 창(모달). 수정할 수 있는 면이 없는 공간
+    SpaceSettingsForm? _spaceForm;   // 열려 있는 공간 설정 팝업(모달). 수정할 수 있는 면이 있는 공간(명세 12 §5.2)
+    SpacePresetBook? _book;
+    IReadOnlyList<string>? _images;   // 배경 그림 목록(명세 12 §5.3f)
     PoseRangeSettings _poseRange = new();   // 위치 창 슬라이더 범위. 설정의 객체를 그대로 받아 창이 고친다
 
     /// <summary>config.get을 보내 달라는 요청(탭이 보일 때, 연결이 생길 때, ⟳)</summary>
@@ -35,6 +38,12 @@ public sealed class VishamosSpaceTab : UserControl
 
     /// <summary>위치 창에서 슬라이더 범위를 고치고 닫았을 때(설정 저장 요청, §2.4b)</summary>
     public event Action? PoseRangeChanged;
+
+    /// <summary>공간 설정 팝업에서 프리셋을 골랐을 때. 인자는 공간 id, 공간 프리셋 id(""은 원본, §5.3a)</summary>
+    public event Action<string, string>? SpacePresetChosen;
+
+    /// <summary>공간 설정 팝업을 열 때와 ⟳를 눌렀을 때 배경 그림 목록을 요청한다(§5.3f)</summary>
+    public event Action? SpaceImagesRequested;
 
     public VishamosSpaceTab()
     {
@@ -69,6 +78,19 @@ public sealed class VishamosSpaceTab : UserControl
     /// <summary>위치 창이 쓰고 고칠 슬라이더 범위(설정 객체)를 정한다(§2.4b)</summary>
     public void SetPoseRange(PoseRangeSettings range) => _poseRange = range;
 
+    /// <summary>공간 프리셋 목록(§5). 줄에 지금 쓰는 프리셋 이름을 붙이고 공간 설정 팝업이 쓴다</summary>
+    public void SetBook(SpacePresetBook book) => _book = book;
+
+    /// <summary>배경 그림 목록(연결이 없어 비웠으면 null). 열려 있는 팝업에도 알린다(§5.3f)</summary>
+    public void SetImages(IReadOnlyList<string>? images)
+    {
+        _images = images;
+        if (images != null) _spaceForm?.SetImages(images);
+    }
+
+    /// <summary>공간 프리셋 이름이 바뀌었을 때 목록 줄을 다시 맞춘다(§5.2b)</summary>
+    public void RefreshList() => UpdateView();
+
     /// <summary>서버가 알려 준 11의 연결 상태. 연결이 없다가 생기면 보이는 동안 다시 읽고(§2.8 ②), 없어지면 받은 답을 잊는다(§2.7)</summary>
     public void SetLink(VishamosLink link)
     {
@@ -79,6 +101,7 @@ public sealed class VishamosSpaceTab : UserControl
         {
             _config = null;
             _poseForm?.CloseWithoutSending();   // 연결이 끊기면 위치 창을 닫고 보내지 않는다(§2.4a)
+            _spaceForm?.CloseWithoutSending();   // 공간 설정 팝업도 같다(§5.3i)
         }
         UpdateView();
         if (!wasConnected && IsConnected && Visible) Reload();
@@ -90,6 +113,7 @@ public sealed class VishamosSpaceTab : UserControl
         _config = config;
         UpdateView();
         _poseForm?.ApplyConfig(config);
+        _spaceForm?.ApplyConfig(config);
     }
 
     /// <summary>spaces.get 답(연결이 없어 비웠으면 null). 공간 목록을 맞춘다(§2.2)</summary>
@@ -115,7 +139,8 @@ public sealed class VishamosSpaceTab : UserControl
     {
         var ids = _spaces?.Select(s => s.Id).ToList();
         bool poseEnabled = config?.SpacePose != null;
-        var key = $"{enabled}|{poseEnabled}|{config?.Space}|{(ids == null ? "-" : string.Join("\n", ids))}";
+        // 지금 쓰는 공간 프리셋 이름이 줄에 붙으므로 키에도 넣는다(§5.2b)
+        var key = $"{enabled}|{poseEnabled}|{config?.Space}|{(ids == null ? "-" : string.Join("\n", ids.Select(i => $"{i}:{_book?.Current(i)?.Name}")))}";
         if (key == _listKey) return;
         _listKey = key;
 
@@ -149,12 +174,20 @@ public sealed class VishamosSpaceTab : UserControl
             if (id != null) SpaceChosen?.Invoke(id);
         };
         row.Controls.Add(go, 0, 0);
-        row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 1, 0);
+        if (id != null && _book?.Current(id) is { } used)
+        {
+            // 지금 쓰는 것이 공간 프리셋이면 이름을 흐린 글자로 붙인다(§5.2b)
+            var name = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, AutoSize = true };
+            name.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, AutoSize = true, Margin = new Padding(0, 6, 0, 0) });
+            name.Controls.Add(new Label { Text = $" · {used.Name}", Font = _rowFont, UseMnemonic = false, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 6, 0, 0) });
+            row.Controls.Add(name, 1, 0);
+        }
+        else row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 1, 0);
         if (current && config?.SpacePose != null)
         {
             // 지금 공간 줄에만 ⚙ 위치 창(§2.4a). 프리셋 탭 ⚙ 버튼과 같은 글자·크기
             var pose = new Button { Text = "⚙️", Size = new Size(SquareSize, SquareSize) };
-            _tip.SetToolTip(pose, "위치");
+            _tip.SetToolTip(pose, "공간 설정");
             pose.Click += (_, _) => OpenPoseForm(id!);
             row.Controls.Add(pose, 2, 0);
         }
@@ -167,10 +200,27 @@ public sealed class VishamosSpaceTab : UserControl
     {
         if (_poseForm != null || _config?.SpacePose == null || !IsConnected) return;
         var owner = FindForm();
+        if (_book != null && _spaces?.FirstOrDefault(s => s.Id == spaceId) is { Editable: true } info)
+        {
+            OpenSpaceForm(owner, info);
+            return;
+        }
         using var form = new SpacePoseForm(spaceId, _config, _poseRange, json => SetRequested?.Invoke(json), () => PoseRangeChanged?.Invoke());
         _poseForm = form;
         try { form.ShowDialog(owner); }
         finally { _poseForm = null; }
+    }
+
+    /// <summary>수정할 수 있는 면이 있는 공간의 설정 팝업(§5.2). 닫은 뒤에도 버튼·줄은 만지지 않는다</summary>
+    void OpenSpaceForm(Form? owner, VishamosSpace space)
+    {
+        SpaceImagesRequested?.Invoke();
+        using var form = new SpaceSettingsForm(space.Id, space.Faces!, _config!, _poseRange, _book!, _images, json => SetRequested?.Invoke(json),
+            presetId => SpacePresetChosen?.Invoke(space.Id, presetId), () => SpaceImagesRequested?.Invoke());
+        _spaceForm = form;
+        try { form.ShowDialog(owner); }
+        finally { _spaceForm = null; }
+        UpdateView();   // 지금 쓰는 프리셋 이름이 바뀌었을 수 있다
     }
 
     void UpdateView()

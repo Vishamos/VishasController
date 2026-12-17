@@ -26,16 +26,25 @@ public sealed class VishamosControl : IModuleControl
 
     int _charactersRequestId;   // 요청마다 올려서 오래된 "답 없음" 확인을 버린다
     int _spacesRequestId;
+    int _imagesRequestId;
+    int _imagesAnswers;   // 받은 그림 목록 답 수. 5초 안에 늘지 않았으면 답 없음으로 로그를 남긴다
     (string Character, string Motion)? _sentBody;   // 이번 11 연결에서 마지막으로 보낸 캐릭터와 움직임. 이것과 같으면 Vishamos가 무기를 되돌리지 않는다(명세 10 §1.3e)
     (string Character, string Motion)? _pendingSwitch;   // 목록에서 전환을 보낸 캐릭터와 움직임. 그 config.get 답의 outfit으로 선택 값 의상을 맞춘다(명세 11 §1.2b)
 
     /// <summary>프리셋 목록 표시를 다시 맞춰야 할 때</summary>
     public event Action? Changed;
 
-    public VishamosControl(MainForm mainForm, SynapseControl synapse, Action markSent, Action resendDetect, List<ColorPreset> colorPresets, List<PresetSetting> presets, Action saveSettings)
+    public VishamosControl(MainForm mainForm, SynapseControl synapse, Action markSent, Action resendDetect, List<ColorPreset> colorPresets, List<PresetSetting> presets, Action saveSettings, SpacePresetBook spaceBook)
     {
         _presets = presets;
         _mainForm = mainForm;
+        Book = spaceBook;
+        Book.Changed += () =>
+        {
+            _mainForm.RefreshVishamosSpaces();
+            Changed?.Invoke();   // 시냅스 프리셋 줄의 공간 글자
+        };
+        _mainForm.SetSpacePresetBook(spaceBook);
         _synapse = synapse;
         _linkedClient = () => synapse.LinkedClient(SynapseClient.VishamosSignature);
         _markSent = markSent;
@@ -136,19 +145,30 @@ public sealed class VishamosControl : IModuleControl
     /// <summary>쓰는 움직임(명세 10 §1.3b). 보내기·키 편집·키 저장이 모두 이것을 쓴다</summary>
     public string EffectiveMotion(PresetSetting p) => VishamosMotion.Effective(p.Motion, Characters?.FirstOrDefault(c => c.Id == p.Character));
 
-    /// <summary>공간 목록에서 ▶를 눌렀다: 확인 없이 space만 보내고 선택 값의 공간을 바꾼다. 프리셋은 고치지 않는다. 감지 상태는 다시 보내지 않는다.
+    /// <summary>공간 프리셋 목록과 공간별 원본 위치·마지막에 쓴 것(명세 12 §5)</summary>
+    public SpacePresetBook Book { get; }
+
+    /// <summary>Vishamos 배경 그림 목록(명세 12 §5.3f). 메모리에만 두고, 연결이 끊기면 비운다</summary>
+    public IReadOnlyList<string>? SpaceImages { get; private set; }
+
+    /// <summary>공간 목록에서 ▶를 눌렀거나 공간 설정 팝업에서 프리셋을 골랐다: 확인 없이 space(편집할 수 있는 공간이면 면·위치도, 명세 12 §5.4a)만 보내고
+    /// 선택 값의 공간을 바꾼다. presetId가 있으면(""은 원본) 그 공간에서 쓰는 것을 먼저 바꾼다. 시냅스 프리셋은 고치지 않는다. 감지 상태는 다시 보내지 않는다.
     /// 위치 창이 열려 있으면 ▶를 누를 수 없고 창을 닫을 때 위치를 보내므로 여기서는 space만 보낸다(명세 12 §2.3)</summary>
-    public async Task ChooseSpaceAsync(string id)
+    public async Task ChooseSpaceAsync(string id, string? presetId = null)
     {
         try
         {
             var client = _linkedClient();
             if (client == null) return;
+            if (presetId != null) Book.SetCurrent(id, presetId);
             Selection ??= new PresetSetting { KeepWeapon = true };
             Selection.Space = id;
+            Selection.SpacePresetId = Book.Current(id)?.Id ?? "";
             Changed?.Invoke();
             _markSent();
-            if (!await client.SetVishamosConfigAsync(new JsonObject { ["space"] = id }.ToJsonString()))
+            var data = new JsonObject();
+            Book.AddSpaceTo(data, id, Spaces);
+            if (!await client.SetVishamosConfigAsync(data.ToJsonString()))
                 _mainForm.AddLog(Module.Vishamos, "공간 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"공간 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
@@ -311,7 +331,7 @@ public sealed class VishamosControl : IModuleControl
             }
             _sentBody = body;
         }
-        if (s.Space != "") data["space"] = s.Space;
+        if (s.Space != "") Book.AddSpaceTo(data, s.Space, Spaces);   // 편집할 수 있는 공간이면 면·위치도(명세 12 §5.4a)
         _markSent();
         if (!await client.SetVishamosConfigAsync(data.ToJsonString()))
         {
@@ -352,6 +372,30 @@ public sealed class VishamosControl : IModuleControl
         await Task.Delay(TimeSpan.FromSeconds(5));
         if (id == _spacesRequestId && Spaces == null && _linkedClient() != null)
             _mainForm.AddLog(Module.Vishamos, "공간 목록 답이 없음", LogLevel.Warn);
+    }
+
+    /// <summary>space_images.get을 보내고, 5초 안에 답이 없으면 로그 탭에 남긴다(이전 목록은 유지, 명세 12 §5.3f)</summary>
+    public async Task RequestSpaceImagesAsync()
+    {
+        var id = ++_imagesRequestId;
+        var answers = _imagesAnswers;
+        _markSent();
+        var client = _linkedClient();
+        if (client == null || !await client.RequestVishamosSpaceImagesAsync())
+        {
+            _mainForm.AddLog(Module.Vishamos, "배경 그림 목록을 요청하지 못함", LogLevel.Warn);
+            return;
+        }
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        if (id == _imagesRequestId && answers == _imagesAnswers && _linkedClient() != null)
+            _mainForm.AddLog(Module.Vishamos, "배경 그림 목록 답이 없음", LogLevel.Warn);
+    }
+
+    public void OnSpaceImages(IReadOnlyList<string> list)
+    {
+        _imagesAnswers++;
+        SpaceImages = list;
+        _mainForm.SetSpaceImages(list);
     }
 
     /// <summary>Vishamos config.get 답(config.set 뒤의 답 포함). 비샤모스 ⚙ 창의 칸은 호출한 쪽이 맞춘다</summary>
@@ -402,6 +446,8 @@ public sealed class VishamosControl : IModuleControl
             Changed?.Invoke();
             Spaces = null;
             _mainForm.SetVishamosSpaces(null);
+            SpaceImages = null;
+            _mainForm.SetSpaceImages(null);
             return;
         }
         if (had) return;
@@ -444,6 +490,7 @@ public sealed class VishamosControl : IModuleControl
         client.VishamosConfigReceived += OnConfig;
         client.VishamosCharactersReceived += OnCharacters;
         client.VishamosSpacesReceived += OnSpaces;
+        client.VishamosSpaceImagesReceived += OnSpaceImages;
     }
 
     public void Detach(SynapseClient client)
@@ -452,6 +499,7 @@ public sealed class VishamosControl : IModuleControl
         client.VishamosConfigReceived -= OnConfig;
         client.VishamosCharactersReceived -= OnCharacters;
         client.VishamosSpacesReceived -= OnSpaces;
+        client.VishamosSpaceImagesReceived -= OnSpaceImages;
     }
 
     /// <summary>서버와 끊겨도 여기서는 비우지 않는다. 목록·답은 기기 연결 표에서 11이 없어질 때 OnDevicesChanged가 비운다(지금 동작 그대로)</summary>

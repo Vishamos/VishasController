@@ -65,7 +65,8 @@ public sealed record DeviceLog(LogLevel Level, string Message, DateTimeOffset Ti
 /// </remarks>
 public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeoutSec, bool RootLockedPresent, bool? RootLocked, bool? BodyStats, bool? FrameStats,
     string? Character = null, string? Outfit = null, string? Space = null, VishamosSpacePose? SpacePose = null, string? Motion = null,
-    bool WeaponPresent = false, string? Weapon = null, bool SubWeaponPresent = false, string? SubWeapon = null);
+    bool WeaponPresent = false, string? Weapon = null, bool SubWeaponPresent = false, string? SubWeapon = null,
+    IReadOnlyDictionary<string, SpaceFace>? SpaceFaces = null);
 
 /// <summary>
 /// 바디 config.get 답(Body 규약 §6.2). 키가 없거나 형식이 틀리면 null(그 칸은 비활성, 명세 05 §6.2).
@@ -77,8 +78,11 @@ public sealed record BodyConfig(double? ReconnectSec, double? RegisterTimeoutSec
 /// <summary>config.get 답의 space_pose(규약 §2): 지금 공간 안 캐릭터 위치(미터)와 Y축 회전(도). 네 값이 모두 숫자일 때만 만든다.</summary>
 public sealed record VishamosSpacePose(double X, double Y, double Z, double Yaw);
 
-/// <summary>spaces.get 답의 공간 하나(규약 §2.4). 이 컨트롤러는 id만 쓴다.</summary>
-public sealed record VishamosSpace(string Id);
+/// <summary>spaces.get 답의 공간 하나(규약 §2.4). Faces는 컨트롤러에서 수정할 수 있는 면 id(비면 수정할 수 없는 공간)</summary>
+public sealed record VishamosSpace(string Id, IReadOnlyList<string>? Faces = null)
+{
+    public bool Editable => Faces is { Count: > 0 };
+}
 
 /// <summary>
 /// characters.get 답의 구성(무기) 하나(규약 §2.3). Actions는 그 구성에서 action_keys에 쓸 수 있는 (레이어, 상태).
@@ -205,8 +209,53 @@ public static class MessageParser
         if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("spaces", out var arr) || arr.ValueKind != JsonValueKind.Array) return null;
         var list = new List<VishamosSpace>();
         foreach (var s in arr.EnumerateArray())
-            if (s.ValueKind == JsonValueKind.Object && GetString(s, "id") is { Length: > 0 } id) list.Add(new VishamosSpace(id));
+        {
+            if (s.ValueKind != JsonValueKind.Object || GetString(s, "id") is not { Length: > 0 } id) continue;
+            var faces = new List<string>();
+            if (s.TryGetProperty("faces", out var fa) && fa.ValueKind == JsonValueKind.Array)
+                foreach (var item in fa.EnumerateArray())
+                    if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } face && !faces.Contains(face)) faces.Add(face);
+            list.Add(new VishamosSpace(id, faces));
+        }
         return list;
+    }
+
+    /// <summary>Vishamos에 배경 그림 목록 요청(Vishamos 규약 §2.7, 41 → 기기).</summary>
+    public static string SpaceImagesGetJson(int signature, int to) =>
+        $$"""{"to":{{to}},"from":{{signature}},"type":"space_images.get","data":""}""";
+
+    /// <summary>space_images.get 답(Vishamos 규약 §2.7). 문자열이 아닌 항목은 버린다. images가 배열이 아니면 null.</summary>
+    public static IReadOnlyList<string>? ParseSpaceImages(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("images", out var arr) || arr.ValueKind != JsonValueKind.Array) return null;
+        var list = new List<string>();
+        foreach (var item in arr.EnumerateArray())
+            if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } name) list.Add(name);
+        return list;
+    }
+
+    /// <summary>config.get 답의 space_faces(규약 §2.7). 없는 값은 기본값, 객체가 아닌 면은 버린다. 키가 없으면 null(수정할 수 없는 공간)</summary>
+    static IReadOnlyDictionary<string, SpaceFace>? ParseSpaceFaces(JsonElement data)
+    {
+        if (!data.TryGetProperty("space_faces", out var faces) || faces.ValueKind != JsonValueKind.Object) return null;
+        var result = new Dictionary<string, SpaceFace>();
+        foreach (var entry in faces.EnumerateObject())
+        {
+            var v = entry.Value;
+            if (v.ValueKind != JsonValueKind.Object) continue;
+            double N(string key, double fallback) => v.TryGetProperty(key, out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetDouble(out var d) ? d : fallback;
+            var face = new SpaceFace
+            {
+                On = !(v.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.False),
+                Image = v.TryGetProperty("image", out var im) && im.ValueKind == JsonValueKind.String ? im.GetString() : null,
+                X = N("x", 0), Y = N("y", 0), Z = N("z", 0), Size = N("size", 10),
+                RepeatX = (int)Math.Round(Math.Clamp(N("repeat_x", 1), 1, SpaceFace.RepeatMax)),
+                RepeatY = (int)Math.Round(Math.Clamp(N("repeat_y", 1), 1, SpaceFace.RepeatMax)),
+            };
+            face.Normalize();
+            result[entry.Name] = face;
+        }
+        return result;
     }
 
     /// <summary>characters.get 답(Vishamos 규약 §2.3). id가 문자열이 아닌 항목은 버리고, outfits·eyes의 문자열이 아닌 값은 뺀다. characters가 배열이 아니면 null.</summary>
@@ -304,7 +353,8 @@ public static class MessageParser
             ParseSpacePose(data),
             GetString(data, "motion") is var motion && motion is VishamosMotion.Tracking or VishamosMotion.Animator ? motion : null,
             WeaponKey(data, "weapon", out var weapon), weapon,
-            WeaponKey(data, "sub_weapon", out var subWeapon), subWeapon);
+            WeaponKey(data, "sub_weapon", out var subWeapon), subWeapon,
+            ParseSpaceFaces(data));
     }
 
     /// <summary>바디 설정 키(Body 규약 §6.2). 재접속 간격·등록 대기는 비샤모스와 같은 키 이름이다.</summary>
