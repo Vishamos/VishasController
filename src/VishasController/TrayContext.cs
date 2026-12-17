@@ -38,6 +38,7 @@ public sealed class TrayContext : ApplicationContext
     readonly VishamosControl _vishamos;   // Vishamos 선택 값·목록·보내기(명세 10·11·12)
     readonly BroadcastControl _broadcast; // 치지직 방송 정보(상태·시청자 수·제목·카테고리, 적용). 위젯도 이 상태를 구독한다(Mod-53, 명세 14 §2)
     readonly IModuleControl[] _modules;   // 위 모듈. 이벤트 달기·떼기, 상태 비우기, 화면 맞추기를 같은 때 부른다
+    readonly System.Windows.Forms.Timer _aliveTimer = new() { Interval = 60_000 };   // 켜져 있던 시각을 1분마다 남긴다(명세 10 §2.2b)
     long _lastVishamosSend;               // 마지막으로 11에 보낸 시각(Environment.TickCount64). 직후의 404를 로그에 남기지 않으려는 것(명세 07 §2.4)
 
     public TrayContext()
@@ -109,11 +110,16 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.PresetAddRequested += () => EditPreset(null);
         _mainForm.PresetEditRequested += EditPreset;
         _mainForm.PresetApplyRequested += ApplyPreset;
-        // 켤 때 사용자 선택 값을 시작 프리셋 값으로 채운다(명세 10 §2.2)
-        if (_settings.Presets.FirstOrDefault(p => p.Start) is { } startPreset)
+        // 켤 때 사용자 선택 값을 시작 프리셋 값으로 채운다(명세 10 §2.2). 꺼진 지 10분 이내면 마지막으로 적용한 프리셋이 먼저다(§2.2a)
+        var lastPreset = LastAlive.IsRecent() ? _settings.Presets.FirstOrDefault(p => p.Last) : null;
+        LastAlive.Write();   // 위에서 읽은 뒤에 쓴다
+        _aliveTimer.Tick += (_, _) => LastAlive.Write();
+        _aliveTimer.Start();
+        var startPreset = lastPreset ?? _settings.Presets.FirstOrDefault(p => p.Start);
+        SetLastApplied(startPreset);
+        if (startPreset != null)
         {
             _vishamos.SelectPreset(startPreset);
-            _lastAppliedPreset = startPreset;
             ApplyPresetWatch(startPreset);   // 감지는 첫 장면 목록을 받을 때 이 연결로 시작한다
         }
         UpdatePresetViews();
@@ -235,7 +241,17 @@ public sealed class TrayContext : ApplicationContext
         return await c.SendDetectKeyAsync(rawcode, down);
     }
 
-    PresetSetting? _lastAppliedPreset;   // 마지막으로 적용한 프리셋(Mod-19가 채운다, 명세 10 §3.3)
+    PresetSetting? _lastAppliedPreset;   // 마지막으로 적용한 프리셋(명세 10 §3.3). SetLastApplied로 바꾼다
+
+    /// <summary>마지막으로 적용한 프리셋을 바꾸고, 저장된 표시(Last)가 달라지면 settings.json에 저장한다(명세 10 §2.2b)</summary>
+    void SetLastApplied(PresetSetting? preset)
+    {
+        _lastAppliedPreset = preset;
+        var changed = false;
+        foreach (var p in _settings.Presets)
+            if (p.Last != (p == preset)) { p.Last = p == preset; changed = true; }
+        if (changed) SaveQuickSettings("프리셋");
+    }
 
     /// <summary>프리셋 목록의 적용 표시와 키 편집 버튼을 맞춘다(명세 10 §3.1a·§3.3)</summary>
     void UpdatePresetViews() => _mainForm.SetPresets(_settings.Presets, _lastAppliedPreset, CanEditKeys);
@@ -247,7 +263,7 @@ public sealed class TrayContext : ApplicationContext
     void ApplyPreset(PresetSetting preset)
     {
         _vishamos.SelectPreset(preset);
-        _lastAppliedPreset = preset;
+        SetLastApplied(preset);
         UpdatePresetViews();
         if (ApplyPresetWatch(preset))   // 감시 장면 연결이 바뀌면 OBS 탭 표시와 감지를 새로 맞춘다(명세 10 §2.4b, 08 §7.7)
         {
@@ -311,6 +327,7 @@ public sealed class TrayContext : ApplicationContext
                     copy = target.Clone();
                     copy.Name = $"{target.Name} 복사";
                     copy.Start = false;
+                    copy.Last = false;
                     _settings.Presets.Add(copy);
                 }
             }
@@ -760,6 +777,8 @@ public sealed class TrayContext : ApplicationContext
     {
         if (_exiting) return;
         _exiting = true;
+        _aliveTimer.Dispose();
+        LastAlive.Write();   // 꺼진 시각(명세 10 §2.2b)
         _mainForm.FlushWindow();   // 기다리던 창 위치·크기 저장이 있으면 지금 한다
         _chzzk.Dispose();         // 채팅 알림 타이머를 멈춘다
         _bodyControl.Dispose();   // 대기 중인 타이머를 멈춘다

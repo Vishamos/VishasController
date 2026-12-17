@@ -133,6 +133,7 @@ public sealed class PresetSetting
     public string Outfit { get; set; } = "";      // 비우면 의상을 바꾸지 않음
     public string Space { get; set; } = "";       // Vishamos 공간 id(명세 10 §1.6). 비우면 공간을 바꾸지 않음
     public bool Start { get; set; }               // "시작 시"(명세 10 §2.2). 프리셋 중 하나만 true
+    public bool Last { get; set; }                // 마지막으로 적용한 프리셋(명세 10 §2.2b). 프리셋 중 하나만 true
     public string? Weapon { get; set; }           // 시작 주무기(명세 10 §1.3c). null은 맨손(값이 없는 기존 프리셋도)
     public string? SubWeapon { get; set; }        // 시작 보조무기. null은 없음
     public bool KeepWeapon { get; set; }          // 무기 "(현재 유지)"(명세 10 §1.3e). 켜지면 Weapon·SubWeapon은 쓰지 않는다. 사용자 선택 값에서는 "들고 있는 무기를 모름"(무기를 보내지 않음)
