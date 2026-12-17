@@ -49,6 +49,12 @@ public sealed class PresetEditForm : Form
     readonly ComboBox _outfit = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly bool _showOutfit;   // 모든 캐릭터의 outfits가 비어 있으면 의상 칸을 숨기고 저장된 값은 그대로 둔다(명세 10 §3.4b)
     readonly ComboBox _space = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+
+    /// <summary>공간 칸 항목(명세 12 §5.5a). Space가 ""이면 "(현재 유지)", PresetId가 ""이면 그 공간의 원본</summary>
+    sealed record SpaceChoice(string Space, string PresetId, string Text)
+    {
+        public override string ToString() => Text;
+    }
     internal const string NoChange = "(현재 유지)";   // 장면·감시 장면·체형·무기·의상·공간 칸의 맨 위 항목(명세 10 §3.4)
     readonly IReadOnlyList<VishamosCharacter> _characters;
     readonly IReadOnlyList<ColorPreset> _colorPresets;
@@ -61,11 +67,13 @@ public sealed class PresetEditForm : Form
     /// <param name="characters">Vishamos 캐릭터 목록. 연결이 없어 받지 못했으면 null(저장값만 보인다)</param>
     /// <param name="spaces">Vishamos 공간 목록. 연결이 없어 받지 못했으면 null(저장값만 보인다)</param>
     /// <param name="colorPresets">의상 색 프리셋 목록. 의상 칸에 그 의상의 색 프리셋 항목으로 보인다(명세 10 §3.4g)</param>
+    /// <param name="spaceBook">공간 프리셋 목록. 공간 칸에 공간 id 아래 `공간 › 프리셋`으로 보인다(명세 12 §5.5a)</param>
     /// <param name="sceneSettings">장면 종류·감시 장면 연결(명세 08 §3.6). 감시 장면 칸이 쓴다</param>
     /// <param name="watchers">감시용 장면 목록(감시 장면 칸의 항목)</param>
     public PresetEditForm(PresetSetting? preset, IReadOnlyList<ObsSceneInfo> scenes, IReadOnlyList<VishamosCharacter>? characters = null,
         IReadOnlyDictionary<string, ObsSceneSetting>? sceneSettings = null, IReadOnlyList<ObsSceneInfo>? watchers = null,
-        IReadOnlyList<VishamosSpace>? spaces = null, IReadOnlyList<ColorPreset>? colorPresets = null)
+        IReadOnlyList<VishamosSpace>? spaces = null, IReadOnlyList<ColorPreset>? colorPresets = null,
+        SpacePresetBook? spaceBook = null)
     {
         _colorPresets = colorPresets ?? [];
         _sceneSettings = sceneSettings ?? new Dictionary<string, ObsSceneSetting>();
@@ -148,11 +156,24 @@ public sealed class PresetEditForm : Form
             _filling = false;
         };
 
-        _space.Items.Add(NoChange);
-        foreach (var s in spaces ?? []) _space.Items.Add(s.Id);
+        // 공간: "(현재 유지)", 공간 id(원본), 공간 id 바로 아래 `공간 › 프리셋`(명세 12 §5.5a). 목록에 없는 저장값은 항목으로 더해 유지한다
+        var spaceItems = new List<SpaceChoice> { new("", "", NoChange) };
+        foreach (var s in spaces ?? [])
+        {
+            spaceItems.Add(new SpaceChoice(s.Id, "", s.Id));
+            foreach (var sp in spaceBook?.PresetsOf(s.Id) ?? []) spaceItems.Add(new SpaceChoice(s.Id, sp.Id, $"{s.Id} › {sp.Name}"));
+        }
         var wantSpace = preset?.Space ?? "";
-        if (wantSpace != "" && !_space.Items.Contains(wantSpace)) _space.Items.Add(wantSpace);
-        _space.SelectedItem = wantSpace == "" ? NoChange : wantSpace;
+        var wantSpacePreset = preset?.SpacePresetId ?? "";
+        if (wantSpace != "" && wantSpacePreset != "" && spaceBook?.Find(wantSpacePreset) is { } known && known.Space == wantSpace
+            && !spaceItems.Any(x => x.PresetId == wantSpacePreset))
+            spaceItems.Add(new SpaceChoice(wantSpace, wantSpacePreset, $"{wantSpace} › {known.Name}"));
+        if (wantSpace != "" && !spaceItems.Any(x => x.Space == wantSpace && x.PresetId == ""))
+            spaceItems.Add(new SpaceChoice(wantSpace, "", wantSpace));
+        _space.Items.AddRange(spaceItems.Cast<object>().ToArray());
+        var spaceIndex = spaceItems.FindIndex(x => x.Space == wantSpace && x.PresetId == wantSpacePreset);
+        if (spaceIndex < 0) spaceIndex = spaceItems.FindIndex(x => x.Space == wantSpace && x.PresetId == "");   // 가리키는 공간 프리셋이 없으면 원본
+        _space.SelectedIndex = Math.Max(0, spaceIndex);
 
         AddRow(layout, "이름", _name);
         AddRow(layout, "OBS 장면", _scene);
@@ -359,7 +380,9 @@ public sealed class PresetEditForm : Form
             preset.Outfit = SelectedOutfit.Outfit;
             preset.ColorPresetId = SelectedOutfit.PresetId;
         }
-        preset.Space = _space.SelectedItem is string sp && sp != NoChange ? sp : "";
+        var space = _space.SelectedItem as SpaceChoice;
+        preset.Space = space?.Space ?? "";
+        preset.SpacePresetId = space?.PresetId ?? "";
         preset.Start = _start.Checked;
     }
 }

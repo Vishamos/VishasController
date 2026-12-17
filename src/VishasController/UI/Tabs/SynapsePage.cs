@@ -47,6 +47,9 @@ public sealed class SynapsePage : UserControl
     }
 
     /// <summary>프리셋 하위 탭 목록을 다시 그린다(명세 10 §3.1).</summary>
+    /// <summary>프리셋 줄의 공간 글자를 만드는 함수(명세 12 §5.5c)</summary>
+    public void SetSpaceText(Func<PresetSetting, string> text) => _presets.SpaceText = text;
+
     public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied, Func<PresetSetting, bool> keyEditEnabled) =>
         _presets.SetPresets(presets, lastApplied, keyEditEnabled);
 

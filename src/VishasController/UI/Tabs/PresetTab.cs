@@ -9,6 +9,10 @@ public sealed class PresetTab : UserControl
     static readonly Color AppliedBack = Color.FromArgb(214, 232, 252);   // 마지막으로 적용한 프리셋 줄 배경(§3.3)
     const int SquareSize = 28;   // ⚙️ 버튼과 S 블록의 한 변
 
+    /// <summary>줄의 공간 글자(`room`, `room › 왕좌의 방`, 명세 12 §5.5c)를 만든다</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<PresetSetting, string> SpaceText { get; set; } = p => p.Space;
+
     readonly Panel _list = new() { Dock = DockStyle.Fill, AutoScroll = true };
 
     /// <summary>줄의 ⚙️를 눌렀을 때</summary>
@@ -64,7 +68,7 @@ public sealed class PresetTab : UserControl
         var character = p.Character == "" ? PresetEditForm.NoChange : p.Character;
         row.Controls.Add(new Label
         {
-            Text = $"{p.Name}  [OBS - {scene} / Vm - {character}{(p.Space == "" ? "" : $" / Sp - {p.Space}")}]",
+            Text = $"{p.Name}  [OBS - {scene} / Vm - {character}{(p.Space == "" ? "" : $" / Sp - {SpaceText(p)}")}]",
             Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
         }, 1, 0);
 

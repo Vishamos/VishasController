@@ -360,7 +360,11 @@ public sealed class MainForm : Form
     public void SetVishamosSpaces(IReadOnlyList<VishamosSpace>? spaces) => _vishamos.Space.SetSpaces(spaces);
 
     /// <summary>공간 프리셋 목록(명세 12 §5)을 비샤모스 › 공간에 알린다.</summary>
-    public void SetSpacePresetBook(SpacePresetBook book) => _vishamos.Space.SetBook(book);
+    public void SetSpacePresetBook(SpacePresetBook book)
+    {
+        _vishamos.Space.SetBook(book);
+        _synapse.SetSpaceText(book.Describe);   // 시냅스 프리셋 줄: Sp - room › 왕좌의 방(명세 12 §5.5c)
+    }
 
     /// <summary>배경 그림 목록(연결이 없어 비웠으면 null)을 공간 설정 팝업에 알린다(명세 12 §5.3f).</summary>
     public void SetSpaceImages(IReadOnlyList<string>? images) => _vishamos.Space.SetImages(images);

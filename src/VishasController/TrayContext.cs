@@ -309,7 +309,7 @@ public sealed class TrayContext : ApplicationContext
         PresetSetting? copy = null;
         using (var form = new PresetEditForm(preset, _obsScenes.Where(s =>
             !(_settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher)).ToList(), _vishamos.Characters,
-            _settings.Obs.Scenes, _obsScenes.Where(s => _settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher).ToList(), _vishamos.Spaces, _vishamos.ColorPresets))   // 감시용 장면은 뺀다(명세 10 §3.4)
+            _settings.Obs.Scenes, _obsScenes.Where(s => _settings.Obs.Scenes.TryGetValue(s.Uuid, out var set) && set.Kind == ObsSceneKind.Watcher).ToList(), _vishamos.Spaces, _vishamos.ColorPresets, _vishamos.Book))   // 감시용 장면은 뺀다(명세 10 §3.4)
         {
             var result = form.ShowDialog(_mainForm);
             if (result == DialogResult.Abort && preset != null)

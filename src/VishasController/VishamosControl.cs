@@ -139,6 +139,7 @@ public sealed class VishamosControl : IModuleControl
     public void SelectPreset(PresetSetting p)
     {
         Selection = NextSelection(p);
+        if (p.Space != "") Book.SetCurrent(p.Space, p.SpacePresetId);   // 그 공간에서 지금 쓰는 것이 프리셋 값이 된다(명세 12 §5.5b)
         PushColorView();
     }
 
@@ -274,7 +275,7 @@ public sealed class VishamosControl : IModuleControl
     {
         var next = new PresetSetting
         {
-            SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Motion = p.Motion, Outfit = p.Outfit, ColorPresetId = p.ColorPresetId, Space = p.Space,
+            SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Motion = p.Motion, Outfit = p.Outfit, ColorPresetId = p.ColorPresetId, Space = p.Space, SpacePresetId = p.SpacePresetId,
             Weapon = p.Weapon, SubWeapon = p.SubWeapon, Gesture = p.Gesture,
             Keys = p.Keys?.Select(k => k.Clone()).ToList(),
         };
