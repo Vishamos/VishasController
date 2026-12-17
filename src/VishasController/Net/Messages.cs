@@ -63,7 +63,7 @@ public sealed record DeviceLog(LogLevel Level, string Message, DateTimeOffset Ti
 /// Character는 character 키가 문자열일 때만 값. Motion은 motion 키가 tracking·animator일 때만 값(캐릭터가 있을 때만 옴). 답에 든 game·키 목록은 쓰지 않는다(키는 프리셋이 기준, 명세 11 §1.7).
 /// WeaponPresent·SubWeaponPresent는 weapon·sub_weapon 키가 문자열이나 null로 있었는지(없으면 목록에서 강조하지 않음). 있고 값이 null이면 맨손·없음(명세 11 §1.4a). 답의 무기는 목록 강조에만 쓴다.
 /// </remarks>
-public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeoutSec, bool RootLockedPresent, bool? RootLocked, bool? BodyStats,
+public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeoutSec, bool RootLockedPresent, bool? RootLocked, bool? BodyStats, bool? FrameStats,
     string? Character = null, string? Outfit = null, string? Space = null, VishamosSpacePose? SpacePose = null, string? Motion = null,
     bool WeaponPresent = false, string? Weapon = null, bool SubWeaponPresent = false, string? SubWeapon = null);
 
@@ -278,6 +278,11 @@ public static class MessageParser
     /// <summary>Body 수신 통계 로그 줄의 머리(Vishamos 규약 §3.1). 이 줄은 로그 탭에 넣지 않는다.</summary>
     public const string BodyStatsPrefix = "[Body 통계]";
 
+    public const string FrameStatsKey = "frame_stats";
+
+    /// <summary>프레임 통계 로그 줄의 머리(명세 07 §3.2a). 이 줄은 로그 탭에 넣지 않는다.</summary>
+    public const string FrameStatsPrefix = "[프레임 통계]";
+
     /// <summary>Vishamos의 config.get 답(from 11). 키가 없거나 형식이 틀리면 null(그 칸은 비활성).</summary>
     public static VishamosConfig ParseVishamosConfig(JsonElement data)
     {
@@ -292,6 +297,7 @@ public static class MessageParser
             data.TryGetProperty(RootLockedKey, out _),
             Flag(RootLockedKey),
             Flag(BodyStatsKey),
+            Flag(FrameStatsKey),
             GetString(data, "character") is { Length: > 0 } character ? character : null,
             GetString(data, "outfit") is { Length: > 0 } outfit ? outfit : null,
             GetString(data, "space") is { Length: > 0 } space ? space : null,

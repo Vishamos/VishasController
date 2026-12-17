@@ -378,7 +378,7 @@ public sealed class MainForm : Form
     }
 
     /// <summary>
-    /// Vishamos 로그(명세 07 §3). Body 통계 줄은 설정 탭 한 줄에만 덮어쓰고 로그 탭에는 넣지 않는다.
+    /// Vishamos 로그(명세 07 §3). Body 통계·프레임 통계 줄은 설정 탭의 각 한 줄에만 덮어쓰고 로그 탭에는 넣지 않는다.
     /// 그 밖의 줄은 로그 탭에 넣고, 경고·에러는 설정 탭 "최근 알림"에도 보인다.
     /// </summary>
     public void AddVishamosLog(DeviceLog log)
@@ -387,6 +387,11 @@ public sealed class MainForm : Form
         if (log.Message.StartsWith(MessageParser.BodyStatsPrefix, StringComparison.Ordinal))
         {
             _vishamos.Settings.SetBodyStats(time, log.Message[MessageParser.BodyStatsPrefix.Length..].TrimStart());
+            return;
+        }
+        if (log.Message.StartsWith(MessageParser.FrameStatsPrefix, StringComparison.Ordinal))
+        {
+            _vishamos.Settings.SetFrameStats(time, log.Message[MessageParser.FrameStatsPrefix.Length..].TrimStart());
             return;
         }
         AddLog(Module.Vishamos, log.Text, log.Level, time);

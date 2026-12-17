@@ -14,7 +14,7 @@ public enum VishamosLink
 }
 
 /// <summary>
-/// 비샤모스 › 설정 하위 탭(명세 07): 모듈 줄(⟳ ⏻ ⚙), 보정, Body 수신 통계, 최근 알림.
+/// 비샤모스 › 설정 하위 탭(명세 07): 모듈 줄(⟳ ⏻ ⚙), 보정, 진단(Body 수신 통계·프레임 통계), 최근 알림.
 /// 연결 상태는 서버가 알려 주는 기기 연결 표로 정한다(§2.3). 보내는 일은 이벤트로 넘기고 TrayContext가 한다.
 /// 재접속 간격·등록 대기 같은 기기 설정 칸은 ⚙ 창에 있다(명세 05 §1.7).
 /// </summary>
@@ -29,6 +29,8 @@ public sealed class VishamosSettingsTab : UserControl
     readonly CheckBox _rootLocked;
     readonly CheckBox _bodyStats;
     readonly Label _statsLine;
+    readonly CheckBox _frameStats;
+    readonly Label _frameLine;
     readonly Label _alertLine;
 
     VishamosLink _link = VishamosLink.NotLinked;
@@ -37,6 +39,7 @@ public sealed class VishamosSettingsTab : UserControl
     bool _applying;   // 받은 값으로 칸을 맞추는 중이면 보내지 않는다(명세 07 §1.4)
     bool _rootLockedValid;
     bool _bodyStatsValid;
+    bool _frameStatsValid;
 
     /// <summary>config.get을 보내 달라는 요청(설정 탭이 보일 때, 등록될 때, ⟳)</summary>
     public event Action? GetRequested;
@@ -79,7 +82,15 @@ public sealed class VishamosSettingsTab : UserControl
             if (!_bodyStats.Checked) _statsLine.Text = "";
             Send(MessageParser.BodyStatsKey, _bodyStats.Checked);
         };
-        var diagGroup = Group("진단", Column(_bodyStats, _statsLine), _statsLine);
+        _frameLine = WrapLabel();
+        _frameStats = new CheckBox { Text = "프레임 통계", AutoSize = true };
+        _frameStats.CheckedChanged += (_, _) =>
+        {
+            if (_applying) return;
+            if (!_frameStats.Checked) _frameLine.Text = "";
+            Send(MessageParser.FrameStatsKey, _frameStats.Checked);
+        };
+        var diagGroup = Group("진단", Column(_bodyStats, _statsLine, _frameStats, _frameLine), _statsLine, _frameLine);
 
         _alertLine = WrapLabel();
         var alertGroup = Group("최근 알림", _alertLine, _alertLine);
@@ -140,6 +151,13 @@ public sealed class VishamosSettingsTab : UserControl
                 _bodyStats.Checked = stats;
                 if (!stats) _statsLine.Text = "";
             }
+
+            _frameStatsValid = config.FrameStats != null;
+            if (config.FrameStats is bool frame)
+            {
+                _frameStats.Checked = frame;
+                if (!frame) _frameLine.Text = "";
+            }
         }
         finally { _applying = false; }
         _configLoaded = true;
@@ -151,6 +169,12 @@ public sealed class VishamosSettingsTab : UserControl
     public void SetBodyStats(DateTime time, string text)
     {
         if (_bodyStats.Checked) _statsLine.Text = $"{time:HH:mm:ss} {text}";
+    }
+
+    /// <summary>프레임 통계 줄을 덮어쓴다. 체크가 꺼져 있으면 버린다(§3.2a). text는 "[프레임 통계]"를 뺀 나머지.</summary>
+    public void SetFrameStats(DateTime time, string text)
+    {
+        if (_frameStats.Checked) _frameLine.Text = $"{time:HH:mm:ss} {text}";
     }
 
     /// <summary>최근 알림 한 줄을 바꾼다(§1.7). text는 "[등급] message".</summary>
@@ -190,6 +214,7 @@ public sealed class VishamosSettingsTab : UserControl
         _recenterBody.Enabled = _recenterHead.Enabled = _recenterRoot.Enabled = hasCharacter;
         _rootLocked.Enabled = hasCharacter && _rootLockedValid;
         _bodyStats.Enabled = linked && _bodyStatsValid;
+        _frameStats.Enabled = linked && _frameStatsValid;
     }
 
     Button RecenterButton(string text, string value)
