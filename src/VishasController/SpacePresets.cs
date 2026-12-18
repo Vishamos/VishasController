@@ -74,6 +74,62 @@ public sealed class SpacePoseSetting
     public JsonObject ToJson() => new() { ["x"] = X, ["y"] = Y, ["z"] = Z, ["yaw"] = Yaw };
 }
 
+/// <summary>소품 하나(Vishamos 규약 §2.8, 명세 12 §4.5). 범위를 벗어난 값은 Normalize가 자른다</summary>
+public sealed class SpaceObject
+{
+    public const int MaxCount = 32;
+    public const double PosLimit = 100;
+    public const double SizeMin = 0.1;
+    public const double SizeMax = 200;
+
+    public string Uid { get; set; } = "";
+    public string Preset { get; set; } = "";   // 소품 종류 id(space_objects.get의 id)
+    public bool On { get; set; } = true;
+    public string? Image { get; set; }         // null은 그림 없음
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Z { get; set; }
+    public double Rx { get; set; }
+    public double Ry { get; set; }
+    public double Rz { get; set; }
+    public double Size { get; set; } = 1;
+
+    public SpaceObject Clone() => (SpaceObject)MemberwiseClone();
+
+    /// <summary>규약의 uid 형식: 영문·숫자·_·-, 1∼32자</summary>
+    public static bool ValidUid(string? uid) =>
+        !string.IsNullOrEmpty(uid) && uid.Length <= 32 && uid.All(c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_' or '-');
+
+    public void Normalize()
+    {
+        Preset ??= "";
+        if (string.IsNullOrEmpty(Image)) Image = null;
+        X = Fix(X, -PosLimit, PosLimit, 0);
+        Y = Fix(Y, -PosLimit, PosLimit, 0);
+        Z = Fix(Z, -PosLimit, PosLimit, 0);
+        Rx = Wrap(Rx);
+        Ry = Wrap(Ry);
+        Rz = Wrap(Rz);
+        Size = Fix(Size, SizeMin, SizeMax, 1);
+    }
+
+    static double Fix(double v, double min, double max, double fallback) => double.IsFinite(v) ? Math.Clamp(v, min, max) : fallback;
+
+    static double Wrap(double v) => double.IsFinite(v) ? ((Math.Round(v) + 180) % 360 + 360) % 360 - 180 : 0;
+
+    /// <summary>space_objects_set의 한 항목(preset과 모든 값, 규약 §2.8)</summary>
+    public JsonObject ToJson() => new()
+    {
+        ["preset"] = Preset, ["on"] = On, ["image"] = Image, ["x"] = X, ["y"] = Y, ["z"] = Z, ["rx"] = Rx, ["ry"] = Ry, ["rz"] = Rz, ["size"] = Size,
+    };
+
+    /// <summary>space_objects 부분 수정에 넣을 값 하나. 모르는 키는 null</summary>
+    public JsonNode? ValueOf(string key) => key switch
+    {
+        "on" => On, "image" => Image, "x" => X, "y" => Y, "z" => Z, "rx" => Rx, "ry" => Ry, "rz" => Rz, "size" => Size, _ => null,
+    };
+}
+
 /// <summary>공간 프리셋(명세 12 §5.1c): 한 공간의 배경 면 설정과 캐릭터 위치에 이름을 붙인 것</summary>
 public sealed class SpacePreset
 {
@@ -82,6 +138,17 @@ public sealed class SpacePreset
     public string Space { get; set; } = "";
     public Dictionary<string, SpaceFace> Faces { get; set; } = new();   // 면 id → 여덟 값
     public SpacePoseSetting Pose { get; set; } = new();
+    public List<SpaceObject> Objects { get; set; } = new();   // 소품(명세 12 §4.2). 배열 순서가 화면 목록 순서
+    public int NextObjectNumber { get; set; } = 1;           // 다음 uid의 번호(o1, o2…). 지운 번호를 다시 쓰지 않는다(§4.5)
+
+    /// <summary>새 소품 uid를 정한다("o번호", 지금 있는 uid와 겹치면 건너뜀)</summary>
+    public string NewUid()
+    {
+        string uid;
+        do uid = $"o{NextObjectNumber++}";
+        while (Objects.Any(o => o.Uid == uid));
+        return uid;
+    }
 
     public void Normalize()
     {
@@ -92,6 +159,12 @@ public sealed class SpacePreset
         foreach (var f in Faces.Values) f.Normalize();
         Pose ??= new();
         Pose.Normalize();
+        // 형식이 틀린 uid·겹치는 uid·상한 넘는 소품은 버린다(규약 §2.8은 하나라도 틀리면 전체를 거부하므로)
+        var seen = new HashSet<string>();
+        Objects = Objects?.Where(o => o != null && SpaceObject.ValidUid(o.Uid) && seen.Add(o.Uid)).Take(SpaceObject.MaxCount).ToList() ?? new();
+        foreach (var o in Objects) o.Normalize();
+        var max = Objects.Select(o => o.Uid.Length > 1 && o.Uid[0] == 'o' && int.TryParse(o.Uid.AsSpan(1), out var n) ? n : 0).DefaultIfEmpty(0).Max();
+        NextObjectNumber = Math.Max(Math.Max(NextObjectNumber, max + 1), 1);
     }
 }
 
@@ -131,6 +204,35 @@ public sealed class FaceRangeSettings
     }
 }
 
+/// <summary>공간 설정 팝업의 소품 슬라이더 범위(명세 12 §4.8). 모든 공간·소품에 같이 쓴다</summary>
+public sealed class ObjectRangeSettings
+{
+    public const decimal PosLimit = 100m;
+    public const decimal PosGap = 0.5m;
+    public const decimal SizeMin = 0.1m;
+    public const decimal SizeMax = 200m;
+    public const decimal SizeGap = 0.5m;
+
+    public FaceAxisRange X { get; set; } = DefaultPos();
+    public FaceAxisRange Y { get; set; } = DefaultPos();
+    public FaceAxisRange Z { get; set; } = DefaultPos();
+    public FaceAxisRange Size { get; set; } = DefaultSize();
+
+    static FaceAxisRange DefaultPos() => new() { Min = -10, Max = 10 };
+    static FaceAxisRange DefaultSize() => new() { Min = 0.1m, Max = 10 };
+
+    static bool Valid(FaceAxisRange? r, decimal min, decimal max, decimal gap) => r != null && r.Min >= min && r.Max <= max && r.Max - r.Min >= gap;
+
+    /// <summary>파일에서 읽은 범위가 없거나 틀리면 그 값만 기본값으로 바꾼다</summary>
+    public void Normalize()
+    {
+        if (!Valid(X, -PosLimit, PosLimit, PosGap)) X = DefaultPos();
+        if (!Valid(Y, -PosLimit, PosLimit, PosGap)) Y = DefaultPos();
+        if (!Valid(Z, -PosLimit, PosLimit, PosGap)) Z = DefaultPos();
+        if (!Valid(Size, SizeMin, SizeMax, SizeGap)) Size = DefaultSize();
+    }
+}
+
 /// <summary>
 /// 공간 프리셋 목록과 공간별 원본 위치·마지막에 쓴 것(명세 12 §5.1, §5.6). settings.json의 목록을 그대로 쓴다.
 /// `space`가 든 config.set을 만드는 모든 경로가 <see cref="AddSpaceTo"/> 한 곳을 지난다(§5.4a). UI 스레드에서만 쓴다.
@@ -144,12 +246,13 @@ public sealed class SpacePresetBook
     readonly Action _save;
 
     public SpacePresetBook(List<SpacePreset> presets, Dictionary<string, SpacePoseSetting> origins, Dictionary<string, string> last,
-        FaceRangeSettings faceRange, List<PresetSetting> synapsePresets, Action save)
+        FaceRangeSettings faceRange, ObjectRangeSettings objectRange, List<PresetSetting> synapsePresets, Action save)
     {
         _presets = presets;
         _origins = origins;
         _last = last;
         FaceRange = faceRange;
+        ObjectRange = objectRange;
         _synapsePresets = synapsePresets;
         _save = save;
     }
@@ -158,6 +261,11 @@ public sealed class SpacePresetBook
     public event Action? Changed;
 
     public FaceRangeSettings FaceRange { get; }
+
+    public ObjectRangeSettings ObjectRange { get; }
+
+    /// <summary>Vishamos의 소품 종류 id(space_objects.get 답, 명세 12 §4.10). 못 받았으면 null. 보낼 때 없는 종류의 소품을 거르는 데 쓴다(§4.12)</summary>
+    public IReadOnlyList<string>? ObjectKinds { get; set; }
 
     public void Save() => _save();
 
@@ -188,12 +296,12 @@ public sealed class SpacePresetBook
     public void SetOriginPose(string space, SpacePoseSetting pose) => _origins[space] = pose;
 
     /// <summary>"프리셋 N"(겹치지 않는 가장 작은 수)으로 공간 프리셋을 맨 끝에 더하고 바로 저장한다(§5.3c)</summary>
-    public SpacePreset Add(string space, Dictionary<string, SpaceFace> faces, SpacePoseSetting pose)
+    public SpacePreset Add(string space, Dictionary<string, SpaceFace> faces, SpacePoseSetting pose, List<SpaceObject>? objects = null, int nextObjectNumber = 1)
     {
         var names = PresetsOf(space).Select(p => p.Name).ToHashSet();
         var n = 1;
         while (names.Contains($"프리셋 {n}")) n++;
-        var preset = new SpacePreset { Name = $"프리셋 {n}", Space = space, Faces = faces, Pose = pose };
+        var preset = new SpacePreset { Name = $"프리셋 {n}", Space = space, Faces = faces, Pose = pose, Objects = objects ?? new(), NextObjectNumber = nextObjectNumber };
         _presets.Add(preset);
         _save();
         Changed?.Invoke();
@@ -228,6 +336,7 @@ public sealed class SpacePresetBook
                 if (faces == null || faces.Contains(id)) faceJson[id] = face.ToJson();
             if (faceJson.Count > 0) data["space_faces"] = faceJson;
             data["space_pose"] = preset.Pose.ToJson();
+            data["space_objects_set"] = ObjectsJson(preset);
             return;
         }
         // 원본: 면 값을 null로 보내 그 면을 처음 상태로 되돌린다(§5.4c, 규약 §2.7). JsonObject는 null 값도 그대로 쓴다
@@ -235,5 +344,15 @@ public sealed class SpacePresetBook
             faceJson[id] = null;
         if (faceJson.Count > 0) data["space_faces"] = faceJson;
         if (OriginPose(space) is { } pose) data["space_pose"] = pose.ToJson();
+        if (list != null) data["space_objects_set"] = new JsonObject();   // 원본에는 소품이 없다: 모두 치운다(명세 12 §4.3). 목록을 모르면 편집할 수 있는 공간인지 몰라 보내지 않는다
+    }
+
+    /// <summary>space_objects_set에 넣을 소품 전체(§4.12). 종류 목록을 받았으면 목록에 없는 종류의 소품은 뺀다(저장값은 그대로)</summary>
+    public JsonObject ObjectsJson(SpacePreset preset)
+    {
+        var json = new JsonObject();
+        foreach (var o in preset.Objects)
+            if (ObjectKinds == null || ObjectKinds.Contains(o.Preset)) json[o.Uid] = o.ToJson();
+        return json;
     }
 }

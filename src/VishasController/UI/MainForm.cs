@@ -101,6 +101,7 @@ public sealed class MainForm : Form
     public event Action<string>? VishamosSpaceChosen;  // 공간 목록에서 ▶를 눌렀을 때(명세 12 §2.3)
     public event Action? PoseRangeChanged;   // 위치 창에서 슬라이더 범위를 고쳤을 때(명세 12 §2.4b)
     public event Action<string, string>? VishamosSpacePresetChosen;   // 공간 설정 팝업에서 프리셋을 골랐을 때(공간 id, 공간 프리셋 id. ""은 원본, 명세 12 §5.3a)
+    public event Action? VishamosSpaceObjectsRequested;   // 공간 설정 팝업을 열거나 소품 ⟳를 눌러 소품 종류 목록이 필요할 때(명세 12 §4.10)
     public event Action? VishamosSpaceImagesRequested;   // 공간 설정 팝업을 열거나 ⟳를 눌러 배경 그림 목록이 필요할 때(명세 12 §5.3f)
 
     /// <param name="window">저장된 창 위치·크기(명세 03 §1.2a)</param>
@@ -155,6 +156,7 @@ public sealed class MainForm : Form
         _vishamos.Space.PoseRangeChanged += () => PoseRangeChanged?.Invoke();
         _vishamos.Space.SpacePresetChosen += (space, preset) => VishamosSpacePresetChosen?.Invoke(space, preset);
         _vishamos.Space.SpaceImagesRequested += () => VishamosSpaceImagesRequested?.Invoke();
+        _vishamos.Space.SpaceObjectsRequested += () => VishamosSpaceObjectsRequested?.Invoke();
         _vishamos.Settings.SettingsClicked += () => ModuleSettingsRequested?.Invoke(Module.Vishamos);
         _vishamos.Settings.RunClicked += () => VishamosRunRequested?.Invoke();
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
@@ -368,6 +370,9 @@ public sealed class MainForm : Form
 
     /// <summary>배경 그림 목록(연결이 없어 비웠으면 null)을 공간 설정 팝업에 알린다(명세 12 §5.3f).</summary>
     public void SetSpaceImages(IReadOnlyList<string>? images) => _vishamos.Space.SetImages(images);
+
+    /// <summary>소품 종류 목록(연결이 없어 비웠으면 null)을 공간 설정 팝업에 알린다(명세 12 §4.10).</summary>
+    public void SetSpaceObjects(IReadOnlyList<VishamosObjectKind>? kinds) => _vishamos.Space.SetObjectKinds(kinds);
 
     /// <summary>공간 프리셋이 바뀌어 공간 목록 줄의 이름을 다시 맞춘다(명세 12 §5.2b).</summary>
     public void RefreshVishamosSpaces() => _vishamos.Space.RefreshList();

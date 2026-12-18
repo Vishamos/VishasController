@@ -59,7 +59,7 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.ModuleToggleRequested += m => { if (m == Module.Body) _ = _bodyControl.ToggleAsync(); };   // 페이스 ▶️는 Mod-1
         _vishamos = new VishamosControl(_mainForm, _synapse, () => _lastVishamosSend = Environment.TickCount64, () => _detect!.ResendCurrent(),   // _detect는 아래에서 만든다. 생성자 안에서는 부르지 않는다
             _settings.ColorPresets, _settings.Presets, () => SaveQuickSettings("색 프리셋"),
-            new SpacePresetBook(_settings.SpacePresets, _settings.SpaceOrigins, _settings.SpaceLast, _settings.FaceRange, _settings.Presets, () => SaveQuickSettings("공간 프리셋")));
+            new SpacePresetBook(_settings.SpacePresets, _settings.SpaceOrigins, _settings.SpaceLast, _settings.FaceRange, _settings.ObjectRange, _settings.Presets, () => SaveQuickSettings("공간 프리셋")));
         _vishamos.Changed += UpdatePresetViews;
         _broadcast = new BroadcastControl(_settings.Broadcast, () => _synapse.Registered, () => SaveQuickSettings("방송 정보"),
             (text, level) => _mainForm.AddLog(Module.Obs, text, level));
@@ -128,6 +128,7 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.VishamosSpaceChosen += id => _ = _vishamos.ChooseSpaceAsync(id);
         _mainForm.VishamosSpacePresetChosen += (space, preset) => _ = _vishamos.ChooseSpaceAsync(space, preset);
         _mainForm.VishamosSpaceImagesRequested += () => _ = _vishamos.RequestSpaceImagesAsync();
+        _mainForm.VishamosSpaceObjectsRequested += () => _ = _vishamos.RequestSpaceObjectsAsync();
         _mainForm.VishamosWeaponChosen += (weapon, subWeapon, mainChosen) => _ = _vishamos.ChooseWeaponAsync(weapon, subWeapon, mainChosen);
         _mainForm.VishamosOutfitChosen += id => _ = _vishamos.ChooseOutfitAsync(id);
         _mainForm.VishamosColorPresetChosen += id => _ = _vishamos.ChooseColorPresetAsync(id);

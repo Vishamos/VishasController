@@ -34,6 +34,7 @@ public sealed class SynapseClient
     public event Action<IReadOnlyList<VishamosCharacter>>? VishamosCharactersReceived;   // Vishamos characters.get 답(from 11)
     public event Action<IReadOnlyList<VishamosSpace>>? VishamosSpacesReceived;   // Vishamos spaces.get 답(from 11)
     public event Action<IReadOnlyList<string>>? VishamosSpaceImagesReceived;   // Vishamos space_images.get 답(from 11)
+    public event Action<IReadOnlyList<VishamosObjectKind>>? VishamosSpaceObjectsReceived;   // Vishamos space_objects.get 답(from 11)
     public event Action<IReadOnlyList<DeviceConn>>? ClientListReceived;   // 등록 직후 기기 연결 목록(규약 §5d)
     public event Action<DeviceConn>? ClientStatusReceived;                // 기기 연결 하나의 상태 변화(규약 §5d)
     public event Action<BroadcastStatus>? BroadcastStatusReceived;         // 방송 상태(규약 §5g)
@@ -221,6 +222,9 @@ public sealed class SynapseClient
     /// <summary>Vishamos에 배경 그림 목록(space_images.get)을 요청한다. 답은 VishamosSpaceImagesReceived로 온다.</summary>
     public Task<bool> RequestVishamosSpaceImagesAsync() => SendAsync(MessageParser.SpaceImagesGetJson(Signature, VishamosSignature));
 
+    /// <summary>Vishamos에 소품 종류 목록(space_objects.get)을 요청한다. 답은 VishamosSpaceObjectsReceived로 온다.</summary>
+    public Task<bool> RequestVishamosSpaceObjectsAsync() => SendAsync(MessageParser.SpaceObjectsGetJson(Signature, VishamosSignature));
+
     /// <summary>Vishamos 설정을 바꾼다(config.set). dataJson은 바꿀 키만 담은 JSON 객체. 답은 config.get 형식으로 온다.</summary>
     public Task<bool> SetVishamosConfigAsync(string dataJson) => SendAsync(MessageParser.DeviceConfigSetJson(Signature, VishamosSignature, dataJson));
 
@@ -396,6 +400,13 @@ public sealed class SynapseClient
                     if (root.TryGetProperty("from", out var imf) && imf.TryGetInt32(out var imfrom) && imfrom == VishamosSignature
                         && MessageParser.ParseSpaceImages(data) is { } images)
                         Post(() => VishamosSpaceImagesReceived?.Invoke(images));
+                    break;
+
+                case "space_objects.get":
+                    // from 11만 받는다(Vishamos 규약 §2.8)
+                    if (root.TryGetProperty("from", out var obf) && obf.TryGetInt32(out var obfrom) && obfrom == VishamosSignature
+                        && MessageParser.ParseSpaceObjects(data) is { } kinds)
+                        Post(() => VishamosSpaceObjectsReceived?.Invoke(kinds));
                     break;
 
                 // 모르는 type은 무시 (나중에 후원 등 추가 가능)

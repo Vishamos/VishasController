@@ -31,6 +31,7 @@ public sealed class AppSettings
     public Dictionary<string, SpacePoseSetting> SpaceOrigins { get; set; } = new();   // 공간 id → 원본 위치(명세 12 §5.1d)
     public Dictionary<string, string> SpaceLast { get; set; } = new();   // 공간 id → 마지막에 쓴 공간 프리셋 id. 없으면 원본(명세 12 §5.1e)
     public FaceRangeSettings FaceRange { get; set; } = new();   // 배경 면 슬라이더 범위(명세 12 §5.2g)
+    public ObjectRangeSettings ObjectRange { get; set; } = new();   // 소품 슬라이더 범위(명세 12 §4.8)
     public WindowSettings Window { get; set; } = new();            // 컨트롤 창의 위치·크기와 채팅|방송 정보 경계(명세 03 §1.2a, 14 §1.1a). 옛 파일에 없으면 기본값
 
     static readonly string Dir = Path.Combine(
@@ -91,6 +92,8 @@ public sealed class AppSettings
                 s.SpaceLast = s.SpaceLast?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value) ?? new();
                 s.FaceRange ??= new();
                 s.FaceRange.Normalize();
+                s.ObjectRange ??= new();
+                s.ObjectRange.Normalize();
                 foreach (var p in s.Presets) p.SpacePresetId ??= "";
                 s.Vishamos.Path ??= "";   // "Path": null이면 Refresh마다 예외가 나지 않게
                 return s;

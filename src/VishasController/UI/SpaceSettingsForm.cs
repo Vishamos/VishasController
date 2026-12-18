@@ -26,6 +26,7 @@ public sealed class SpaceSettingsForm : Form
     const int FitWaitMs = 3000;       // 맞춤 답을 기다리는 가장 긴 시간(§5.3g)
     const decimal PoseStep = 0.05m;
     const decimal SizeStep = 0.1m;
+    const string NoObjectImage = "그림 없음";   // 소품 image가 null인 항목(§4.7)
     static readonly Color OutOfRangeBack = Color.FromArgb(255, 224, 224);   // 슬라이더 범위 밖 값 칸 배경(§5.2g)
 
     readonly string _spaceId;
@@ -35,8 +36,10 @@ public sealed class SpaceSettingsForm : Form
     readonly Action<string> _send;
     readonly Action<string> _apply;
     readonly Action _requestImages;
+    readonly Action _requestObjects;
     VishamosConfig _config;
     IReadOnlyList<string> _images;
+    IReadOnlyList<VishamosObjectKind>? _kinds;
 
     readonly ListBox _list = new() { Width = 150, Height = 320, IntegralHeight = false };
     readonly TextBox _name = new() { Width = 200 };
@@ -53,6 +56,19 @@ public sealed class SpaceSettingsForm : Form
     readonly PoseSlider _pXs = new(PoseStep), _pYs = new(PoseStep), _pZs = new(PoseStep), _pYawS = new(1);
     readonly CommitBox _pX = Box(-AxisRange.Limit, AxisRange.Limit, PoseStep, 2), _pY = Box(-AxisRange.Limit, AxisRange.Limit, PoseStep, 2), _pZ = Box(-AxisRange.Limit, AxisRange.Limit, PoseStep, 2);
     readonly CommitBox _pYaw = new WrapNumericUpDown { Minimum = -180, Maximum = 180, Increment = 5, DecimalPlaces = 0, Width = 60 };
+    // 소품 절(§4.7)
+    readonly GroupBox _objGroup = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+    readonly CheckedListBox _objList = new() { Width = 170, Height = 130, IntegralHeight = false, CheckOnClick = false };
+    readonly ComboBox _kind = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+    readonly Button _objAdd = new() { Text = "추가", AutoSize = true };
+    readonly Button _objDelete = new() { Text = "고른 소품 삭제", AutoSize = true };
+    readonly ComboBox _oImage = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+    readonly Button _oRefresh = new() { Text = "⟳", Width = 28, Height = 24 };
+    readonly PoseSlider _oXs = new(PoseStep), _oYs = new(PoseStep), _oZs = new(PoseStep), _oSizeS = new(SizeStep), _oRxs = new(1), _oRys = new(1), _oRzs = new(1);
+    readonly CommitBox _oX = Box(-100, 100, PoseStep, 2), _oY = Box(-100, 100, PoseStep, 2), _oZ = Box(-100, 100, PoseStep, 2), _oSize = Box(0.1m, 200, SizeStep, 2);
+    readonly CommitBox _oRx = Box(-180, 180, 1, 0), _oRy = Box(-180, 180, 1, 0), _oRz = Box(-180, 180, 1, 0);
+    readonly List<Control> _objFields = new();   // 고른 소품이 없으면 끄는 칸(그림 콤보는 따로)
+    readonly Dictionary<string, HashSet<string>> _pendingObjs = new();   // 150ms를 기다리는 소품 uid → 바뀐 값 이름
     readonly List<CommitBox> _rangeBoxes = new();   // 슬라이더 양옆의 최소·최대 칸
     readonly List<Control> _needImage = new();      // 그림이 "원래 면"이면 끄는 칸(§5.2f)
     readonly System.Windows.Forms.Timer _sendTimer = new() { Interval = SendIntervalMs };   // 값이 바뀔 때만 돈다(상시 폴링 아님)
@@ -79,11 +95,13 @@ public sealed class SpaceSettingsForm : Form
     /// <param name="config">창을 열 때의 config.get 답</param>
     /// <param name="poseRange">위치 슬라이더 범위. 창에서 고치면 이 객체를 바로 바꾼다</param>
     /// <param name="images">배경 그림 목록. 아직 못 받았으면 null</param>
+    /// <param name="kinds">소품 종류 목록. 아직 못 받았으면 null</param>
     /// <param name="send">config.set으로 보낼 JSON 객체를 받는 쪽</param>
     /// <param name="apply">프리셋을 골랐을 때(공간 프리셋 id, ""은 원본). 공간·면·위치를 함께 보내는 일은 받는 쪽이 한다(§5.4a)</param>
     /// <param name="requestImages">그림 목록 ⟳</param>
+    /// <param name="requestObjects">소품 종류 목록 ⟳(소품 절의 ⟳는 그림 목록도 함께 요청한다)</param>
     public SpaceSettingsForm(string spaceId, IReadOnlyList<string> faceIds, VishamosConfig config, PoseRangeSettings poseRange, SpacePresetBook book,
-        IReadOnlyList<string>? images, Action<string> send, Action<string> apply, Action requestImages)
+        IReadOnlyList<string>? images, IReadOnlyList<VishamosObjectKind>? kinds, Action<string> send, Action<string> apply, Action requestImages, Action requestObjects)
     {
         _spaceId = spaceId;
         _faceIds = faceIds;
@@ -94,6 +112,8 @@ public sealed class SpaceSettingsForm : Form
         _send = send;
         _apply = apply;
         _requestImages = requestImages;
+        _requestObjects = requestObjects;
+        _kinds = kinds;
         _poseEnabled = config.SpacePose != null;
         _current = book.Current(spaceId);
 
@@ -156,6 +176,8 @@ public sealed class SpaceSettingsForm : Form
         poseFields.Padding = new Padding(6);
         _poseGroup.Controls.Add(poseFields);
 
+        BuildObjectGroup();
+
         var nameRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 6) };
         nameRow.Controls.Add(new Label { Text = "이름", AutoSize = true, Margin = new Padding(3, 7, 3, 3) });
         nameRow.Controls.Add(_name);
@@ -164,6 +186,16 @@ public sealed class SpaceSettingsForm : Form
         right.Controls.Add(nameRow);
         right.Controls.Add(_bg);
         right.Controls.Add(_poseGroup);
+        right.Controls.Add(_objGroup);
+
+        // 오른쪽이 화면보다 길어지면 세로로 스크롤한다(§4.6)
+        var scroll = new Panel { AutoScroll = true, Margin = new Padding(0) };
+        right.Location = new Point(0, 0);
+        scroll.Controls.Add(right);
+        var pref = right.GetPreferredSize(Size.Empty);
+        var maxHeight = (Screen.PrimaryScreen?.WorkingArea.Height ?? 900) - 160;
+        var scrolls = pref.Height > maxHeight;
+        scroll.Size = new Size(pref.Width + (scrolls ? SystemInformation.VerticalScrollBarWidth : 0) + 2, Math.Min(pref.Height, maxHeight));
 
         var left = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1 };
         left.Controls.Add(new Label { Text = "프리셋", AutoSize = true });
@@ -173,7 +205,7 @@ public sealed class SpaceSettingsForm : Form
         CancelButton = close;   // Esc도 닫기
         var root = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Dock = DockStyle.Fill };
         root.Controls.Add(left, 0, 0);
-        root.Controls.Add(right, 1, 0);
+        root.Controls.Add(scroll, 1, 0);
         root.Controls.Add(close, 1, 1);
         Controls.Add(root);
         ActiveControl = _list;   // 열자마자 휠을 굴려 값이 바뀌지 않게
@@ -212,6 +244,40 @@ public sealed class SpaceSettingsForm : Form
             UpdateEnabled();
         };
         _imageRefresh.Click += (_, _) => _requestImages();
+        _oRefresh.Click += (_, _) =>
+        {
+            _requestImages();
+            _requestObjects();
+        };
+        _objAdd.Click += (_, _) => AddObject();
+        _objDelete.Click += (_, _) => DeleteObject();
+        _objList.SelectedIndexChanged += (_, _) =>
+        {
+            if (_filling) return;
+            Flush();   // 다른 소품을 고르기 전에 기다리던 값을 보낸다(§5.3b와 같음)
+            _filling = true;
+            try { LoadObject(); }
+            finally { _filling = false; }
+            UpdateObjEnabled();
+        };
+        _objList.ItemCheck += (_, e) =>
+        {
+            if (_filling || _current == null || e.Index >= _current.Objects.Count) return;
+            var o = _current.Objects[e.Index];
+            o.On = e.NewValue == CheckState.Checked;
+            QueueObj(o.Uid, "on");
+            MarkDirty();
+            Flush();   // 체크박스는 바로 보낸다(§4.4)
+        };
+        _oImage.SelectedIndexChanged += (_, _) =>
+        {
+            if (_filling || CurObj is not { } o) return;
+            o.Image = _oImage.SelectedIndex <= 0 ? null : (string)_oImage.SelectedItem!;
+            QueueObj(o.Uid, "image");
+            MarkDirty();
+            Flush();   // 그림은 바로 보낸다(§4.4)
+        };
+        _kind.SelectedIndexChanged += (_, _) => UpdateObjEnabled();
         _fit.Click += (_, _) => Fit();
         _delete.Click += (_, _) => DeleteCurrent();
         _name.Leave += (_, _) => CommitName();
@@ -231,7 +297,7 @@ public sealed class SpaceSettingsForm : Form
             CommitName();
             if (!_noSend)
             {
-                foreach (var box in new[] { _fX, _fY, _fZ, _fSize, _repX, _repY, _pX, _pY, _pZ, _pYaw }) box.Commit();
+                foreach (var box in new[] { _fX, _fY, _fZ, _fSize, _repX, _repY, _pX, _pY, _pZ, _pYaw, _oX, _oY, _oZ, _oSize, _oRx, _oRy, _oRz }) box.Commit();
                 Flush();
             }
             _sendTimer.Stop();
@@ -250,6 +316,7 @@ public sealed class SpaceSettingsForm : Form
         try
         {
             FillImages(null);
+            FillKinds();
             if (_faceList.Items.Count > 0) _faceList.SelectedIndex = 0;
         }
         finally { _filling = false; }
@@ -361,6 +428,7 @@ public sealed class SpaceSettingsForm : Form
             LoadFace();
         }
         finally { _filling = false; }
+        RebuildObjects(0);
         UpdateEnabled();
     }
 
@@ -386,6 +454,16 @@ public sealed class SpaceSettingsForm : Form
         foreach (var name in _images) _image.Items.Add(name);
         if (selected != null && !_image.Items.Contains(selected)) _image.Items.Add(selected);
         _image.SelectedIndex = selected == null ? 0 : _image.Items.IndexOf(selected);
+    }
+
+    /// <summary>소품 그림 콤보를 채운다(FillImages와 같은 방식). _filling 안에서 부른다</summary>
+    void FillObjImages(string? selected)
+    {
+        _oImage.Items.Clear();
+        _oImage.Items.Add(NoObjectImage);
+        foreach (var name in _images) _oImage.Items.Add(name);
+        if (selected != null && !_oImage.Items.Contains(selected)) _oImage.Items.Add(selected);
+        _oImage.SelectedIndex = selected == null ? 0 : _oImage.Items.IndexOf(selected);
     }
 
     void UpdateEnabled()
@@ -453,10 +531,14 @@ public sealed class SpaceSettingsForm : Form
         CommitName();
         Dictionary<string, SpaceFace> faces;
         SpacePoseSetting pose;
+        List<SpaceObject>? objects = null;   // 원본에서 만들면 소품 없음(§4.11)
+        var nextObject = 1;
         if (_current != null)
         {
             faces = _current.Faces.ToDictionary(kv => kv.Key, kv => kv.Value.Clone());
             pose = _current.Pose.Clone();
+            objects = _current.Objects.Select(o => o.Clone()).ToList();
+            nextObject = _current.NextObjectNumber;
         }
         else if (_config.SpaceFaces is { } known)
         {
@@ -469,7 +551,7 @@ public sealed class SpaceSettingsForm : Form
             RebuildList();   // 고를 수 없으면 있던 줄로 되돌린다
             return;
         }
-        _current = _book.Add(_spaceId, faces, pose);
+        _current = _book.Add(_spaceId, faces, pose, objects, nextObject);
         RebuildList();
         Apply();
         LoadCurrent();
@@ -557,6 +639,7 @@ public sealed class SpaceSettingsForm : Form
         {
             _pendingFaces.Clear();
             _pendingPose = false;
+            _pendingObjs.Clear();
             return;
         }
         if (_pendingFaces.Count > 0)
@@ -571,6 +654,20 @@ public sealed class SpaceSettingsForm : Form
         {
             _pendingPose = false;
             if (_poseEnabled) Send(new JsonObject { ["space_pose"] = PoseFromBoxes().ToJson() });
+        }
+        if (_pendingObjs.Count > 0)
+        {
+            // 값 하나 바꾸기: 바뀐 소품의 바뀐 값만 space_objects로 보낸다(§4.12)
+            var objects = new JsonObject();
+            foreach (var (uid, keys) in _pendingObjs)
+            {
+                if (_current?.Objects.FirstOrDefault(o => o.Uid == uid) is not { } o) continue;
+                var values = new JsonObject();
+                foreach (var key in keys) values[key] = o.ValueOf(key);
+                objects[uid] = values;
+            }
+            _pendingObjs.Clear();
+            if (objects.Count > 0) Send(new JsonObject { ["space_objects"] = objects });
         }
     }
 
@@ -602,6 +699,183 @@ public sealed class SpaceSettingsForm : Form
         UpdateEnabled();
     }
 
+    // ── 소품 ────────────────────────────────────────────────
+
+    SpaceObject? CurObj => _current != null && _objList.SelectedIndex >= 0 && _objList.SelectedIndex < _current.Objects.Count ? _current.Objects[_objList.SelectedIndex] : null;
+
+    /// <summary>배치 목록의 이름: "&lt;종류 id&gt; &lt;번호&gt;". 번호는 같은 종류 안의 순서(§4.7)</summary>
+    string ObjName(int index)
+    {
+        var objects = _current!.Objects;
+        return $"{objects[index].Preset} {objects.Take(index + 1).Count(o => o.Preset == objects[index].Preset)}";
+    }
+
+    void BuildObjectGroup()
+    {
+        var left = NewTable(1);
+        left.Controls.Add(_objList);
+        left.Controls.Add(_kind);
+        var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        buttons.Controls.Add(_objAdd);
+        buttons.Controls.Add(_objDelete);
+        left.Controls.Add(buttons);
+
+        var imageRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        imageRow.Controls.Add(new Label { Text = "그림", AutoSize = true, Margin = new Padding(3, 7, 3, 3) });
+        imageRow.Controls.Add(_oImage);
+        imageRow.Controls.Add(_oRefresh);
+        new ToolTip().SetToolTip(_oRefresh, "그림·소품 종류 목록 새로 고침");
+        var fields = NewTable(5);
+        var range = _book.ObjectRange;
+        AddRanged(fields, "x", _oXs, _oX, range.X, -ObjectRangeSettings.PosLimit, ObjectRangeSettings.PosLimit, ObjectRangeSettings.PosGap, OnObjChanged);
+        AddRanged(fields, "y", _oYs, _oY, range.Y, -ObjectRangeSettings.PosLimit, ObjectRangeSettings.PosLimit, ObjectRangeSettings.PosGap, OnObjChanged);
+        AddRanged(fields, "z", _oZs, _oZ, range.Z, -ObjectRangeSettings.PosLimit, ObjectRangeSettings.PosLimit, ObjectRangeSettings.PosGap, OnObjChanged);
+        AddFixed(fields, "rx", _oRxs, _oRx);
+        AddFixed(fields, "ry", _oRys, _oRy);
+        AddFixed(fields, "rz", _oRzs, _oRz);
+        AddRanged(fields, "크기", _oSizeS, _oSize, range.Size, ObjectRangeSettings.SizeMin, ObjectRangeSettings.SizeMax, ObjectRangeSettings.SizeGap, OnObjChanged);
+        _objFields.AddRange([_oXs, _oX, _oYs, _oY, _oZs, _oZ, _oRxs, _oRx, _oRys, _oRy, _oRzs, _oRz, _oSizeS, _oSize]);
+
+        var right = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Margin = new Padding(9, 0, 0, 0) };
+        right.Controls.Add(imageRow);
+        right.Controls.Add(fields);
+        var table = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Padding = new Padding(6) };
+        table.Controls.Add(left);
+        table.Controls.Add(right);
+        _objGroup.Controls.Add(table);
+        _objGroup.Text = $"소품 0 / {SpaceObject.MaxCount}";
+    }
+
+    /// <summary>범위가 고정인 한 줄(회전 −180∼180): 이름 | −180 | 슬라이더 | 180 | 값</summary>
+    void AddFixed(TableLayoutPanel panel, string label, PoseSlider slider, CommitBox box)
+    {
+        slider.SetLimits(box.Minimum, box.Maximum);
+        Bind(slider, box, OnObjChanged);
+        box.Anchor = AnchorStyles.Left;
+        panel.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left });
+        panel.Controls.Add(new Label { Text = "-180", AutoSize = true, Anchor = AnchorStyles.None });
+        panel.Controls.Add(slider);
+        panel.Controls.Add(new Label { Text = "180", AutoSize = true, Anchor = AnchorStyles.None });
+        panel.Controls.Add(box);
+    }
+
+    /// <summary>소품 종류 콤보를 채운다. 이미 고른 종류가 목록에 있으면 유지한다</summary>
+    void FillKinds()
+    {
+        var was = _filling;
+        _filling = true;
+        try
+        {
+            var keep = _kind.SelectedItem as string;
+            _kind.Items.Clear();
+            foreach (var k in _kinds ?? []) _kind.Items.Add(k.Id);
+            _kind.SelectedIndex = _kind.Items.Count == 0 ? -1 : Math.Max(0, _kind.Items.IndexOf(keep ?? ""));
+        }
+        finally { _filling = was; }
+    }
+
+    /// <summary>배치 목록을 다시 채우고 select번째(범위 안으로)를 고른다. 보내지 않는다</summary>
+    void RebuildObjects(int select)
+    {
+        var was = _filling;
+        _filling = true;
+        try
+        {
+            _objList.BeginUpdate();
+            _objList.Items.Clear();
+            var count = _current?.Objects.Count ?? 0;
+            for (var i = 0; i < count; i++) _objList.Items.Add(ObjName(i), _current!.Objects[i].On);
+            if (count > 0) _objList.SelectedIndex = Math.Clamp(select, 0, count - 1);
+            _objList.EndUpdate();
+            _objGroup.Text = $"소품 {count} / {SpaceObject.MaxCount}";
+            LoadObject();
+        }
+        finally { _filling = was; }
+        UpdateObjEnabled();
+    }
+
+    /// <summary>고른 소품의 값으로 칸을 채운다(_filling 안에서 부른다)</summary>
+    void LoadObject()
+    {
+        if (CurObj is not { } o) return;
+        FillObjImages(o.Image);
+        _oX.Value = Fit(o.X, _oX);
+        _oY.Value = Fit(o.Y, _oY);
+        _oZ.Value = Fit(o.Z, _oZ);
+        _oRx.Value = Fit(o.Rx, _oRx);
+        _oRy.Value = Fit(o.Ry, _oRy);
+        _oRz.Value = Fit(o.Rz, _oRz);
+        _oSize.Value = Fit(o.Size, _oSize);
+    }
+
+    void UpdateObjEnabled()
+    {
+        var has = _current != null;   // 원본이면 소품 절 전체가 비활성(§4.3)
+        _objGroup.Enabled = has;
+        var cur = CurObj;
+        foreach (var c in _objFields) c.Enabled = cur != null;
+        var allowImage = cur != null && _kinds?.FirstOrDefault(k => k.Id == cur.Preset)?.Image != false;   // 종류를 모를 때는 막지 않는다
+        _oImage.Enabled = allowImage;
+        _kind.Enabled = has && _kinds != null;
+        _objAdd.Enabled = has && _kind.SelectedIndex >= 0 && _current!.Objects.Count < SpaceObject.MaxCount;
+        _objDelete.Enabled = cur != null;
+    }
+
+    void QueueObj(string uid, string key)
+    {
+        if (!_pendingObjs.TryGetValue(uid, out var keys)) _pendingObjs[uid] = keys = new HashSet<string>();
+        keys.Add(key);
+    }
+
+    /// <summary>고른 소품의 칸이 바뀌었다: 바뀐 값만 소품에 쓰고 150ms 뒤에(계속 바뀌면 150ms마다) 보낸다(§4.4)</summary>
+    void OnObjChanged()
+    {
+        if (CurObj is not { } o) return;
+        var changes = new (string Key, double Old, decimal Now, Action<double> Set)[]
+        {
+            ("x", o.X, _oX.Value, v => o.X = v), ("y", o.Y, _oY.Value, v => o.Y = v), ("z", o.Z, _oZ.Value, v => o.Z = v),
+            ("rx", o.Rx, _oRx.Value, v => o.Rx = v), ("ry", o.Ry, _oRy.Value, v => o.Ry = v), ("rz", o.Rz, _oRz.Value, v => o.Rz = v),
+            ("size", o.Size, _oSize.Value, v => o.Size = v),
+        };
+        foreach (var (key, old, now, set) in changes)
+        {
+            if (Math.Abs(old - (double)now) < 1e-9) continue;
+            set((double)now);
+            QueueObj(o.Uid, key);
+        }
+        _sendTimer.Start();
+        MarkDirty();
+    }
+
+    /// <summary>고른 종류로 새 소품을 만들고 고른다. 소품 전체를 space_objects_set으로 보내고 바로 저장한다(§4.9, §4.12)</summary>
+    void AddObject()
+    {
+        if (_current == null || _kind.SelectedItem is not string kind || _current.Objects.Count >= SpaceObject.MaxCount) return;
+        Flush();
+        _current.Objects.Add(new SpaceObject { Uid = _current.NewUid(), Preset = kind });
+        _book.Save();
+        SendObjectsSet();
+        RebuildObjects(_current.Objects.Count - 1);
+    }
+
+    /// <summary>고른 소품을 지우고 다음(없으면 이전) 소품을 고른다. 확인 창은 없다(§4.7, §4.9)</summary>
+    void DeleteObject()
+    {
+        if (_current == null || _objList.SelectedIndex < 0 || _objList.SelectedIndex >= _current.Objects.Count) return;
+        Flush();
+        var index = _objList.SelectedIndex;
+        _current.Objects.RemoveAt(index);
+        _book.Save();
+        SendObjectsSet();
+        RebuildObjects(index);
+    }
+
+    void SendObjectsSet()
+    {
+        if (_noSend || _current == null) return;
+        Send(new JsonObject { ["space_objects_set"] = _book.ObjectsJson(_current) });
+    }
+
     // ── 바깥에서 부르는 것 ──────────────────────────────────
 
     /// <summary>연결이 끊겨 닫는다. 기다리던 값은 보내지 않고 저장은 한다(§5.3i)</summary>
@@ -617,8 +891,20 @@ public sealed class SpaceSettingsForm : Form
     {
         _images = images;
         _filling = true;
-        try { FillImages(FaceId is { } id ? FaceView(id).Image : null); }
+        try
+        {
+            FillImages(FaceId is { } id ? FaceView(id).Image : null);
+            FillObjImages(CurObj?.Image);
+        }
         finally { _filling = false; }
+    }
+
+    /// <summary>소품 종류 목록 답(§4.10). 종류 콤보를 다시 채우고 [추가]·그림 콤보의 활성을 맞춘다</summary>
+    public void SetObjectKinds(IReadOnlyList<VishamosObjectKind>? kinds)
+    {
+        _kinds = kinds;
+        FillKinds();
+        UpdateObjEnabled();
     }
 
     /// <summary>config.get 답(§5.3g·§5.3h). 맞춤을 기다릴 때 말고는 공간 프리셋의 값을 덮지 않는다. 다른 공간의 답은 쓰지 않는다</summary>

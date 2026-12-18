@@ -24,6 +24,7 @@ public sealed class VishamosSpaceTab : UserControl
     SpacePoseForm? _poseForm;   // 열려 있는 위치 창(모달). 수정할 수 있는 면이 없는 공간
     SpaceSettingsForm? _spaceForm;   // 열려 있는 공간 설정 팝업(모달). 수정할 수 있는 면이 있는 공간(명세 12 §5.2)
     SpacePresetBook? _book;
+    IReadOnlyList<VishamosObjectKind>? _kinds;   // 소품 종류 목록(명세 12 §4.10)
     IReadOnlyList<string>? _images;   // 배경 그림 목록(명세 12 §5.3f)
     PoseRangeSettings _poseRange = new();   // 위치 창 슬라이더 범위. 설정의 객체를 그대로 받아 창이 고친다
 
@@ -44,6 +45,7 @@ public sealed class VishamosSpaceTab : UserControl
 
     /// <summary>공간 설정 팝업을 열 때와 ⟳를 눌렀을 때 배경 그림 목록을 요청한다(§5.3f)</summary>
     public event Action? SpaceImagesRequested;
+    public event Action? SpaceObjectsRequested;
 
     public VishamosSpaceTab()
     {
@@ -86,6 +88,13 @@ public sealed class VishamosSpaceTab : UserControl
     {
         _images = images;
         if (images != null) _spaceForm?.SetImages(images);
+    }
+
+    /// <summary>소품 종류 목록(연결이 없어 비웠으면 null). 열려 있는 팝업에도 알린다(§4.10)</summary>
+    public void SetObjectKinds(IReadOnlyList<VishamosObjectKind>? kinds)
+    {
+        _kinds = kinds;
+        _spaceForm?.SetObjectKinds(kinds);
     }
 
     /// <summary>공간 프리셋 이름이 바뀌었을 때 목록 줄을 다시 맞춘다(§5.2b)</summary>
@@ -215,8 +224,9 @@ public sealed class VishamosSpaceTab : UserControl
     void OpenSpaceForm(Form? owner, VishamosSpace space)
     {
         SpaceImagesRequested?.Invoke();
-        using var form = new SpaceSettingsForm(space.Id, space.Faces!, _config!, _poseRange, _book!, _images, json => SetRequested?.Invoke(json),
-            presetId => SpacePresetChosen?.Invoke(space.Id, presetId), () => SpaceImagesRequested?.Invoke());
+        SpaceObjectsRequested?.Invoke();
+        using var form = new SpaceSettingsForm(space.Id, space.Faces!, _config!, _poseRange, _book!, _images, _kinds, json => SetRequested?.Invoke(json),
+            presetId => SpacePresetChosen?.Invoke(space.Id, presetId), () => SpaceImagesRequested?.Invoke(), () => SpaceObjectsRequested?.Invoke());
         _spaceForm = form;
         try { form.ShowDialog(owner); }
         finally { _spaceForm = null; }

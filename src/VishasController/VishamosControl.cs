@@ -27,6 +27,8 @@ public sealed class VishamosControl : IModuleControl
     int _charactersRequestId;   // 요청마다 올려서 오래된 "답 없음" 확인을 버린다
     int _spacesRequestId;
     int _imagesRequestId;
+    int _objectsRequestId;
+    int _objectsAnswers;   // 받은 소품 종류 목록 답 수(그림 목록과 같은 방식)
     int _imagesAnswers;   // 받은 그림 목록 답 수. 5초 안에 늘지 않았으면 답 없음으로 로그를 남긴다
     (string Character, string Motion)? _sentBody;   // 이번 11 연결에서 마지막으로 보낸 캐릭터와 움직임. 이것과 같으면 Vishamos가 무기를 되돌리지 않는다(명세 10 §1.3e)
     (string Character, string Motion)? _pendingSwitch;   // 목록에서 전환을 보낸 캐릭터와 움직임. 그 config.get 답의 outfit으로 선택 값 의상을 맞춘다(명세 11 §1.2b)
@@ -151,6 +153,9 @@ public sealed class VishamosControl : IModuleControl
 
     /// <summary>Vishamos 배경 그림 목록(명세 12 §5.3f). 메모리에만 두고, 연결이 끊기면 비운다</summary>
     public IReadOnlyList<string>? SpaceImages { get; private set; }
+
+    /// <summary>Vishamos 소품 종류 목록(명세 12 §4.10). 메모리에만 두고, 연결이 끊기면 비운다. 소품 id 목록은 Book.ObjectKinds에도 넣는다</summary>
+    public IReadOnlyList<VishamosObjectKind>? ObjectKinds { get; private set; }
 
     /// <summary>공간 목록에서 ▶를 눌렀거나 공간 설정 팝업에서 프리셋을 골랐다: 확인 없이 space(편집할 수 있는 공간이면 면·위치도, 명세 12 §5.4a)만 보내고
     /// 선택 값의 공간을 바꾼다. presetId가 있으면(""은 원본) 그 공간에서 쓰는 것을 먼저 바꾼다. 시냅스 프리셋은 고치지 않는다. 감지 상태는 다시 보내지 않는다.
@@ -392,6 +397,31 @@ public sealed class VishamosControl : IModuleControl
             _mainForm.AddLog(Module.Vishamos, "배경 그림 목록 답이 없음", LogLevel.Warn);
     }
 
+    /// <summary>space_objects.get을 보내고, 5초 안에 답이 없으면 로그 탭에 남긴다(이전 목록은 유지, 명세 12 §4.10)</summary>
+    public async Task RequestSpaceObjectsAsync()
+    {
+        var id = ++_objectsRequestId;
+        var answers = _objectsAnswers;
+        _markSent();
+        var client = _linkedClient();
+        if (client == null || !await client.RequestVishamosSpaceObjectsAsync())
+        {
+            _mainForm.AddLog(Module.Vishamos, "소품 종류 목록을 요청하지 못함", LogLevel.Warn);
+            return;
+        }
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        if (id == _objectsRequestId && answers == _objectsAnswers && _linkedClient() != null)
+            _mainForm.AddLog(Module.Vishamos, "소품 종류 목록 답이 없음", LogLevel.Warn);
+    }
+
+    public void OnSpaceObjects(IReadOnlyList<VishamosObjectKind> list)
+    {
+        _objectsAnswers++;
+        ObjectKinds = list;
+        Book.ObjectKinds = list.Select(k => k.Id).ToList();
+        _mainForm.SetSpaceObjects(list);
+    }
+
     public void OnSpaceImages(IReadOnlyList<string> list)
     {
         _imagesAnswers++;
@@ -449,6 +479,9 @@ public sealed class VishamosControl : IModuleControl
             _mainForm.SetVishamosSpaces(null);
             SpaceImages = null;
             _mainForm.SetSpaceImages(null);
+            ObjectKinds = null;
+            Book.ObjectKinds = null;
+            _mainForm.SetSpaceObjects(null);
             return;
         }
         if (had) return;
@@ -492,6 +525,7 @@ public sealed class VishamosControl : IModuleControl
         client.VishamosCharactersReceived += OnCharacters;
         client.VishamosSpacesReceived += OnSpaces;
         client.VishamosSpaceImagesReceived += OnSpaceImages;
+        client.VishamosSpaceObjectsReceived += OnSpaceObjects;
     }
 
     public void Detach(SynapseClient client)
@@ -501,6 +535,7 @@ public sealed class VishamosControl : IModuleControl
         client.VishamosCharactersReceived -= OnCharacters;
         client.VishamosSpacesReceived -= OnSpaces;
         client.VishamosSpaceImagesReceived -= OnSpaceImages;
+        client.VishamosSpaceObjectsReceived -= OnSpaceObjects;
     }
 
     /// <summary>서버와 끊겨도 여기서는 비우지 않는다. 목록·답은 기기 연결 표에서 11이 없어질 때 OnDevicesChanged가 비운다(지금 동작 그대로)</summary>

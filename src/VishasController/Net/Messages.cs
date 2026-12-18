@@ -84,6 +84,9 @@ public sealed record VishamosSpace(string Id, IReadOnlyList<string>? Faces = nul
     public bool Editable => Faces is { Count: > 0 };
 }
 
+/// <summary>space_objects.get 답의 소품 종류 하나(규약 §2.8). Image는 그림을 고를 수 있는지</summary>
+public sealed record VishamosObjectKind(string Id, bool Image);
+
 /// <summary>
 /// characters.get 답의 구성(무기) 하나(규약 §2.3). Actions는 그 구성에서 action_keys에 쓸 수 있는 (레이어, 상태).
 /// Weapon은 weapon 키에 넣을 값(null은 맨손), Slot은 main·sub·both(그 밖은 ""), AllowSub는 주무기로 들 때 보조무기를 함께 들 수 있는지.
@@ -231,6 +234,21 @@ public static class MessageParser
         var list = new List<string>();
         foreach (var item in arr.EnumerateArray())
             if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } name) list.Add(name);
+        return list;
+    }
+
+    /// <summary>Vishamos에 소품 종류 목록 요청(Vishamos 규약 §2.8, 41 → 기기).</summary>
+    public static string SpaceObjectsGetJson(int signature, int to) =>
+        $$"""{"to":{{to}},"from":{{signature}},"type":"space_objects.get","data":""}""";
+
+    /// <summary>space_objects.get 답(Vishamos 규약 §2.8). id가 문자열이 아닌 항목은 버린다. objects가 배열이 아니면 null.</summary>
+    public static IReadOnlyList<VishamosObjectKind>? ParseSpaceObjects(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("objects", out var arr) || arr.ValueKind != JsonValueKind.Array) return null;
+        var list = new List<VishamosObjectKind>();
+        foreach (var item in arr.EnumerateArray())
+            if (item.ValueKind == JsonValueKind.Object && GetString(item, "id") is { Length: > 0 } id && !list.Any(k => k.Id == id))
+                list.Add(new VishamosObjectKind(id, item.TryGetProperty("image", out var im) && im.ValueKind == JsonValueKind.True));
         return list;
     }
 
