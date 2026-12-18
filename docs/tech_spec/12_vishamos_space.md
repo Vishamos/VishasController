@@ -167,6 +167,7 @@ Pose window (opened by [S])
 | §5.1∼§5.4, §5.6 공간 프리셋과 공간 설정 팝업(Mod-62) | 구현. `space`를 보내는 경로는 모두 `SpacePresetBook.AddSpaceTo` 한 곳을 지난다. 설정 키는 `SpacePresets`·`SpaceOrigins`·`SpaceLast`·`FaceRange`. 공간 목록을 못 받았을 때 원본은 기록된 위치만 보냄. "+ 추가"를 쓸 수 없으면 "+ 추가 (값을 받지 못함)"으로 보임. 새 팝업에는 "0으로" 버튼이 없음 | d3c94f6 |
 | §5.5 시냅스 프리셋의 공간 칸(Mod-63) | 구현. `PresetSetting.SpacePresetId`. 적용한 시냅스 프리셋을 편집해 확인할 때도 보내지 않은 채 "지금 쓰는 것"이 바뀜 | 555773a |
 | §5.4c 원본의 면을 `null`로 되돌리기(Mod-64) | 구현. 원본 초기화 뒤 오는 `config.get`의 면 값이 "+ 추가" 때 복사하는 원본 값이 됨 | 3879014 |
+| §4 공간 프리셋의 소품(Mod-31) | 구현. `SpacePreset.Objects`, 보내기는 `SpacePresetBook.AddSpaceTo`(`space_objects_set`)와 `SpaceSettingsForm`(추가·삭제 전체, 값 변경 `space_objects`). 공간 목록을 못 받았으면 원본에 `{}`를 보내지 않음. ⟳ 하나가 그림·종류 목록을 함께 받음. 배치 이름 번호는 목록 안 같은 종류의 순서라 삭제하면 당겨짐(§4.7과 다름, uid는 유지). §4.6a 탭 나누기는 화면 확인 뒤 | 76cc23d |
 | 목록 다시 그릴 때 줄 Dispose 누락(Mod-25, #14. 11·10 목록 포함) | 고침, 빌드 통과 | c2f641f |
 | 잠재 결함(qa 2026-12-05, 증상이 보이면 고침) | ① 받은 `space_pose.yaw`가 아주 큰 수면 decimal 변환 예외 ② `_unanswered`가 위치 전송이 아닌 답에도 줄어 ▲▼ 연속 중 칸이 잠깐 되돌아갈 수 있음 ③ 직접 입력한 값이 자리수 그대로 나감(§2.4 yaw 정수·소수 둘째 자리와 다름) | - |
 
