@@ -230,9 +230,9 @@ public sealed class SpacePresetBook
             data["space_pose"] = preset.Pose.ToJson();
             return;
         }
-        // 원본: 규약에 처음 상태로 되돌리는 방법이 없어 그림만 비운다(§5.4c). on은 마지막 상태로 남는다
+        // 원본: 면 값을 null로 보내 그 면을 처음 상태로 되돌린다(§5.4c, 규약 §2.7). JsonObject는 null 값도 그대로 쓴다
         foreach (var id in faces ?? [])
-            faceJson[id] = new JsonObject { ["image"] = null };
+            faceJson[id] = null;
         if (faceJson.Count > 0) data["space_faces"] = faceJson;
         if (OriginPose(space) is { } pose) data["space_pose"] = pose.ToJson();
     }
