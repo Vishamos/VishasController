@@ -156,6 +156,7 @@ public sealed class SpaceSettingsForm : Form
         var bgTable = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Padding = new Padding(6) };
         bgTable.Controls.Add(_faceList);
         bgTable.Controls.Add(faceRight);
+        bgTable.Dock = DockStyle.Fill;   // (0,0)에 두면 제목과 위·왼쪽 테두리를 덮는다(§4.6b)
         _bg.Controls.Add(bgTable);
         _needImage.AddRange([_fit, _fX, _fXs, _fY, _fYs, _fZ, _fZs, _fSize, _fSizeS, _repX, _repY]);
 
@@ -174,6 +175,7 @@ public sealed class SpaceSettingsForm : Form
         poseFields.Controls.Add(_pYaw);
         Bind(_pYawS, _pYaw, OnPoseChanged);
         poseFields.Padding = new Padding(6);
+        poseFields.Dock = DockStyle.Fill;
         _poseGroup.Controls.Add(poseFields);
 
         BuildObjectGroup();
@@ -182,20 +184,27 @@ public sealed class SpaceSettingsForm : Form
         nameRow.Controls.Add(new Label { Text = "이름", AutoSize = true, Margin = new Padding(3, 7, 3, 3) });
         nameRow.Controls.Add(_name);
         nameRow.Controls.Add(_delete);
+        // 탭 둘(§4.6): "공간"(배경, 캐릭터 위치)과 "소품". 열 때마다 첫 탭(공간)이 선택된다(§4.6a)
+        var spaceContent = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Margin = new Padding(0) };
+        spaceContent.Controls.Add(_bg);
+        spaceContent.Controls.Add(_poseGroup);
+        var tabs = new TabControl { Margin = new Padding(0) };
+        var spacePage = new TabPage("공간") { AutoScroll = true, Padding = new Padding(3) };
+        var objPage = new TabPage("소품") { AutoScroll = true, Padding = new Padding(3) };
+        spacePage.Controls.Add(spaceContent);
+        objPage.Controls.Add(_objGroup);
+        tabs.TabPages.Add(spacePage);
+        tabs.TabPages.Add(objPage);
+        // 탭 안이 화면보다 길어지면 탭 안에서 세로로 스크롤한다(§4.6)
+        var sp = spaceContent.GetPreferredSize(Size.Empty);
+        var op = _objGroup.GetPreferredSize(Size.Empty);
+        var maxHeight = (Screen.PrimaryScreen?.WorkingArea.Height ?? 900) - 160 - nameRow.GetPreferredSize(Size.Empty).Height;
+        var contentH = Math.Max(sp.Height, op.Height);
+        var scrolls = contentH + 40 > maxHeight;
+        tabs.Size = new Size(Math.Max(sp.Width, op.Width) + (scrolls ? SystemInformation.VerticalScrollBarWidth : 0) + 16, Math.Min(contentH + 40, maxHeight));
         var right = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Margin = new Padding(9, 0, 0, 0) };
         right.Controls.Add(nameRow);
-        right.Controls.Add(_bg);
-        right.Controls.Add(_poseGroup);
-        right.Controls.Add(_objGroup);
-
-        // 오른쪽이 화면보다 길어지면 세로로 스크롤한다(§4.6)
-        var scroll = new Panel { AutoScroll = true, Margin = new Padding(0) };
-        right.Location = new Point(0, 0);
-        scroll.Controls.Add(right);
-        var pref = right.GetPreferredSize(Size.Empty);
-        var maxHeight = (Screen.PrimaryScreen?.WorkingArea.Height ?? 900) - 160;
-        var scrolls = pref.Height > maxHeight;
-        scroll.Size = new Size(pref.Width + (scrolls ? SystemInformation.VerticalScrollBarWidth : 0) + 2, Math.Min(pref.Height, maxHeight));
+        right.Controls.Add(tabs);
 
         var left = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1 };
         left.Controls.Add(new Label { Text = "프리셋", AutoSize = true });
@@ -205,7 +214,7 @@ public sealed class SpaceSettingsForm : Form
         CancelButton = close;   // Esc도 닫기
         var root = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Dock = DockStyle.Fill };
         root.Controls.Add(left, 0, 0);
-        root.Controls.Add(scroll, 1, 0);
+        root.Controls.Add(right, 1, 0);
         root.Controls.Add(close, 1, 1);
         Controls.Add(root);
         ActiveControl = _list;   // 열자마자 휠을 굴려 값이 바뀌지 않게
@@ -742,6 +751,7 @@ public sealed class SpaceSettingsForm : Form
         var table = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Padding = new Padding(6) };
         table.Controls.Add(left);
         table.Controls.Add(right);
+        table.Dock = DockStyle.Fill;
         _objGroup.Controls.Add(table);
         _objGroup.Text = $"소품 0 / {SpaceObject.MaxCount}";
     }
