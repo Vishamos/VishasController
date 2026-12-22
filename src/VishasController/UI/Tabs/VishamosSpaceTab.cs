@@ -21,8 +21,8 @@ public sealed class VishamosSpaceTab : UserControl
     VishamosConfig? _config;   // 지금 연결에서 받은 마지막 config.get 답. 연결이 없어지면 null(§2.7)
     IReadOnlyList<VishamosSpace>? _spaces;
     string? _listKey;   // 지금 그려진 목록의 내용 요약. 같으면 다시 그리지 않는다(§2.2a)
-    SpacePoseForm? _poseForm;   // 열려 있는 위치 창(모달). 수정할 수 있는 면이 없는 공간
-    SpaceSettingsForm? _spaceForm;   // 열려 있는 공간 설정 팝업(모달). 수정할 수 있는 면이 있는 공간(명세 12 §5.2)
+    SpacePoseForm? _poseForm;   // 열려 있는 위치 창(모달). 투명 공간
+    SpaceSettingsForm? _spaceForm;   // 열려 있는 공간 설정 팝업(모달). 투명 공간이 아닌 공간(명세 12 §5.0·§5.2)
     SpacePresetBook? _book;
     IReadOnlyList<VishamosObjectKind>? _kinds;   // 소품 종류 목록(명세 12 §4.10)
     IReadOnlyList<string>? _images;   // 배경 그림 목록(명세 12 §5.3f)
@@ -224,7 +224,8 @@ public sealed class VishamosSpaceTab : UserControl
     {
         if (_poseForm != null || _config?.SpacePose == null || !IsConnected) return;
         var owner = FindForm();
-        if (_book != null && _spaces?.FirstOrDefault(s => s.Id == spaceId) is { Editable: true } info)
+        // 면이 없는 공간도 config.get 답에 space_objects 키가 있으면(투명 공간이 아니면) 설정 팝업을 연다(§5.0a·§5.0b)
+        if (_book != null && _spaces?.FirstOrDefault(s => s.Id == spaceId) is { } info && (info.Editable || _config.SpaceObjectsPresent))
         {
             OpenSpaceForm(owner, info);
             return;
@@ -235,12 +236,12 @@ public sealed class VishamosSpaceTab : UserControl
         finally { _poseForm = null; }
     }
 
-    /// <summary>수정할 수 있는 면이 있는 공간의 설정 팝업(§5.2). 닫은 뒤에도 버튼·줄은 만지지 않는다</summary>
+    /// <summary>투명 공간이 아닌 공간의 설정 팝업(§5.0·§5.2). 닫은 뒤에도 버튼·줄은 만지지 않는다</summary>
     void OpenSpaceForm(Form? owner, VishamosSpace space)
     {
         SpaceImagesRequested?.Invoke();
         SpaceObjectsRequested?.Invoke();
-        using var form = new SpaceSettingsForm(space.Id, space.Faces!, _config!, _poseRange, _book!, _images, _kinds, json => SetRequested?.Invoke(json),
+        using var form = new SpaceSettingsForm(space.Id, space.Faces ?? [], _config!, _poseRange, _book!, _images, _kinds, json => SetRequested?.Invoke(json),
             presetId => SpacePresetChosen?.Invoke(space.Id, presetId), () => SpaceImagesRequested?.Invoke(), () => SpaceObjectsRequested?.Invoke(),
             _deck, () => FavoriteChanged?.Invoke());
         _spaceForm = form;

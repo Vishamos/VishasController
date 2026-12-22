@@ -7,7 +7,8 @@ using WrapNumericUpDown = VishasController.UI.SpacePoseForm.WrapNumericUpDown;
 namespace VishasController.UI;
 
 /// <summary>
-/// 공간 설정 팝업(모달, 명세 12 §5.2): 수정할 수 있는 면이 있는 공간(`room`)의 공간 프리셋 고르기·추가·삭제, 배경 면 편집, 캐릭터 위치.
+/// 공간 설정 팝업(모달, 명세 12 §5.2): 투명 공간이 아닌 공간의 공간 프리셋 고르기·추가·삭제, 배경 면 편집, 캐릭터 위치, 소품.
+/// 면이 없는 공간(`stage` 같은 맵)은 "배경" 묶음만 숨긴다(§5.0a).
 /// 값은 바꾸면 바로 보내고(§5.3b) 컨트롤러에 저장한다(§5.6). 취소는 없다. 보내는 내용은 바뀐 면 하나(`space_faces`) 또는 위치(`space_pose`)뿐이다.
 /// 연결이 끊겨 닫을 때는 보내지 않는다(저장은 한다, §5.3i).
 /// </summary>
@@ -93,7 +94,7 @@ public sealed class SpaceSettingsForm : Form
         new() { Minimum = min, Maximum = max, Increment = step, DecimalPlaces = decimals, Width = decimals == 0 ? 60 : 70 };
 
     /// <param name="spaceId">설정할 지금 공간 id</param>
-    /// <param name="faceIds">그 공간의 수정할 수 있는 면 id(spaces.get의 faces)</param>
+    /// <param name="faceIds">그 공간의 수정할 수 있는 면 id(spaces.get의 faces). 면이 없는 공간이면 빈 목록</param>
     /// <param name="config">창을 열 때의 config.get 답</param>
     /// <param name="poseRange">위치 슬라이더 범위. 창에서 고치면 이 객체를 바로 바꾼다</param>
     /// <param name="images">배경 그림 목록. 아직 못 받았으면 null</param>
@@ -170,6 +171,7 @@ public sealed class SpaceSettingsForm : Form
         bgTable.Controls.Add(faceRight);
         bgTable.Dock = DockStyle.Fill;   // (0,0)에 두면 제목과 위·왼쪽 테두리를 덮는다(§4.6b)
         _bg.Controls.Add(bgTable);
+        _bg.Visible = faceIds.Count > 0;   // 면이 없는 공간(§5.0a)
         _needImage.AddRange([_fit, _fX, _fXs, _fY, _fYs, _fZ, _fZs, _fSize, _fSizeS, _repX, _repY]);
 
         // 캐릭터 위치
@@ -502,8 +504,8 @@ public sealed class SpaceSettingsForm : Form
 
     // ── 목록 ────────────────────────────────────────────────
 
-    /// <summary>"+ 추가"를 쓸 수 있는지: 원본에서 만들려면 마지막 답에 space_faces가 있어야 한다(§5.3c)</summary>
-    bool CanAdd => _current != null || _config.SpaceFaces != null;
+    /// <summary>"+ 추가"를 쓸 수 있는지: 면이 있는 공간을 원본에서 만들려면 마지막 답에 space_faces가 있어야 한다(§5.3c)</summary>
+    bool CanAdd => _current != null || _faceIds.Count == 0 || _config.SpaceFaces != null;
 
     /// <summary>프리셋 목록을 다시 채우고 고른 것을 고른다. 고르기 이벤트는 일으키지 않는다</summary>
     void RebuildList()
@@ -563,9 +565,10 @@ public sealed class SpaceSettingsForm : Form
             objects = _current.Objects.Select(o => o.Clone()).ToList();
             nextObject = _current.NextObjectNumber;
         }
-        else if (_config.SpaceFaces is { } known)
+        else if (CanAdd)
         {
-            faces = _faceIds.ToDictionary(id => id, id => (known.GetValueOrDefault(id) ?? new SpaceFace()).Clone());
+            var known = _config.SpaceFaces;   // 면이 없는 공간이면 면 값은 비워 둔다(§5.0a)
+            faces = _faceIds.ToDictionary(id => id, id => (known?.GetValueOrDefault(id) ?? new SpaceFace()).Clone());
             pose = _config.SpacePose is { } p ? SpacePoseSetting.From(p) : new SpacePoseSetting();
             if (_book.OriginPose(_spaceId) == null) _book.SetOriginPose(_spaceId, pose.Clone());
         }

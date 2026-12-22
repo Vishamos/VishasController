@@ -165,10 +165,10 @@ public sealed class VishamosControl : IModuleControl
     /// <summary>Vishamos 소품 종류 목록(명세 12 §4.10). 메모리에만 두고, 연결이 끊기면 비운다. 소품 id 목록은 Book.ObjectKinds에도 넣는다</summary>
     public IReadOnlyList<VishamosObjectKind>? ObjectKinds { get; private set; }
 
-    /// <summary>공간 목록에서 ▶를 눌렀거나 공간 설정 팝업에서 프리셋을 골랐다: 확인 없이 space(편집할 수 있는 공간이면 면·위치도, 명세 12 §5.4a)만 보내고
+    /// <summary>공간 목록에서 ▶를 눌렀거나 공간 설정 팝업에서 프리셋을 골랐다: 확인 없이 space(면·위치·소품도, 명세 12 §5.4a·§5.0c)만 보내고
     /// 선택 값의 공간을 바꾼다. presetId가 있으면(""은 원본) 그 공간에서 쓰는 것을 먼저 바꾼다. 시냅스 프리셋은 고치지 않는다. 감지 상태는 다시 보내지 않는다.
     /// 위치 창이 열려 있으면 ▶를 누를 수 없고 창을 닫을 때 위치를 보내므로 여기서는 space만 보낸다(명세 12 §2.3)</summary>
-    public async Task ChooseSpaceAsync(string id, string? presetId = null)
+    public async Task ChooseSpaceAsync(string id, string? presetId = null, bool fromPopup = false)
     {
         try
         {
@@ -181,7 +181,7 @@ public sealed class VishamosControl : IModuleControl
             Changed?.Invoke();
             _markSent();
             var data = new JsonObject();
-            Book.AddSpaceTo(data, id, Spaces);
+            Book.AddSpaceTo(data, id, Spaces, fromPopup);
             if (!await client.SetVishamosConfigAsync(data.ToJsonString()))
                 _mainForm.AddLog(Module.Vishamos, "공간 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
@@ -345,7 +345,7 @@ public sealed class VishamosControl : IModuleControl
             }
             _sentBody = body;
         }
-        if (s.Space != "") Book.AddSpaceTo(data, s.Space, Spaces);   // 편집할 수 있는 공간이면 면·위치도(명세 12 §5.4a)
+        if (s.Space != "") Book.AddSpaceTo(data, s.Space, Spaces);   // 면·위치·소품도(명세 12 §5.4a·§5.0c)
         _markSent();
         if (!await client.SetVishamosConfigAsync(data.ToJsonString()))
         {

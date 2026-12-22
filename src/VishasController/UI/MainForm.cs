@@ -101,7 +101,7 @@ public sealed class MainForm : Form
     public event Action<string, string, string>? VishamosColorPresetEditRequested;   // 의상 탭 ⚙️·"+ 색 프리셋 추가": 색 프리셋 id("" = 새로), 캐릭터 id, 의상 id(명세 13 §2.1)
     public event Action<string>? VishamosSpaceChosen;  // 공간 목록에서 ▶를 눌렀을 때(명세 12 §2.3)
     public event Action? PoseRangeChanged;   // 위치 창에서 슬라이더 범위를 고쳤을 때(명세 12 §2.4b)
-    public event Action<string, string>? VishamosSpacePresetChosen;   // 공간 설정 팝업에서 프리셋을 골랐을 때(공간 id, 공간 프리셋 id. ""은 원본, 명세 12 §5.3a)
+    public event Action<string, string, bool>? VishamosSpacePresetChosen;   // 공간 설정 팝업이나 덱에서 프리셋을 골랐을 때(공간 id, 공간 프리셋 id. ""은 원본, 팝업이면 true. 명세 12 §5.3a·§5.0c)
     public event Action? VishamosSpaceObjectsRequested;   // 공간 설정 팝업을 열거나 소품 ⟳를 눌러 소품 종류 목록이 필요할 때(명세 12 §4.10)
     public event Action? VishamosSpaceImagesRequested;   // 공간 설정 팝업을 열거나 ⟳를 눌러 배경 그림 목록이 필요할 때(명세 12 §5.3f)
 
@@ -161,7 +161,7 @@ public sealed class MainForm : Form
         _vishamos.Space.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
         _vishamos.Space.SpaceChosen += id => VishamosSpaceChosen?.Invoke(id);
         _vishamos.Space.PoseRangeChanged += () => PoseRangeChanged?.Invoke();
-        _vishamos.Space.SpacePresetChosen += (space, preset) => VishamosSpacePresetChosen?.Invoke(space, preset);
+        _vishamos.Space.SpacePresetChosen += (space, preset) => VishamosSpacePresetChosen?.Invoke(space, preset, true);
         _vishamos.Space.SpaceImagesRequested += () => VishamosSpaceImagesRequested?.Invoke();
         _vishamos.Space.SpaceObjectsRequested += () => VishamosSpaceObjectsRequested?.Invoke();
         _vishamos.Settings.SettingsClicked += () => ModuleSettingsRequested?.Invoke(Module.Vishamos);
@@ -186,7 +186,7 @@ public sealed class MainForm : Form
         _deck.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _deck.PresetClicked += p => PresetApplyRequested?.Invoke(p);
         _deck.SpaceClicked += id => VishamosSpaceChosen?.Invoke(id);
-        _deck.SpacePresetClicked += (space, preset) => VishamosSpacePresetChosen?.Invoke(space, preset);
+        _deck.SpacePresetClicked += (space, preset) => VishamosSpacePresetChosen?.Invoke(space, preset, false);
         _deck.SceneClicked += uuid => DeckSceneChosen?.Invoke(uuid);
         _deck.OutfitClicked += id => VishamosOutfitChosen?.Invoke(id);
         _deck.ColorPresetClicked += id => VishamosColorPresetChosen?.Invoke(id);

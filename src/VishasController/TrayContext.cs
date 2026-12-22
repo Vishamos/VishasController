@@ -134,7 +134,7 @@ public sealed class TrayContext : ApplicationContext
         UpdatePresetViews();
         _mainForm.VishamosCharacterChosen += (id, motion) => _ = _vishamos.ChooseCharacterAsync(id, motion);
         _mainForm.VishamosSpaceChosen += id => _ = _vishamos.ChooseSpaceAsync(id);
-        _mainForm.VishamosSpacePresetChosen += (space, preset) => _ = _vishamos.ChooseSpaceAsync(space, preset);
+        _mainForm.VishamosSpacePresetChosen += (space, preset, fromPopup) => _ = _vishamos.ChooseSpaceAsync(space, preset, fromPopup);
         _mainForm.VishamosSpaceImagesRequested += () => _ = _vishamos.RequestSpaceImagesAsync();
         _mainForm.VishamosSpaceObjectsRequested += () => _ = _vishamos.RequestSpaceObjectsAsync();
         _mainForm.VishamosWeaponChosen += (weapon, subWeapon, mainChosen) => _ = _vishamos.ChooseWeaponAsync(weapon, subWeapon, mainChosen);

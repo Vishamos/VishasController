@@ -323,13 +323,16 @@ public sealed class SpacePresetBook
     public string Describe(PresetSetting p) =>
         p.SpacePresetId != "" && Find(p.SpacePresetId) is { } sp && sp.Space == p.Space ? $"{p.Space} › {sp.Name}" : p.Space;
 
-    /// <summary>`space`가 든 config.set의 내용을 채운다(명세 12 §5.4a). 편집할 수 있는 공간이면 면과 위치도 넣는다.
-    /// list는 받은 공간 목록(못 받았으면 null). 목록을 모르면 공간 프리셋은 저장된 면 전부, 원본은 면 없이 보낸다(§5.4b)</summary>
-    public void AddSpaceTo(JsonObject data, string space, IReadOnlyList<VishamosSpace>? list)
+    /// <summary>`space`가 든 config.set의 내용을 채운다(명세 12 §5.4a·§5.0c). 면·위치·소품을 넣는다.
+    /// list는 받은 공간 목록(못 받았으면 null). 목록을 모르면 공간 프리셋은 저장된 면 전부, 원본은 면 없이 보낸다(§5.4b).
+    /// fromPopup은 공간 설정 팝업에서 적용했을 때(투명 공간이 아닌 것을 안다)</summary>
+    public void AddSpaceTo(JsonObject data, string space, IReadOnlyList<VishamosSpace>? list, bool fromPopup = false)
     {
         data["space"] = space;
         var faces = list?.FirstOrDefault(s => s.Id == space)?.Faces;
-        if (list != null && faces is not { Count: > 0 }) return;   // 수정할 수 없는 공간(none, stage)은 공간만
+        // 면이 없는 공간은 공간 프리셋이 없고 팝업에서 적용한 것도 아니면 공간만 보낸다:
+        // 투명 공간일 수 있어 보내면 거부 경고가 남는다(§5.0c)
+        if (list != null && faces is not { Count: > 0 } && !fromPopup && !PresetsOf(space).Any()) return;
         var faceJson = new JsonObject();
         if (Current(space) is { } preset)
         {
@@ -345,7 +348,7 @@ public sealed class SpacePresetBook
             faceJson[id] = null;
         if (faceJson.Count > 0) data["space_faces"] = faceJson;
         if (OriginPose(space) is { } pose) data["space_pose"] = pose.ToJson();
-        if (list != null) data["space_objects_set"] = new JsonObject();   // 원본에는 소품이 없다: 모두 치운다(명세 12 §4.3). 목록을 모르면 편집할 수 있는 공간인지 몰라 보내지 않는다
+        if (list != null) data["space_objects_set"] = new JsonObject();   // 원본에는 소품이 없다: 모두 치운다(명세 12 §4.3). 목록을 모르면 투명 공간인지 몰라 보내지 않는다
     }
 
     /// <summary>space_objects_set에 넣을 소품 전체(§4.12). 종류 목록을 받았으면 목록에 없는 종류의 소품은 뺀다(저장값은 그대로)</summary>
