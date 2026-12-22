@@ -25,6 +25,10 @@ public sealed class VishamosOutfitTab : UserControl
     IReadOnlyList<ColorPreset> _presets = [];
     string _selectedPresetId = "";   // 사용자 선택 값의 색 프리셋 id
     string? _listKey;   // 지금 그려진 목록의 내용 요약. 같으면 다시 그리지 않는다
+    DeckSettings _deck = new();   // 즐겨찾기. 설정의 객체를 그대로 받아 ☆가 고친다
+
+    /// <summary>줄의 ☆를 눌러 즐겨찾기를 바꿨을 때(명세 16 §3)</summary>
+    public event Action? FavoriteChanged;
 
     /// <summary>config.get을 보내 달라는 요청(탭이 보일 때, 연결이 생길 때, ⟳)</summary>
     public event Action? GetRequested;
@@ -66,6 +70,9 @@ public sealed class VishamosOutfitTab : UserControl
     }
 
     // ── 바깥에서 부르는 것 ──────────────────────────────────
+
+    /// <summary>☆가 고칠 즐겨찾기(설정 객체)를 정한다(명세 16 §3.5)</summary>
+    public void SetDeck(DeckSettings deck) => _deck = deck;
 
     /// <summary>서버가 알려 준 11의 연결 상태. 연결이 없다가 생기면 보이는 동안 다시 읽고, 없어지면 받은 답을 잊는다</summary>
     public void SetLink(VishamosLink link)
@@ -137,7 +144,7 @@ public sealed class VishamosOutfitTab : UserControl
             foreach (var outfit in outfits)
             {
                 bool originalCurrent = currentPreset == null && config?.Outfit == outfit;
-                AddOriginalRow(outfit, originalCurrent, enabled && !originalCurrent);
+                AddOriginalRow(character, outfit, originalCurrent, enabled && !originalCurrent);
                 foreach (var p in shown.Where(p => p.Outfit == outfit))
                 {
                     bool current = p == currentPreset;
@@ -145,7 +152,7 @@ public sealed class VishamosOutfitTab : UserControl
                 }
                 // 의상마다 그 색 프리셋 줄 끝에 "+ 색 프리셋 추가"(그 의상용, §3.1). 연결과 관계없이 열 수 있다(§3.5)
                 var addOutfit = outfit;
-                var add = new Button { Text = "+ 색 프리셋 추가", AutoSize = true, Margin = new Padding(Indent + SquareSize + 6, 3, 3, 6) };
+                var add = new Button { Text = "+ 색 프리셋 추가", AutoSize = true, Margin = new Padding(Indent + (SquareSize + 6) * 2, 3, 3, 6) };
                 new ToolTip().SetToolTip(add, $"{addOutfit} 의상의 새 색 프리셋");
                 add.Click += (_, _) => ColorPresetEditRequested?.Invoke("", character, addOutfit);
                 _list.Controls.Add(add);
@@ -154,31 +161,48 @@ public sealed class VishamosOutfitTab : UserControl
         _list.ResumeLayout();
     }
 
-    /// <summary>원본 줄: ▶, 의상 id, 흐린 글자 "원본"</summary>
-    void AddOriginalRow(string outfit, bool current, bool buttonEnabled)
+    /// <summary>원본 줄: ☆, ▶, 의상 id, 흐린 글자 "원본"</summary>
+    void AddOriginalRow(string character, string outfit, bool current, bool buttonEnabled)
     {
         var row = NewRow(current, 0);
-        row.Controls.Add(NewGo(buttonEnabled, () => OutfitChosen?.Invoke(outfit)), 0, 0);
+        row.Controls.Add(FavoriteButton.Create(DeckSettings.Has(_deck.Outfits, character, outfit), () =>
+        {
+            var on = DeckSettings.Toggle(_deck.Outfits, character, outfit);
+            FavoriteChanged?.Invoke();
+            return on;
+        }), 0, 0);
+        row.Controls.Add(NewGo(buttonEnabled, () => OutfitChosen?.Invoke(outfit)), 1, 0);
         var text = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         text.Controls.Add(new Label { Text = outfit, Font = _rowFont, UseMnemonic = false, AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         text.Controls.Add(new Label { Text = "원본", ForeColor = SystemColors.GrayText, AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
-        row.Controls.Add(text, 1, 0);
+        row.Controls.Add(text, 2, 0);
         _list.Controls.Add(row);
     }
 
-    /// <summary>색 프리셋 줄(들여 씀): ▶, 몸 색 1·2 견본, 이름, ⚙️(편집 창, 연결과 관계없이 열림)</summary>
+    /// <summary>색 프리셋 줄(▶부터 들여 씀, ☆는 다른 줄과 세로로 맞춤): ☆, ▶, 몸 색 1·2 견본, 이름, ⚙️(편집 창, 연결과 관계없이 열림)</summary>
     void AddPresetRow(ColorPreset p, bool current, bool buttonEnabled)
     {
         var row = NewRow(current, Indent);
-        row.Controls.Add(NewGo(buttonEnabled, () => ColorPresetChosen?.Invoke(p.Id)), 0, 0);
+        var id = p.Id;
+        row.Controls.Add(FavoriteButton.Create(p.Favorite, () =>
+        {
+            // 편집 창의 저장이 목록의 객체를 새것으로 바꾸므로 누를 때 id로 찾는다
+            if (_presets.FirstOrDefault(c => c.Id == id) is not { } target) return false;
+            target.Favorite = !target.Favorite;
+            FavoriteChanged?.Invoke();
+            return target.Favorite;
+        }), 0, 0);
+        var go = NewGo(buttonEnabled, () => ColorPresetChosen?.Invoke(id));
+        go.Margin = new Padding(Indent + 3, 3, 3, 3);
+        row.Controls.Add(go, 1, 0);
         var text = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         foreach (var hex in PreviewColors(p)) text.Controls.Add(Swatch(hex));
         text.Controls.Add(new Label { Text = p.Name, Font = _rowFont, UseMnemonic = false, AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
-        row.Controls.Add(text, 1, 0);
+        row.Controls.Add(text, 2, 0);
         var edit = new Button { Text = ModuleRow.SettingsGlyph, Font = _iconFont, Size = new Size(SquareSize, SquareSize) };
         new ToolTip().SetToolTip(edit, "색 프리셋 편집");
         edit.Click += (_, _) => ColorPresetEditRequested?.Invoke(p.Id, p.Character, p.Outfit);
-        row.Controls.Add(edit, 2, 0);
+        row.Controls.Add(edit, 3, 0);
         _list.Controls.Add(row);
     }
 
@@ -190,11 +214,11 @@ public sealed class VishamosOutfitTab : UserControl
     {
         var row = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1,
-            Padding = new Padding(indent, 0, 0, 0),
+            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 1,
             BackColor = current ? CurrentBack : Color.Transparent,
         };
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));   // ☆(들여 쓰지 않음)
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6 + indent));   // ▶
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         return row;

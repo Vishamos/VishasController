@@ -27,6 +27,9 @@ public sealed class PresetTab : UserControl
     /// <summary>"+ 프리셋 추가"를 눌렀을 때</summary>
     public event Action? AddClicked;
 
+    /// <summary>줄의 ☆를 눌러 프리셋의 Favorite를 바꿨을 때(명세 16 §3)</summary>
+    public event Action? FavoriteChanged;
+
     public PresetTab()
     {
         var add = new Button { Text = "+ 프리셋 추가", Dock = DockStyle.Bottom, AutoSize = true };
@@ -51,18 +54,26 @@ public sealed class PresetTab : UserControl
     {
         var row = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 5, RowCount = 1,
+            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 6, RowCount = 1,
             BackColor = applied ? AppliedBack : Color.Transparent,
         };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));   // ☆
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
 
+        row.Controls.Add(FavoriteButton.Create(p.Favorite, () =>
+        {
+            p.Favorite = !p.Favorite;
+            FavoriteChanged?.Invoke();
+            return p.Favorite;
+        }), 0, 0);
+
         var apply = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize) };
         apply.Click += (_, _) => ApplyClicked?.Invoke(p);
-        row.Controls.Add(apply, 0, 0);
+        row.Controls.Add(apply, 1, 0);
 
         var scene = p.SceneName == "" ? PresetEditForm.NoChange : p.SceneName;
         var character = p.Character == "" ? PresetEditForm.NoChange : p.Character;
@@ -70,23 +81,23 @@ public sealed class PresetTab : UserControl
         {
             Text = $"{p.Name}  [OBS - {scene} / Vm - {character}{(p.Space == "" ? "" : $" / Sp - {SpaceText(p)}")}]",
             Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
-        }, 1, 0);
+        }, 2, 0);
 
         var keys = new Button { Text = "K", Size = new Size(SquareSize, SquareSize), Enabled = keyEditEnabled };
         new ToolTip().SetToolTip(keys, "키 편집");
         keys.Click += (_, _) => KeyEditClicked?.Invoke(p);
-        row.Controls.Add(keys, 2, 0);
+        row.Controls.Add(keys, 3, 0);
 
         if (p.Start)
             row.Controls.Add(new Label
             {
                 Text = "S", Size = new Size(SquareSize, SquareSize), TextAlign = ContentAlignment.MiddleCenter,
                 BorderStyle = BorderStyle.FixedSingle,   // 표시만 하는 장식(클릭 동작 없음, §3.3)
-            }, 3, 0);
+            }, 4, 0);
 
         var edit = new Button { Text = "⚙️", Size = new Size(SquareSize, SquareSize) };
         edit.Click += (_, _) => EditClicked?.Invoke(p);
-        row.Controls.Add(edit, 4, 0);
+        row.Controls.Add(edit, 5, 0);
         return row;
     }
 }

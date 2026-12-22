@@ -298,6 +298,7 @@ public sealed class ColorPresetEditForm : Form
             Rim = _values[RimIndex],
             Outline = _values[OutlineIndex],
             Eye = _eye,
+            Favorite = _source.Favorite,
         };
     }
 

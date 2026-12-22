@@ -29,6 +29,9 @@ public sealed class SynapsePage : UserControl
     /// <summary>프리셋 하위 탭의 "+ 프리셋 추가"를 눌렀을 때</summary>
     public event Action? PresetAddClicked;
 
+    /// <summary>프리셋 줄의 ☆를 눌렀을 때</summary>
+    public event Action? FavoriteChanged;
+
     public SynapsePage()
     {
         var tabs = new TabControl { Dock = DockStyle.Fill };
@@ -44,6 +47,7 @@ public sealed class SynapsePage : UserControl
         _presets.KeyEditClicked += p => PresetKeyEditClicked?.Invoke(p);
         _presets.ApplyClicked += p => PresetApplyClicked?.Invoke(p);
         _presets.AddClicked += () => PresetAddClicked?.Invoke();
+        _presets.FavoriteChanged += () => FavoriteChanged?.Invoke();
     }
 
     /// <summary>프리셋 하위 탭 목록을 다시 그린다(명세 10 §3.1).</summary>

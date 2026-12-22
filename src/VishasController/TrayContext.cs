@@ -48,6 +48,9 @@ public sealed class TrayContext : ApplicationContext
         // MainForm(Control)을 먼저 만들면 UI 스레드의 SynchronizationContext가 설치된다
         _mainForm = new MainForm(_settings.Window, () => SaveQuickSettings("창 위치·크기"));
         _mainForm.ModuleSettingsRequested += OpenModuleSettings;
+        _mainForm.SetDeck(_settings.Deck);
+        _mainForm.FavoritesChanged += () => SaveQuickSettings("즐겨찾기");
+        _mainForm.ObsSceneFavoriteClicked += OnObsSceneFavoriteClicked;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _synapse = new SynapseControl(_mainForm, _settings, _ui, ShowBalloon, Refresh,
             () => _detect!.ResendCurrent(),   // 다시 연결되면 현재 확정 값을 한 번 보낸다(명세 08 §6.3). _detect는 아래에서 만든다
@@ -332,6 +335,7 @@ public sealed class TrayContext : ApplicationContext
                     copy.Name = $"{target.Name} 복사";
                     copy.Start = false;
                     copy.Last = false;
+                    copy.Favorite = false;   // 복사본은 즐겨찾기를 끈다(명세 16 §3.4)
                     _settings.Presets.Add(copy);
                 }
             }
@@ -354,6 +358,16 @@ public sealed class TrayContext : ApplicationContext
         SaveObsScenes();
         _mainForm.SetObsScenes(_obsScenes, _obsProgramUuid, scenes);
         _detect.Update(_obsProgramUuid, scenes);
+    }
+
+    /// <summary>장면 목록의 ☆(명세 16 §3.2a). 설정이 없는 장면은 만든다</summary>
+    void OnObsSceneFavoriteClicked(string uuid)
+    {
+        var scenes = _settings.Obs.Scenes;
+        if (!scenes.TryGetValue(uuid, out var set))
+            scenes[uuid] = set = new ObsSceneSetting { Name = _obsScenes.FirstOrDefault(s => s.Uuid == uuid)?.Name ?? "" };
+        set.Favorite = !set.Favorite;
+        SaveObsScenes();
     }
 
     void OnObsSceneWatchChosen(string uuid, string? watchUuid)

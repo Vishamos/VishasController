@@ -140,6 +140,7 @@ public sealed class SpacePreset
     public SpacePoseSetting Pose { get; set; } = new();
     public List<SpaceObject> Objects { get; set; } = new();   // 소품(명세 12 §4.2). 배열 순서가 화면 목록 순서
     public int NextObjectNumber { get; set; } = 1;           // 다음 uid의 번호(o1, o2…). 지운 번호를 다시 쓰지 않는다(§4.5)
+    public bool Favorite { get; set; }                       // 덱에 보이기(명세 16 §3.5)
 
     /// <summary>새 소품 uid를 정한다("o번호", 지금 있는 uid와 겹치면 건너뜀)</summary>
     public string NewUid()

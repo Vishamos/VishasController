@@ -27,6 +27,10 @@ public sealed class VishamosSpaceTab : UserControl
     IReadOnlyList<VishamosObjectKind>? _kinds;   // 소품 종류 목록(명세 12 §4.10)
     IReadOnlyList<string>? _images;   // 배경 그림 목록(명세 12 §5.3f)
     PoseRangeSettings _poseRange = new();   // 위치 창 슬라이더 범위. 설정의 객체를 그대로 받아 창이 고친다
+    DeckSettings _deck = new();   // 즐겨찾기. 설정의 객체를 그대로 받아 ☆가 고친다
+
+    /// <summary>줄이나 공간 설정 팝업의 ☆를 눌러 즐겨찾기를 바꿨을 때(명세 16 §3)</summary>
+    public event Action? FavoriteChanged;
 
     /// <summary>config.get을 보내 달라는 요청(탭이 보일 때, 연결이 생길 때, ⟳)</summary>
     public event Action? GetRequested;
@@ -79,6 +83,9 @@ public sealed class VishamosSpaceTab : UserControl
 
     /// <summary>위치 창이 쓰고 고칠 슬라이더 범위(설정 객체)를 정한다(§2.4b)</summary>
     public void SetPoseRange(PoseRangeSettings range) => _poseRange = range;
+
+    /// <summary>☆가 고칠 즐겨찾기(설정 객체)를 정한다(명세 16 §3.5)</summary>
+    public void SetDeck(DeckSettings deck) => _deck = deck;
 
     /// <summary>공간 프리셋 목록(§5). 줄에 지금 쓰는 프리셋 이름을 붙이고 공간 설정 팝업이 쓴다</summary>
     public void SetBook(SpacePresetBook book) => _book = book;
@@ -171,34 +178,42 @@ public sealed class VishamosSpaceTab : UserControl
         bool current = id != null && id == config?.Space;
         var row = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1,
+            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 1,
             BackColor = current ? CurrentBack : Color.Transparent,
         };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));   // ☆
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
+        if (id != null)
+            row.Controls.Add(FavoriteButton.Create(_deck.Spaces.Contains(id), () =>
+            {
+                var on = DeckSettings.Toggle(_deck.Spaces, id);
+                FavoriteChanged?.Invoke();
+                return on;
+            }), 0, 0);
         var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize), Enabled = enabled && id != null && !current };
         go.Click += (_, _) =>   // 줄 자체를 누르는 것은 아무것도 보내지 않는다(§2.3)
         {
             if (id != null) SpaceChosen?.Invoke(id);
         };
-        row.Controls.Add(go, 0, 0);
+        row.Controls.Add(go, 1, 0);
         if (id != null && _book?.Current(id) is { } used)
         {
             // 지금 쓰는 것이 공간 프리셋이면 이름을 흐린 글자로 붙인다(§5.2b)
             var name = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, AutoSize = true };
             name.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, AutoSize = true, Margin = new Padding(0, 6, 0, 0) });
             name.Controls.Add(new Label { Text = $" · {used.Name}", Font = _rowFont, UseMnemonic = false, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 6, 0, 0) });
-            row.Controls.Add(name, 1, 0);
+            row.Controls.Add(name, 2, 0);
         }
-        else row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 1, 0);
+        else row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 2, 0);
         if (current && config?.SpacePose != null)
         {
             // 지금 공간 줄에만 ⚙ 위치 창(§2.4a). 프리셋 탭 ⚙ 버튼과 같은 글자·크기
             var pose = new Button { Text = "⚙️", Size = new Size(SquareSize, SquareSize) };
             _tip.SetToolTip(pose, "공간 설정");
             pose.Click += (_, _) => OpenPoseForm(id!);
-            row.Controls.Add(pose, 2, 0);
+            row.Controls.Add(pose, 3, 0);
         }
         _list.Controls.Add(row);
     }
@@ -226,7 +241,8 @@ public sealed class VishamosSpaceTab : UserControl
         SpaceImagesRequested?.Invoke();
         SpaceObjectsRequested?.Invoke();
         using var form = new SpaceSettingsForm(space.Id, space.Faces!, _config!, _poseRange, _book!, _images, _kinds, json => SetRequested?.Invoke(json),
-            presetId => SpacePresetChosen?.Invoke(space.Id, presetId), () => SpaceImagesRequested?.Invoke(), () => SpaceObjectsRequested?.Invoke());
+            presetId => SpacePresetChosen?.Invoke(space.Id, presetId), () => SpaceImagesRequested?.Invoke(), () => SpaceObjectsRequested?.Invoke(),
+            _deck, () => FavoriteChanged?.Invoke());
         _spaceForm = form;
         try { form.ShowDialog(owner); }
         finally { _spaceForm = null; }

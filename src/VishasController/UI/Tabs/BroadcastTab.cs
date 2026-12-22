@@ -66,6 +66,9 @@ public sealed class BroadcastTab : UserControl
     /// <summary>게임 장면의 "감시 장면 만들기"를 눌렀을 때(sceneUuid, 명세 08 §3.5a)</summary>
     public event Action<string>? MakeWatchClicked;
 
+    /// <summary>장면 목록의 ☆ 칸을 눌렀을 때(sceneUuid, 명세 16 §3.2a). 받는 쪽이 설정 값을 바꾼다</summary>
+    public event Action<string>? SceneFavoriteClicked;
+
     /// <summary>"치지직 연동"을 눌렀을 때</summary>
     public event Action? AuthClicked;
 
@@ -77,7 +80,11 @@ public sealed class BroadcastTab : UserControl
     {
         _ratio = chatRatio is { } r && double.IsFinite(r) && r > 0 && r < 1 ? r : 0.55;
         var scenes = new GroupBox { Text = "장면", Dock = DockStyle.Fill };
+        _list.Columns.Add("☆", 32);   // 덱에 보이기(명세 16 §3.2a). 감시용 장면은 비운다
         _list.Columns.Add("장면", 220);
+        // 두 번 누른 것의 둘째는 MouseDoubleClick으로만 온다
+        _list.MouseClick += (_, e) => OnListClick(e);
+        _list.MouseDoubleClick += (_, e) => OnListClick(e);
         _list.Columns.Add("종류", 70);
         _list.Columns.Add("감시 장면", 180);
         _list.Columns.Add("감지 상태", 260);
@@ -195,6 +202,18 @@ public sealed class BroadcastTab : UserControl
     /// <summary>"치지직 연동" 버튼을 켜거나 끈다(인증 URL이 있을 때만 켬).</summary>
     public void SetChzzkAuth(bool available) => _auth.Enabled = available;
 
+    // ☆ 칸을 누르면 그 장면의 즐겨찾기를 바꾼다. 목록은 다시 만들지 않고 글자만 바꾼다(스크롤 유지)
+    void OnListClick(MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left || _list.GetItemAt(e.X, e.Y) is not { Tag: string uuid } item) return;
+        if (e.X >= item.SubItems[1].Bounds.Left || SettingOf(uuid)?.Kind == ObsSceneKind.Watcher) return;
+        SceneFavoriteClicked?.Invoke(uuid);
+        item.Text = StarText(SettingOf(uuid));
+    }
+
+    static string StarText(ObsSceneSetting? set) =>
+        set?.Kind == ObsSceneKind.Watcher ? "" : FavoriteButton.Glyph(set?.Favorite == true);
+
     string? SelectedUuid => _list.SelectedItems.Count > 0 ? _list.SelectedItems[0].Tag as string : null;
 
     static string KindText(ObsSceneKind kind) => kind switch { ObsSceneKind.Game => "게임", ObsSceneKind.Watcher => "감시용", _ => "일반" };
@@ -221,7 +240,7 @@ public sealed class BroadcastTab : UserControl
                     watch = scenes.FirstOrDefault(x => x.Uuid == set.Watch)?.Name ?? "(없음)";
                 var name = s.Uuid == programUuid ? $"▶ {s.Name} (방송 중)" : s.Name;
                 var detect = s.Uuid == programUuid && kind == ObsSceneKind.Game ? _detectText : "";
-                _list.Items.Add(new ListViewItem([name, KindText(kind), watch, detect]) { Tag = s.Uuid, Selected = s.Uuid == selected });
+                _list.Items.Add(new ListViewItem([StarText(set), name, KindText(kind), watch, detect]) { Tag = s.Uuid, Selected = s.Uuid == selected });
             }
             _list.EndUpdate();
         }
@@ -237,7 +256,7 @@ public sealed class BroadcastTab : UserControl
         foreach (ListViewItem item in _list.Items)
         {
             if (item.Tag as string != _programUuid || SettingOf(_programUuid ?? "")?.Kind != ObsSceneKind.Game) continue;
-            if (item.SubItems[3].Text != text) item.SubItems[3].Text = text;
+            if (item.SubItems[4].Text != text) item.SubItems[4].Text = text;
         }
     }
 

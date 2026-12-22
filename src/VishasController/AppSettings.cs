@@ -33,6 +33,7 @@ public sealed class AppSettings
     public FaceRangeSettings FaceRange { get; set; } = new();   // 배경 면 슬라이더 범위(명세 12 §5.2g)
     public ObjectRangeSettings ObjectRange { get; set; } = new();   // 소품 슬라이더 범위(명세 12 §4.8)
     public WindowSettings Window { get; set; } = new();            // 컨트롤 창의 위치·크기와 채팅|방송 정보 경계(명세 03 §1.2a, 14 §1.1a). 옛 파일에 없으면 기본값
+    public DeckSettings Deck { get; set; } = new();                // 덱에 보일 Vishamos 목록의 즐겨찾기(명세 16 §3.5)
 
     static readonly string Dir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VishaSTD", "controller");
@@ -80,6 +81,7 @@ public sealed class AppSettings
                 s.Widget ??= new();
                 s.Window ??= new();
                 s.Window.Normalize();
+                s.Deck ??= new();
                 s.PoseRange ??= new();
                 s.PoseRange.Normalize();
                 s.ColorPresets = s.ColorPresets?.Where(c => c != null).ToList() ?? new();
@@ -158,6 +160,7 @@ public sealed class PresetSetting
     public string ColorPresetId { get; set; } = "";   // 의상 색 프리셋 id(명세 13 §5.2). 비우면 원본. 시냅스 프리셋 의상 칸과 사용자 선택 값에서 쓴다
     /// <summary>키 표(명세 10 §1.4, 11 §2.14). 줄 순서대로 저장한다. null이면 저장된 키가 없는 것(이동 WASD, §1.4b). 옛 파일의 "Game"은 읽어도 쓰지 않는다</summary>
     public List<PresetKey>? Keys { get; set; }
+    public bool Favorite { get; set; }            // 덱에 보이기(명세 16 §3.5)
 
     /// <summary>저장된 키 표. 없으면 새 프리셋과 같은 이동 WASD 네 줄(명세 10 §1.4b)</summary>
     public List<PresetKey> KeysOrDefault() => Keys ?? PresetKey.DefaultKeys();
@@ -184,6 +187,7 @@ public sealed class ColorPreset
     public string? Rim { get; set; }       // 툰 색 림 "#RRGGBBAA"
     public string? Outline { get; set; }   // 툰 색 외곽선 "#RRGGBB"
     public string? Eye { get; set; }       // 눈 id
+    public bool Favorite { get; set; }     // 덱에 보이기(명세 16 §3.5)
 
     /// <summary>파일에서 읽은 값을 쓸 수 있게 고친다: 빈 id는 새로 만든다</summary>
     public void Normalize()
@@ -420,6 +424,7 @@ public sealed class ObsSceneSetting
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
     public ObsSceneKind Kind { get; set; } = ObsSceneKind.General;
     public string? Watch { get; set; }       // 종류가 게임일 때 고른 감시 장면의 sceneUuid
+    public bool Favorite { get; set; }       // 덱에 보이기(명세 16 §3.5)
 }
 
 /// <summary>공간 위치 창의 x·y·z 슬라이더 범위(명세 12 §2.4b). 모든 공간에 같이 쓴다.</summary>

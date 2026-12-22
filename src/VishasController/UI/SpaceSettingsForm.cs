@@ -76,6 +76,8 @@ public sealed class SpaceSettingsForm : Form
     readonly System.Windows.Forms.Timer _fitTimer = new() { Interval = FitWaitMs };
     readonly HashSet<string> _pendingFaces = new();   // 150ms를 기다리는 면
     string _fitFace = "";
+    readonly DeckSettings _deck;
+    readonly Button _star;   // 고른 것(원본 또는 프리셋)을 덱에 보이기(명세 16 §3.2a)
 
     SpacePreset? _current;   // 고른 공간 프리셋. null이면 원본
     bool _filling;           // 칸을 채우는 동안 바뀜 이벤트로 보내거나 고치지 않는다
@@ -100,9 +102,19 @@ public sealed class SpaceSettingsForm : Form
     /// <param name="apply">프리셋을 골랐을 때(공간 프리셋 id, ""은 원본). 공간·면·위치를 함께 보내는 일은 받는 쪽이 한다(§5.4a)</param>
     /// <param name="requestImages">그림 목록 ⟳</param>
     /// <param name="requestObjects">소품 종류 목록 ⟳(소품 절의 ⟳는 그림 목록도 함께 요청한다)</param>
+    /// <param name="deck">원본의 즐겨찾기를 담은 설정 객체</param>
+    /// <param name="favoriteChanged">☆로 즐겨찾기를 바꾼 뒤(저장은 받는 쪽이 한다)</param>
     public SpaceSettingsForm(string spaceId, IReadOnlyList<string> faceIds, VishamosConfig config, PoseRangeSettings poseRange, SpacePresetBook book,
-        IReadOnlyList<string>? images, IReadOnlyList<VishamosObjectKind>? kinds, Action<string> send, Action<string> apply, Action requestImages, Action requestObjects)
+        IReadOnlyList<string>? images, IReadOnlyList<VishamosObjectKind>? kinds, Action<string> send, Action<string> apply, Action requestImages, Action requestObjects,
+        DeckSettings deck, Action favoriteChanged)
     {
+        _deck = deck;
+        _star = FavoriteButton.Create(false, () =>
+        {
+            var on = _current == null ? DeckSettings.Toggle(_deck.SpaceOrigins, spaceId) : _current.Favorite = !_current.Favorite;
+            favoriteChanged();
+            return on;
+        });
         _spaceId = spaceId;
         _faceIds = faceIds;
         _config = config;
@@ -181,6 +193,7 @@ public sealed class SpaceSettingsForm : Form
         BuildObjectGroup();
 
         var nameRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 6) };
+        nameRow.Controls.Add(_star);
         nameRow.Controls.Add(new Label { Text = "이름", AutoSize = true, Margin = new Padding(3, 7, 3, 3) });
         nameRow.Controls.Add(_name);
         nameRow.Controls.Add(_delete);
@@ -432,6 +445,7 @@ public sealed class SpaceSettingsForm : Form
         try
         {
             _name.Text = _current?.Name ?? "원본";
+            _star.Text = FavoriteButton.Glyph(_current?.Favorite ?? _deck.SpaceOrigins.Contains(_spaceId));
             SetPoseBoxes(PoseView());
             for (var i = 0; i < _faceIds.Count; i++) _faceList.SetItemChecked(i, FaceView(_faceIds[i]).On);
             LoadFace();

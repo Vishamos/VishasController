@@ -102,7 +102,7 @@ public sealed class VishamosControl : IModuleControl
     static ColorPreset CloneColorPreset(ColorPreset p) => new()
     {
         Id = p.Id, Name = p.Name, Character = p.Character, Outfit = p.Outfit, Colors = new(p.Colors),
-        Shade = p.Shade, Rim = p.Rim, Outline = p.Outline, Eye = p.Eye,
+        Shade = p.Shade, Rim = p.Rim, Outline = p.Outline, Eye = p.Eye, Favorite = p.Favorite,
     };
 
     /// <summary>그 색 프리셋의 캐릭터·의상의 색 항목 이름(명세 13 §1.2b). 캐릭터 목록을 못 받았으면 빈 목록(§2.6)</summary>

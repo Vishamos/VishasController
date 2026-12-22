@@ -19,6 +19,10 @@ public sealed class VishamosCharacterTab : UserControl
     VishamosConfig? _config;   // 지금 연결에서 받은 마지막 config.get 답. 연결이 없어지면 null(§1.5)
     IReadOnlyList<VishamosCharacter>? _characters;
     string? _listKey;   // 지금 그려진 목록의 내용 요약. 같으면 다시 그리지 않는다(§1.4a)
+    DeckSettings _deck = new();   // 즐겨찾기. 설정의 객체를 그대로 받아 ☆가 고친다
+
+    /// <summary>무기 줄의 ☆를 눌러 즐겨찾기를 바꿨을 때(명세 16 §3)</summary>
+    public event Action? FavoriteChanged;
 
     /// <summary>config.get을 보내 달라는 요청(탭이 보일 때, 연결이 생길 때, ⟳)</summary>
     public event Action? GetRequested;
@@ -59,6 +63,9 @@ public sealed class VishamosCharacterTab : UserControl
     }
 
     // ── 바깥에서 부르는 것 ──────────────────────────────────
+
+    /// <summary>☆가 고칠 즐겨찾기(설정 객체)를 정한다(명세 16 §3.5)</summary>
+    public void SetDeck(DeckSettings deck) => _deck = deck;
 
     /// <summary>서버가 알려 준 11의 연결 상태. 연결이 없다가 생기면 보이는 동안 다시 읽고(§1.6 ②), 없어지면 받은 답을 잊는다(§1.5)</summary>
     public void SetLink(VishamosLink link)
@@ -134,19 +141,20 @@ public sealed class VishamosCharacterTab : UserControl
             bool subAllowed = curMain == null || (mains.FirstOrDefault(s => s.Weapon == curMain)?.AllowSub ?? true);
 
             AddHeader("주무기");
-            AddItemRow("맨손", config?.WeaponPresent == true && curMain == null, enabled, () => WeaponChosen?.Invoke(null, curSub, true));
+            var character = currentChar.Id;
+            AddItemRow("맨손", config?.WeaponPresent == true && curMain == null, enabled, () => WeaponChosen?.Invoke(null, curSub, true), WeaponStar(_deck.Weapons, character, ""));
             foreach (var m in mains)
             {
                 var weapon = m.Weapon;
-                AddItemRow(m.Name, config?.WeaponPresent == true && curMain == weapon, enabled, () => WeaponChosen?.Invoke(weapon, m.AllowSub ? curSub : null, true));
+                AddItemRow(m.Name, config?.WeaponPresent == true && curMain == weapon, enabled, () => WeaponChosen?.Invoke(weapon, m.AllowSub ? curSub : null, true), WeaponStar(_deck.Weapons, character, weapon ?? ""));
             }
 
             AddHeader("보조무기");
-            AddItemRow("없음", config?.SubWeaponPresent == true && curSub == null, enabled && subAllowed, () => WeaponChosen?.Invoke(curMain, null, false));
+            AddItemRow("없음", config?.SubWeaponPresent == true && curSub == null, enabled && subAllowed, () => WeaponChosen?.Invoke(curMain, null, false), WeaponStar(_deck.SubWeapons, character, ""));
             foreach (var s in subs)
             {
                 var weapon = s.Weapon;
-                AddItemRow(s.Name, config?.SubWeaponPresent == true && curSub == weapon, enabled && subAllowed, () => WeaponChosen?.Invoke(curMain, weapon, false));
+                AddItemRow(s.Name, config?.SubWeaponPresent == true && curSub == weapon, enabled && subAllowed, () => WeaponChosen?.Invoke(curMain, weapon, false), WeaponStar(_deck.SubWeapons, character, weapon ?? ""));
             }
         }
         _list.ResumeLayout();
@@ -162,20 +170,30 @@ public sealed class VishamosCharacterTab : UserControl
             () => { if (id != null && motion != null) CharacterChosen?.Invoke(id, motion); });   // 줄 자체를 누르는 것은 아무것도 보내지 않는다(§1.2b)
     }
 
-    /// <summary>목록 한 줄: 왼쪽 ▶ 버튼과 글자. current면 배경을 바꾼다</summary>
-    void AddItemRow(string text, bool current, bool buttonEnabled, Action? click)
+    Button WeaponStar(Dictionary<string, List<string>> map, string character, string weapon) =>
+        FavoriteButton.Create(DeckSettings.Has(map, character, weapon), () =>
+        {
+            var on = DeckSettings.Toggle(map, character, weapon);
+            FavoriteChanged?.Invoke();
+            return on;
+        });
+
+    /// <summary>목록 한 줄: ☆(없으면 같은 폭을 비움), ▶ 버튼과 글자. current면 배경을 바꾼다</summary>
+    void AddItemRow(string text, bool current, bool buttonEnabled, Action? click, Button? star = null)
     {
         var row = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1,
+            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1,
             BackColor = current ? CurrentBack : Color.Transparent,
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        if (star != null) row.Controls.Add(star, 0, 0);
         var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize), Enabled = buttonEnabled };
         go.Click += (_, _) => click?.Invoke();
-        row.Controls.Add(go, 0, 0);
-        row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 1, 0);
+        row.Controls.Add(go, 1, 0);
+        row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 2, 0);
         _list.Controls.Add(row);
     }
 

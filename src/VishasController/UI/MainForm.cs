@@ -104,6 +104,9 @@ public sealed class MainForm : Form
     public event Action? VishamosSpaceObjectsRequested;   // 공간 설정 팝업을 열거나 소품 ⟳를 눌러 소품 종류 목록이 필요할 때(명세 12 §4.10)
     public event Action? VishamosSpaceImagesRequested;   // 공간 설정 팝업을 열거나 ⟳를 눌러 배경 그림 목록이 필요할 때(명세 12 §5.3f)
 
+    public event Action? FavoritesChanged;   // 어느 목록의 ☆를 눌러 즐겨찾기가 바뀌었을 때(명세 16 §3.5)
+    public event Action<string>? ObsSceneFavoriteClicked;   // 장면 목록의 ☆ 칸을 눌렀을 때(sceneUuid). 받는 쪽이 값을 바꾼다
+
     /// <param name="window">저장된 창 위치·크기(명세 03 §1.2a)</param>
     /// <param name="saveWindow">window를 바꾼 뒤 settings.json에 저장하는 동작</param>
     public MainForm(WindowSettings window, Action saveWindow)
@@ -166,6 +169,11 @@ public sealed class MainForm : Form
         _synapse.PresetKeyEditClicked += p => PresetKeyEditRequested?.Invoke(p);
         _synapse.PresetApplyClicked += p => PresetApplyRequested?.Invoke(p);
         _synapse.PresetAddClicked += () => PresetAddRequested?.Invoke();
+        _synapse.FavoriteChanged += OnFavoriteChanged;
+        _vishamos.Character.FavoriteChanged += OnFavoriteChanged;
+        _vishamos.Outfit.FavoriteChanged += OnFavoriteChanged;
+        _vishamos.Space.FavoriteChanged += OnFavoriteChanged;
+        _broadcastTab.SceneFavoriteClicked += uuid => ObsSceneFavoriteClicked?.Invoke(uuid);
         _broadcastTab.AuthClicked += () => ChzzkAuthRequested?.Invoke();
         _broadcastTab.SettingsClicked += () => ObsSettingsRequested?.Invoke();
         _broadcastTab.DetectSettingsClicked += uuid => ObsDetectSettingsRequested?.Invoke(uuid);
@@ -181,6 +189,16 @@ public sealed class MainForm : Form
 
         Controls.Add(_tabs);
     }
+
+    /// <summary>Vishamos 목록의 즐겨찾기(설정 객체). 각 탭이 그대로 받아 ☆로 고친다(명세 16 §3)</summary>
+    public void SetDeck(DeckSettings deck)
+    {
+        _vishamos.Character.SetDeck(deck);
+        _vishamos.Outfit.SetDeck(deck);
+        _vishamos.Space.SetDeck(deck);
+    }
+
+    void OnFavoriteChanged() => FavoritesChanged?.Invoke();
 
     /// <summary>창이 보이고 포커스가 있고 방송 탭의 "방송" 하위 탭(채팅이 보이는 곳)이 선택됐는지 (이때는 채팅 알림 풍선을 띄우지 않는다, 명세 02 §2.2)</summary>
     public bool IsBeingWatched =>
