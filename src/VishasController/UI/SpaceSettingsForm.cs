@@ -292,6 +292,7 @@ public sealed class SpaceSettingsForm : Form
             QueueObj(o.Uid, "on");
             MarkDirty();
             Flush();   // 체크박스는 바로 보낸다(§4.4)
+            _book.RaiseChanged();   // 덱의 상호작용 칸(명세 16 §4.6)
         };
         _oImage.SelectedIndexChanged += (_, _) =>
         {
@@ -729,13 +730,6 @@ public sealed class SpaceSettingsForm : Form
 
     SpaceObject? CurObj => _current != null && _objList.SelectedIndex >= 0 && _objList.SelectedIndex < _current.Objects.Count ? _current.Objects[_objList.SelectedIndex] : null;
 
-    /// <summary>배치 목록의 이름: "&lt;종류 id&gt; &lt;번호&gt;". 번호는 같은 종류 안의 순서(§4.7)</summary>
-    string ObjName(int index)
-    {
-        var objects = _current!.Objects;
-        return $"{objects[index].Preset} {objects.Take(index + 1).Count(o => o.Preset == objects[index].Preset)}";
-    }
-
     void BuildObjectGroup()
     {
         var left = NewTable(1);
@@ -811,7 +805,7 @@ public sealed class SpaceSettingsForm : Form
             _objList.BeginUpdate();
             _objList.Items.Clear();
             var count = _current?.Objects.Count ?? 0;
-            for (var i = 0; i < count; i++) _objList.Items.Add(ObjName(i), _current!.Objects[i].On);
+            for (var i = 0; i < count; i++) _objList.Items.Add(_current!.ObjectName(i), _current.Objects[i].On);
             if (count > 0) _objList.SelectedIndex = Math.Clamp(select, 0, count - 1);
             _objList.EndUpdate();
             _objGroup.Text = $"소품 {count} / {SpaceObject.MaxCount}";
@@ -881,6 +875,7 @@ public sealed class SpaceSettingsForm : Form
         Flush();
         _current.Objects.Add(new SpaceObject { Uid = _current.NewUid(), Preset = kind });
         _book.Save();
+        _book.RaiseChanged();
         SendObjectsSet();
         RebuildObjects(_current.Objects.Count - 1);
     }
@@ -893,6 +888,7 @@ public sealed class SpaceSettingsForm : Form
         var index = _objList.SelectedIndex;
         _current.Objects.RemoveAt(index);
         _book.Save();
+        _book.RaiseChanged();
         SendObjectsSet();
         RebuildObjects(index);
     }

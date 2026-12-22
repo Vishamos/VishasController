@@ -6,7 +6,7 @@ namespace VishasController.UI.Tabs;
 public enum DeckTarget { Presets, Space, Scenes, Outfit, Character }
 
 /// <summary>
-/// 덱 탭(명세 16 §1·§2): 즐겨찾기한 프리셋·공간·OBS 장면·의상·무기를 바로 실행한다. 설정은 하지 않는다.
+/// 덱 탭(명세 16 §1·§2·§4): 즐겨찾기한 프리셋·공간·OBS 장면·의상·무기와 지금 공간의 상호작용을 바로 실행한다. 설정은 하지 않는다.
 /// 값은 다른 탭과 같은 것을 받아 그리고, 누른 것은 이벤트로 넘긴다(각 탭의 ▶와 같은 길).
 /// </summary>
 public sealed class DeckTab : UserControl
@@ -19,6 +19,7 @@ public sealed class DeckTab : UserControl
     IReadOnlyList<VishamosCharacter>? _characters;
     IReadOnlyList<VishamosSpace>? _spaces;
     SpacePresetBook? _book;
+    IReadOnlyList<VishamosObjectKind>? _kinds;   // 소품 종류 목록(명세 12 §4.10)
     IReadOnlyList<ColorPreset> _colorPresets = [];
     string _selectedColorId = "";   // 사용자 선택 값의 색 프리셋 id
     IReadOnlyList<PresetSetting> _presets = [];
@@ -42,6 +43,7 @@ public sealed class DeckTab : UserControl
     public event Action<string>? OutfitClicked;                // 의상 id
     public event Action<string>? ColorPresetClicked;           // 색 프리셋 id
     public event Action<string?, string?, bool>? WeaponClicked;   // 캐릭터 탭 무기 ▶와 같은 값
+    public event Action<string?, string?>? InteractionClicked;    // uid, 상호작용 id. 둘 다 null이면 해제
 
     public DeckTab()
     {
@@ -67,7 +69,6 @@ public sealed class DeckTab : UserControl
         grid.SetRowSpan(_interactionCell, 2);
         Controls.Add(grid);
 
-        _interactionCell.SetMessage("준비 중");   // Vishamos-#39 규약 확정 뒤(§4)
         VisibleChanged += (_, _) => { if (Visible) Reload(); };
         Redraw();
     }
@@ -110,6 +111,12 @@ public sealed class DeckTab : UserControl
 
     public void SetBook(SpacePresetBook book) => _book = book;
 
+    public void SetObjectKinds(IReadOnlyList<VishamosObjectKind>? kinds)
+    {
+        _kinds = kinds;
+        Redraw();
+    }
+
     public void SetColorPresets(IReadOnlyList<ColorPreset> presets, string selectedId)
     {
         _colorPresets = presets;
@@ -146,6 +153,7 @@ public sealed class DeckTab : UserControl
         DrawScenes();
         DrawOutfits();
         DrawWeapons();
+        DrawInteractions();
     }
 
     // ── 화면 ────────────────────────────────────────────────
@@ -249,4 +257,39 @@ public sealed class DeckTab : UserControl
         }
         _weaponCell.SetItems(items);
     }
+
+    /// <summary>해제 버튼은 늘 두고, 그 아래에 지금 공간의 붙박이와 놓인 소품의 상호작용을 보인다(§4)</summary>
+    void DrawInteractions()
+    {
+        var items = new List<DeckItem> { new("상호작용 해제", false, () => InteractionClicked?.Invoke(null, null), IsConnected) };
+        if (!IsConnected) items.Add(new DeckItem("연결 안 됨", Dim: true));
+        else if (_config == null || _spaces == null) items.Add(new DeckItem("불러오는 중", Dim: true));
+        else
+        {
+            var fixedItems = new List<DeckItem>();
+            foreach (var target in _spaces.FirstOrDefault(s => s.Id == _config.Space)?.Interactables ?? [])
+            {
+                var name = target.Uid.StartsWith('@') ? target.Uid[1..] : target.Uid;
+                foreach (var action in target.Triggers) fixedItems.Add(Interaction(name, target.Uid, action));
+            }
+
+            // 지금 쓰는 공간 프리셋의 소품 중 켜진 것. 꺼진 것은 Vishamos가 거부한다. 원본이면 소품이 없다(§4.6)
+            var objectItems = new List<DeckItem>();
+            if (_config.Space is { } space && _book?.Current(space) is { } preset)
+                for (var i = 0; i < preset.Objects.Count; i++)
+                {
+                    var o = preset.Objects[i];
+                    if (!o.On) continue;
+                    foreach (var action in _kinds?.FirstOrDefault(k => k.Id == o.Preset)?.Triggers ?? [])
+                        objectItems.Add(Interaction(preset.ObjectName(i), o.Uid, action));
+                }
+
+            if (fixedItems.Count > 0) items.AddRange([new DeckItem("공간"), .. fixedItems]);
+            if (objectItems.Count > 0) items.AddRange([new DeckItem("소품"), .. objectItems]);
+            if (fixedItems.Count == 0 && objectItems.Count == 0) items.Add(new DeckItem("상호작용할 것 없음", Dim: true));
+        }
+        _interactionCell.SetItems(items);
+    }
+
+    DeckItem Interaction(string name, string uid, string action) => new($"{name} · {action}", false, () => InteractionClicked?.Invoke(uid, action));
 }

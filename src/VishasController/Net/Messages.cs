@@ -79,14 +79,17 @@ public sealed record BodyConfig(double? ReconnectSec, double? RegisterTimeoutSec
 /// <summary>config.get 답의 space_pose(규약 §2): 지금 공간 안 캐릭터 위치(미터)와 Y축 회전(도). 네 값이 모두 숫자일 때만 만든다.</summary>
 public sealed record VishamosSpacePose(double X, double Y, double Z, double Yaw);
 
-/// <summary>spaces.get 답의 공간 하나(규약 §2.4). Faces는 컨트롤러에서 수정할 수 있는 면 id(비면 수정할 수 없는 공간)</summary>
-public sealed record VishamosSpace(string Id, IReadOnlyList<string>? Faces = null)
+/// <summary>spaces.get 답의 공간 하나(규약 §2.4). Faces는 컨트롤러에서 수정할 수 있는 면 id(비면 수정할 수 없는 공간), Interactables는 공간에 붙박인 상호작용 오브젝트</summary>
+public sealed record VishamosSpace(string Id, IReadOnlyList<string>? Faces = null, IReadOnlyList<VishamosInteractable>? Interactables = null)
 {
     public bool Editable => Faces is { Count: > 0 };
 }
 
-/// <summary>space_objects.get 답의 소품 종류 하나(규약 §2.8). Image는 그림을 고를 수 있는지</summary>
-public sealed record VishamosObjectKind(string Id, bool Image);
+/// <summary>공간에 붙박인 오브젝트 하나(규약 §2.4·§2.9). Uid는 `@`로 시작한다. Triggers는 type이 trigger인 상호작용 id</summary>
+public sealed record VishamosInteractable(string Uid, IReadOnlyList<string> Triggers);
+
+/// <summary>space_objects.get 답의 소품 종류 하나(규약 §2.8). Image는 그림을 고를 수 있는지, Triggers는 type이 trigger인 상호작용 id(§2.9)</summary>
+public sealed record VishamosObjectKind(string Id, bool Image, IReadOnlyList<string>? Triggers = null);
 
 /// <summary>
 /// characters.get 답의 구성(무기) 하나(규약 §2.3). Actions는 그 구성에서 action_keys에 쓸 수 있는 (레이어, 상태).
@@ -219,9 +222,23 @@ public static class MessageParser
             if (s.TryGetProperty("faces", out var fa) && fa.ValueKind == JsonValueKind.Array)
                 foreach (var item in fa.EnumerateArray())
                     if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } face && !faces.Contains(face)) faces.Add(face);
-            list.Add(new VishamosSpace(id, faces));
+            var interactables = new List<VishamosInteractable>();
+            if (s.TryGetProperty("interactables", out var ia) && ia.ValueKind == JsonValueKind.Array)
+                foreach (var item in ia.EnumerateArray())
+                    if (GetString(item, "uid") is { Length: > 0 } uid) interactables.Add(new VishamosInteractable(uid, ParseTriggers(item)));
+            list.Add(new VishamosSpace(id, faces, interactables));
         }
         return list;
+    }
+
+    /// <summary>owner의 interactions에서 type이 trigger인 것의 id(규약 §2.9). 키가 없거나 형식이 다르면 빈 목록</summary>
+    static List<string> ParseTriggers(JsonElement owner)
+    {
+        var ids = new List<string>();
+        if (owner.TryGetProperty("interactions", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            foreach (var item in arr.EnumerateArray())
+                if (GetString(item, "type") == "trigger" && GetString(item, "id") is { Length: > 0 } id && !ids.Contains(id)) ids.Add(id);
+        return ids;
     }
 
     /// <summary>Vishamos에 배경 그림 목록 요청(Vishamos 규약 §2.7, 41 → 기기).</summary>
@@ -249,7 +266,7 @@ public static class MessageParser
         var list = new List<VishamosObjectKind>();
         foreach (var item in arr.EnumerateArray())
             if (item.ValueKind == JsonValueKind.Object && GetString(item, "id") is { Length: > 0 } id && !list.Any(k => k.Id == id))
-                list.Add(new VishamosObjectKind(id, item.TryGetProperty("image", out var im) && im.ValueKind == JsonValueKind.True));
+                list.Add(new VishamosObjectKind(id, item.TryGetProperty("image", out var im) && im.ValueKind == JsonValueKind.True, ParseTriggers(item)));
         return list;
     }
 

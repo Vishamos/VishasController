@@ -100,6 +100,7 @@ public sealed class MainForm : Form
     public event Action<string>? VishamosColorPresetChosen;   // 의상 탭 색 프리셋 줄 ▶를 눌렀을 때: 색 프리셋 id(명세 13 §3.3)
     public event Action<string, string, string>? VishamosColorPresetEditRequested;   // 의상 탭 ⚙️·"+ 색 프리셋 추가": 색 프리셋 id("" = 새로), 캐릭터 id, 의상 id(명세 13 §2.1)
     public event Action<string>? VishamosSpaceChosen;  // 공간 목록에서 ▶를 눌렀을 때(명세 12 §2.3)
+    public event Action<string?, string?>? VishamosInteractionChosen;  // 덱의 상호작용 버튼(uid, 상호작용 id. 둘 다 null이면 해제, 명세 16 §4)
     public event Action? PoseRangeChanged;   // 위치 창에서 슬라이더 범위를 고쳤을 때(명세 12 §2.4b)
     public event Action<string, string, bool>? VishamosSpacePresetChosen;   // 공간 설정 팝업이나 덱에서 프리셋을 골랐을 때(공간 id, 공간 프리셋 id. ""은 원본, 팝업이면 true. 명세 12 §5.3a·§5.0c)
     public event Action? VishamosSpaceObjectsRequested;   // 공간 설정 팝업을 열거나 소품 ⟳를 눌러 소품 종류 목록이 필요할 때(명세 12 §4.10)
@@ -191,6 +192,7 @@ public sealed class MainForm : Form
         _deck.OutfitClicked += id => VishamosOutfitChosen?.Invoke(id);
         _deck.ColorPresetClicked += id => VishamosColorPresetChosen?.Invoke(id);
         _deck.WeaponClicked += (weapon, sub, main) => VishamosWeaponChosen?.Invoke(weapon, sub, main);
+        _deck.InteractionClicked += (uid, action) => VishamosInteractionChosen?.Invoke(uid, action);
         _deck.SettingsClicked += ShowSettings;
         _broadcastTab.AuthClicked += () => ChzzkAuthRequested?.Invoke();
         _broadcastTab.SettingsClicked += () => ObsSettingsRequested?.Invoke();
@@ -450,8 +452,12 @@ public sealed class MainForm : Form
     /// <summary>배경 그림 목록(연결이 없어 비웠으면 null)을 공간 설정 팝업에 알린다(명세 12 §5.3f).</summary>
     public void SetSpaceImages(IReadOnlyList<string>? images) => _vishamos.Space.SetImages(images);
 
-    /// <summary>소품 종류 목록(연결이 없어 비웠으면 null)을 공간 설정 팝업에 알린다(명세 12 §4.10).</summary>
-    public void SetSpaceObjects(IReadOnlyList<VishamosObjectKind>? kinds) => _vishamos.Space.SetObjectKinds(kinds);
+    /// <summary>소품 종류 목록(연결이 없어 비웠으면 null)을 공간 설정 팝업과 덱에 알린다(명세 12 §4.10, 16 §4.9).</summary>
+    public void SetSpaceObjects(IReadOnlyList<VishamosObjectKind>? kinds)
+    {
+        _vishamos.Space.SetObjectKinds(kinds);
+        _deck.SetObjectKinds(kinds);
+    }
 
     /// <summary>공간 프리셋이 바뀌어 공간 목록 줄의 이름을 다시 맞춘다(명세 12 §5.2b).</summary>
     public void RefreshVishamosSpaces()

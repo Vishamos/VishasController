@@ -142,6 +142,9 @@ public sealed class SpacePreset
     public int NextObjectNumber { get; set; } = 1;           // 다음 uid의 번호(o1, o2…). 지운 번호를 다시 쓰지 않는다(§4.5)
     public bool Favorite { get; set; }                       // 덱에 보이기(명세 16 §3.5)
 
+    /// <summary>화면에 보일 소품 이름 "&lt;종류 id&gt; &lt;번호&gt;". 번호는 같은 종류 안의 순서(명세 12 §4.7). 공간 설정 팝업과 덱이 함께 쓴다</summary>
+    public string ObjectName(int index) => $"{Objects[index].Preset} {Objects.Take(index + 1).Count(o => o.Preset == Objects[index].Preset)}";
+
     /// <summary>새 소품 uid를 정한다("o번호", 지금 있는 uid와 겹치면 건너뜀)</summary>
     public string NewUid()
     {

@@ -1,7 +1,7 @@
 namespace VishasController.UI.Tabs;
 
-/// <summary>덱 버튼 하나. Click이 null이면 버튼이 아니라 작은 제목("주무기")이다.</summary>
-sealed record DeckItem(string Text, bool Current = false, Action? Click = null, bool Enabled = true);
+/// <summary>덱 버튼 하나. Click이 null이면 버튼이 아니라 작은 제목("주무기")이고, Dim이면 흐린 안내 글자("연결 안 됨")다.</summary>
+sealed record DeckItem(string Text, bool Current = false, Action? Click = null, bool Enabled = true, bool Dim = false);
 
 /// <summary>
 /// 덱의 칸 하나(명세 16 §1.4∼§1.9): 제목과 ⚙, 아래에 칸 폭 전체의 버튼들. 넘치면 이 칸만 세로로 스크롤한다.
@@ -47,7 +47,7 @@ sealed class DeckCell : Panel
             SetMessage("⚙에서 ☆로 추가");
             return;
         }
-        var key = "items\n" + string.Join("\n", items.Select(i => $"{i.Click == null}:{i.Text}"));
+        var key = "items\n" + string.Join("\n", items.Select(i => $"{i.Click == null}:{i.Dim}:{i.Text}"));
         if (key != _key)
         {
             _key = key;
@@ -73,6 +73,8 @@ sealed class DeckCell : Panel
 
     Control Create(DeckItem item)
     {
+        if (item.Dim)
+            return new Label { Text = item.Text, ForeColor = SystemColors.GrayText, AutoSize = false, Height = Font.Height + 12, Dock = DockStyle.Top, TextAlign = ContentAlignment.MiddleLeft };
         if (item.Click == null)
             return new Label { Text = item.Text, AutoSize = false, Height = Font.Height + 8, Dock = DockStyle.Top, TextAlign = ContentAlignment.BottomLeft };
         // 이름이 길면 …로 줄인다. 줄인 버튼은 WinForms가 전체 글자를 툴팁으로 보인다(§1.6)
