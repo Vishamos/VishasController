@@ -145,6 +145,14 @@ public sealed class VishamosControl : IModuleControl
         PushColorView();
     }
 
+    /// <summary>덱에서 장면을 골랐다: 선택 값의 장면만 바꾼다. 프리셋은 고치지 않고, 보내는 일은 호출한 쪽이 한다(명세 16 §2.3)</summary>
+    public void SelectScene(string uuid, string name)
+    {
+        Selection ??= new PresetSetting { KeepWeapon = true };
+        Selection.SceneUuid = uuid;
+        Selection.SceneName = name;
+    }
+
     /// <summary>쓰는 움직임(명세 10 §1.3b). 보내기·키 편집·키 저장이 모두 이것을 쓴다</summary>
     public string EffectiveMotion(PresetSetting p) => VishamosMotion.Effective(p.Motion, Characters?.FirstOrDefault(c => c.Id == p.Character));
 

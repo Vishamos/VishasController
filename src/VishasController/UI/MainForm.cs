@@ -5,7 +5,7 @@ using VishasController.UI.Tabs;
 namespace VishasController.UI;
 
 /// <summary>
-/// 메인 창: 탭 4개(시냅스, 방송, 비샤모스, 로그). 닫기 버튼을 눌러도 종료하지 않고 트레이로 숨는다.
+/// 메인 창: 탭 5개(덱, 시냅스, 방송, 비샤모스, 로그). 닫기 버튼을 눌러도 종료하지 않고 트레이로 숨는다.
 /// 창의 위치·크기·최대화와 채팅 | 방송 정보 경계 비율을 settings.json의 Window에 기억한다(명세 03 §1.2a).
 /// </summary>
 public sealed class MainForm : Form
@@ -14,6 +14,7 @@ public sealed class MainForm : Form
     const int MinWidth = 640, MinHeight = 360;
 
     readonly TabControl _tabs;
+    readonly DeckTab _deck = new();
     readonly TabPage _synapsePage;
     readonly TabPage _vishamosPage;
     readonly TabPage _broadcastPage;
@@ -107,6 +108,8 @@ public sealed class MainForm : Form
     public event Action? FavoritesChanged;   // 어느 목록의 ☆를 눌러 즐겨찾기가 바뀌었을 때(명세 16 §3.5)
     public event Action<string>? ObsSceneFavoriteClicked;   // 장면 목록의 ☆ 칸을 눌렀을 때(sceneUuid). 받는 쪽이 값을 바꾼다
 
+    public event Action<string>? DeckSceneChosen;   // 덱의 장면 버튼(sceneUuid, 명세 16 §2.3)
+
     /// <param name="window">저장된 창 위치·크기(명세 03 §1.2a)</param>
     /// <param name="saveWindow">window를 바꾼 뒤 settings.json에 저장하는 동작</param>
     public MainForm(WindowSettings window, Action saveWindow)
@@ -139,6 +142,7 @@ public sealed class MainForm : Form
         };
         _tabs.DrawItem += DrawTab;
 
+        AddPage("덱", _deck, dot: null);   // 맨 앞이라 처음에 골라져 있다(명세 16 §1.1)
         _synapsePage = AddPage("시냅스", _synapse, dot: TrayIcons.ColorOf(Health.Warning));
         _broadcastPage = AddPage("방송", _broadcastTab, dot: TrayIcons.ColorOf(Health.Error));   // 점은 OBS 연결 상태만(명세 03 §2.3)
         _vishamosPage = AddPage("비샤모스", _vishamos, dot: TrayIcons.PendingColor);
@@ -173,7 +177,21 @@ public sealed class MainForm : Form
         _vishamos.Character.FavoriteChanged += OnFavoriteChanged;
         _vishamos.Outfit.FavoriteChanged += OnFavoriteChanged;
         _vishamos.Space.FavoriteChanged += OnFavoriteChanged;
-        _broadcastTab.SceneFavoriteClicked += uuid => ObsSceneFavoriteClicked?.Invoke(uuid);
+        _broadcastTab.SceneFavoriteClicked += uuid =>
+        {
+            ObsSceneFavoriteClicked?.Invoke(uuid);
+            _deck.Redraw();
+        };
+        // 덱의 버튼은 각 탭의 ▶와 같은 길로 보낸다(명세 16 §2)
+        _deck.GetRequested += () => VishamosConfigGetRequested?.Invoke();
+        _deck.PresetClicked += p => PresetApplyRequested?.Invoke(p);
+        _deck.SpaceClicked += id => VishamosSpaceChosen?.Invoke(id);
+        _deck.SpacePresetClicked += (space, preset) => VishamosSpacePresetChosen?.Invoke(space, preset);
+        _deck.SceneClicked += uuid => DeckSceneChosen?.Invoke(uuid);
+        _deck.OutfitClicked += id => VishamosOutfitChosen?.Invoke(id);
+        _deck.ColorPresetClicked += id => VishamosColorPresetChosen?.Invoke(id);
+        _deck.WeaponClicked += (weapon, sub, main) => VishamosWeaponChosen?.Invoke(weapon, sub, main);
+        _deck.SettingsClicked += ShowSettings;
         _broadcastTab.AuthClicked += () => ChzzkAuthRequested?.Invoke();
         _broadcastTab.SettingsClicked += () => ObsSettingsRequested?.Invoke();
         _broadcastTab.DetectSettingsClicked += uuid => ObsDetectSettingsRequested?.Invoke(uuid);
@@ -196,9 +214,39 @@ public sealed class MainForm : Form
         _vishamos.Character.SetDeck(deck);
         _vishamos.Outfit.SetDeck(deck);
         _vishamos.Space.SetDeck(deck);
+        _deck.SetDeck(deck);
     }
 
-    void OnFavoriteChanged() => FavoritesChanged?.Invoke();
+    void OnFavoriteChanged()
+    {
+        FavoritesChanged?.Invoke();
+        _deck.Redraw();
+    }
+
+    // 덱 칸의 ⚙: 그 설정이 있는 탭으로 바꾼다(명세 16 §1.4)
+    void ShowSettings(DeckTarget target)
+    {
+        switch (target)
+        {
+            case DeckTarget.Presets:
+                _synapse.ShowPresets();
+                _tabs.SelectedTab = _synapsePage;
+                break;
+            case DeckTarget.Scenes:
+                _broadcastTab.ShowScenes();
+                _tabs.SelectedTab = _broadcastPage;
+                break;
+            default:
+                _vishamos.ShowSub(target switch
+                {
+                    DeckTarget.Outfit => _vishamos.Outfit,
+                    DeckTarget.Character => _vishamos.Character,
+                    _ => _vishamos.Space,
+                });
+                _tabs.SelectedTab = _vishamosPage;
+                break;
+        }
+    }
 
     /// <summary>창이 보이고 포커스가 있고 방송 탭의 "방송" 하위 탭(채팅이 보이는 곳)이 선택됐는지 (이때는 채팅 알림 풍선을 띄우지 않는다, 명세 02 §2.2)</summary>
     public bool IsBeingWatched =>
@@ -321,19 +369,26 @@ public sealed class MainForm : Form
     public void SetChzzkAuth(bool available) => _broadcastTab.SetChzzkAuth(available);
 
     /// <summary>프리셋 목록을 다시 그린다(명세 10 §3.1).</summary>
-    public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied, Func<PresetSetting, bool> keyEditEnabled) =>
+    public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied, Func<PresetSetting, bool> keyEditEnabled)
+    {
         _synapse.SetPresets(presets, lastApplied, keyEditEnabled);
+        _deck.SetPresets(presets, lastApplied);
+    }
 
     /// <summary>방송 탭 점(OBS 연결 상태)과 맨 위 줄의 OBS 상태 글자를 바꾼다(명세 08 §2.5, 03 §2.3).</summary>
     public void SetObs(ObsLink link)
     {
         SetDot(_broadcastPage, link switch { ObsLink.Connected => Health.Ok, ObsLink.Connecting => Health.Warning, _ => Health.Error });
         _broadcastTab.SetLink(link);
+        _deck.SetObs(link);
     }
 
     /// <summary>방송 탭 › 장면 하위 탭의 장면 목록을 바꾼다(명세 08 §3.1).</summary>
-    public void SetObsScenes(IReadOnlyList<ObsSceneInfo> scenes, string? programUuid, IReadOnlyDictionary<string, ObsSceneSetting> settings) =>
+    public void SetObsScenes(IReadOnlyList<ObsSceneInfo> scenes, string? programUuid, IReadOnlyDictionary<string, ObsSceneSetting> settings)
+    {
         _broadcastTab.SetScenes(scenes, programUuid, settings);
+        _deck.SetScenes(scenes, programUuid, settings);
+    }
 
     /// <summary>방송 탭 › 장면 하위 탭 목록의 감지 상태 글자를 바꾼다(명세 08 §3.1a).</summary>
     public void SetObsDetectStatus(string text) => _broadcastTab.SetDetectStatus(text);
@@ -374,15 +429,21 @@ public sealed class MainForm : Form
         _vishamos.Character.SetLink(link);
         _vishamos.Outfit.SetLink(link);
         _vishamos.Space.SetLink(link);
+        _deck.SetLink(link);
     }
 
     /// <summary>Vishamos 공간 목록(연결이 없어 비웠으면 null)을 비샤모스 › 공간에 알린다(명세 12 §2.2).</summary>
-    public void SetVishamosSpaces(IReadOnlyList<VishamosSpace>? spaces) => _vishamos.Space.SetSpaces(spaces);
+    public void SetVishamosSpaces(IReadOnlyList<VishamosSpace>? spaces)
+    {
+        _vishamos.Space.SetSpaces(spaces);
+        _deck.SetSpaces(spaces);
+    }
 
     /// <summary>공간 프리셋 목록(명세 12 §5)을 비샤모스 › 공간에 알린다.</summary>
     public void SetSpacePresetBook(SpacePresetBook book)
     {
         _vishamos.Space.SetBook(book);
+        _deck.SetBook(book);
         _synapse.SetSpaceText(book.Describe);   // 시냅스 프리셋 줄: Sp - room › 왕좌의 방(명세 12 §5.5c)
     }
 
@@ -393,17 +454,26 @@ public sealed class MainForm : Form
     public void SetSpaceObjects(IReadOnlyList<VishamosObjectKind>? kinds) => _vishamos.Space.SetObjectKinds(kinds);
 
     /// <summary>공간 프리셋이 바뀌어 공간 목록 줄의 이름을 다시 맞춘다(명세 12 §5.2b).</summary>
-    public void RefreshVishamosSpaces() => _vishamos.Space.RefreshList();
+    public void RefreshVishamosSpaces()
+    {
+        _vishamos.Space.RefreshList();
+        _deck.Redraw();
+    }
 
     /// <summary>Vishamos 캐릭터 목록(연결이 없어 비웠으면 null)을 비샤모스 › 캐릭터에 알린다(명세 11 §1.2).</summary>
     public void SetVishamosCharacters(IReadOnlyList<VishamosCharacter>? characters)
     {
         _vishamos.Character.SetCharacters(characters);
         _vishamos.Outfit.SetCharacters(characters);
+        _deck.SetCharacters(characters);
     }
 
     /// <summary>색 프리셋 목록과 사용자 선택 값의 색 프리셋 id를 비샤모스 › 의상에 알린다(명세 13 §3.1)</summary>
-    public void SetVishamosColorPresets(IReadOnlyList<ColorPreset> presets, string selectedId) => _vishamos.Outfit.SetColorPresets(presets, selectedId);
+    public void SetVishamosColorPresets(IReadOnlyList<ColorPreset> presets, string selectedId)
+    {
+        _vishamos.Outfit.SetColorPresets(presets, selectedId);
+        _deck.SetColorPresets(presets, selectedId);
+    }
 
     /// <summary>비샤모스 › 설정의 ⏻를 누를 수 있게 하거나 막는다(명세 05 §1.10).</summary>
     public void SetVishamosRunEnabled(bool enabled) => _vishamos.Settings.SetRunEnabled(enabled);
@@ -415,6 +485,7 @@ public sealed class MainForm : Form
         _vishamos.Character.ApplyConfig(config);
         _vishamos.Outfit.ApplyConfig(config);
         _vishamos.Space.ApplyConfig(config);
+        _deck.ApplyConfig(config);
     }
 
     /// <summary>

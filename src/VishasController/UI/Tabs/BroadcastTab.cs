@@ -160,6 +160,9 @@ public sealed class BroadcastTab : UserControl
     /// <summary>"방송" 하위 탭이 선택돼 채팅이 보이는 상태인지(명세 02 §2.2)</summary>
     public bool ChatVisible => _subTabs.SelectedIndex == 0;
 
+    /// <summary>"장면" 하위 탭을 고른다(덱의 ⚙)</summary>
+    public void ShowScenes() => _subTabs.SelectedIndex = 1;
+
     // 채팅 폭을 저장된 비율로 맞춘다. SplitContainer는 폭이 최소 폭 합보다 작을 때 SplitterDistance·최소 폭을 설정하면
     // 예외가 나므로, 충분히 넓을 때만 만진다(처음 만들어졌거나 숨겨져 폭이 작은 때는 건너뛰고 나중 SizeChanged에서 맞춘다).
     void ApplyRatio()

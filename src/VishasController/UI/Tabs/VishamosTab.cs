@@ -30,9 +30,17 @@ public sealed class VishamosTab : UserControl
         _notice.Visible = count >= 2;
     }
 
+    readonly TabControl _sub = new() { Dock = DockStyle.Fill };
+
+    /// <summary>그 화면이 있는 하위 탭을 고른다(덱의 ⚙)</summary>
+    public void ShowSub(UserControl content)
+    {
+        if (content.Parent is TabPage page) _sub.SelectedTab = page;
+    }
+
     public VishamosTab()
     {
-        var sub = new TabControl { Dock = DockStyle.Fill };
+        var sub = _sub;
 
         var characters = new TabPage("캐릭터") { UseVisualStyleBackColor = true };
         characters.Controls.Add(Character);

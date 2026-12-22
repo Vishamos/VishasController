@@ -114,6 +114,11 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.PresetAddRequested += () => EditPreset(null);
         _mainForm.PresetEditRequested += EditPreset;
         _mainForm.PresetApplyRequested += ApplyPreset;
+        _mainForm.DeckSceneChosen += uuid =>
+        {
+            _vishamos.SelectScene(uuid, _obsScenes.FirstOrDefault(s => s.Uuid == uuid)?.Name ?? "");
+            _ = SendObsSelectionAsync("장면 전환 실패");
+        };
         // 켤 때 사용자 선택 값을 시작 프리셋 값으로 채운다(명세 10 §2.2). 꺼진 지 10분 이내면 마지막으로 적용한 프리셋이 먼저다(§2.2a)
         var lastPreset = LastAlive.IsRecent() ? _settings.Presets.FirstOrDefault(p => p.Last) : null;
         LastAlive.Write();   // 위에서 읽은 뒤에 쓴다
@@ -294,7 +299,7 @@ public sealed class TrayContext : ApplicationContext
     }
 
     /// <summary>OBS가 연결돼 있으면 선택한 장면으로 전환한다. 실패는 로그 탭에만 남긴다(명세 10 §2.9).</summary>
-    async Task SendObsSelectionAsync()
+    async Task SendObsSelectionAsync(string failText = "프리셋 장면 전환 실패")
     {
         var uuid = _vishamos.Selection?.SceneUuid;
         if (string.IsNullOrEmpty(uuid) || !_obs.IsConnected) return;
@@ -303,8 +308,8 @@ public sealed class TrayContext : ApplicationContext
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await _obs.RequestAsync("SetCurrentProgramScene", new System.Text.Json.Nodes.JsonObject { ["sceneUuid"] = uuid }, cts.Token);
         }
-        catch (ObsRequestException e) { _mainForm.AddLog(Module.Obs, $"프리셋 장면 전환 실패 (요청 {e.RequestType}, 코드 {e.Code})", LogLevel.Warn); }
-        catch (Exception e) { _mainForm.AddLog(Module.Obs, $"프리셋 장면 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
+        catch (ObsRequestException e) { _mainForm.AddLog(Module.Obs, $"{failText} (요청 {e.RequestType}, 코드 {e.Code})", LogLevel.Warn); }
+        catch (Exception e) { _mainForm.AddLog(Module.Obs, $"{failText} ({e.GetType().Name})", LogLevel.Warn); }
     }
 
     /// <summary>프리셋 편집 창을 연다. null이면 새로 추가한다(명세 10 §3.4).</summary>

@@ -32,9 +32,14 @@ public sealed class SynapsePage : UserControl
     /// <summary>프리셋 줄의 ☆를 눌렀을 때</summary>
     public event Action? FavoriteChanged;
 
+    readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
+
+    /// <summary>"프리셋" 하위 탭을 고른다(덱의 ⚙)</summary>
+    public void ShowPresets() => _tabs.SelectedIndex = 1;
+
     public SynapsePage()
     {
-        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var tabs = _tabs;
         AddPage(tabs, "상태", _status);
         AddPage(tabs, "프리셋", _presets);
         AddPage(tabs, "단축키", new HotkeyTab());
