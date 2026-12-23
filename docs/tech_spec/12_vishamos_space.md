@@ -214,6 +214,7 @@ Vishamos가 제안(Vishamos-#39)을 받아 규약을 정했다(`Vishamos/Vishamo
 | §4.6·§4.6a·§4.6b 탭 나누기·묶음 테두리(Mod-65) | 구현. `SpaceSettingsForm`에 TabControl(공간/소품), 탭별 AutoScroll, 묶음 안쪽 표 Dock=Fill. 소품 상자 제목 "소품 N / 32"는 유지 | 532ef7a |
 | §5.0 면이 없는 맵의 공간 프리셋·소품(Mod-68) | 구현. `VishamosConfig.SpaceObjectsPresent`로 투명 공간을 가리고, 팝업에서 적용한 것은 `AddSpaceTo`의 `fromPopup`으로 구분. 공간 목록을 못 받았으면 ⚙는 위치 창을 엶 | c131f04 |
 | §6 상호작용 보내기(Mod-67) | 구현. `VishamosControl.InteractAsync`. 화면은 명세 16 §4 | 2a575ea |
+| §7 매칭 안 된 공간과 다시 연결(Mod-70) | 구현, 화면 확인 대기(#39). 판단은 `Matching.Unmatched`, 옮기기는 `SpacePresetBook.Relink`(덱 즐겨찾기 두 목록 포함). 고른 공간이 원본을 쓰던 중이면(기록 없음) 옛 공간의 마지막에 쓴 프리셋이 넘어감. 창이 열린 동안 Vishamos가 끊기면 창을 닫음 | 55fa27c |
 | 목록 다시 그릴 때 줄 Dispose 누락(Mod-25, #14. 11·10 목록 포함) | 고침, 빌드 통과 | c2f641f |
 | 잠재 결함(qa 2026-12-05, 증상이 보이면 고침) | ① 받은 `space_pose.yaw`가 아주 큰 수면 decimal 변환 예외 ② `_unanswered`가 위치 전송이 아닌 답에도 줄어 ▲▼ 연속 중 칸이 잠깐 되돌아갈 수 있음 ③ 직접 입력한 값이 자리수 그대로 나감(§2.4 yaw 정수·소수 둘째 자리와 다름) | - |
 
