@@ -26,6 +26,15 @@ public enum ChzzkState
     AuthRequired,  // 실행 PC에서 치지직 재로그인 필요
 }
 
+/// <summary>youtube.status의 state(로그인 상태). docs/protocol/README.md §5g.</summary>
+public enum YoutubeState
+{
+    Unknown,       // 아직 받지 못함(서버 미연결 포함) 또는 모르는 값
+    Disabled,      // 서버가 유튜브 연동을 하지 않는 중. 서버를 다시 켜야 바뀐다
+    Connected,     // 로그인되어 있음. 방송 중인지는 broadcast.status로 본다
+    AuthRequired,  // 토큰이 없거나 거부됨. 다시 로그인해야 한다
+}
+
 /// <summary>로그 등급. 규약 §5c의 level(error·warn·info). 모르는 값은 Info.</summary>
 public enum LogLevel
 {
@@ -576,6 +585,23 @@ public static class MessageParser
         _ => "unknown",
     };
 
+    public static YoutubeState ParseYoutubeState(string? value) => value switch
+    {
+        "disabled" => YoutubeState.Disabled,
+        "connected" => YoutubeState.Connected,
+        "auth_required" => YoutubeState.AuthRequired,
+        _ => YoutubeState.Unknown,
+    };
+
+    /// <summary>ParseYoutubeState의 반대. 로그에 규약 값 그대로 남길 때 쓴다.</summary>
+    public static string StateValue(YoutubeState state) => state switch
+    {
+        YoutubeState.Disabled => "disabled",
+        YoutubeState.Connected => "connected",
+        YoutubeState.AuthRequired => "auth_required",
+        _ => "unknown",
+    };
+
     public static ChzzkChat ParseChat(JsonElement data)
     {
         var emojis = new Dictionary<string, string>();
@@ -641,20 +667,28 @@ public static class MessageParser
             : DateTimeOffset.Now;
 
     const string AuthHost = "naver.com";
+    const string YoutubeAuthHost = "accounts.google.com";
     const int AuthUrlMaxLength = 2048;
 
     /// <summary>
     /// 치지직 인증 URL 검사(명세 03 §6.3): https이고 호스트가 naver.com 또는 *.naver.com일 때만 true.
     /// 열 때는 원래 문자열이 아니라 해석한 uri(AbsoluteUri)를 쓴다.
     /// </summary>
-    public static bool TryParseAuthUrl(string text, out Uri uri)
+    public static bool TryParseAuthUrl(string text, out Uri uri) =>
+        TryParseHttpsUrl(text, host => host.Equals(AuthHost, StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith("." + AuthHost, StringComparison.OrdinalIgnoreCase), out uri);
+
+    /// <summary>유튜브 인증 URL 검사(명세 14 §6.6): 치지직과 같되 호스트가 정확히 accounts.google.com일 때만 true.</summary>
+    public static bool TryParseYoutubeAuthUrl(string text, out Uri uri) =>
+        TryParseHttpsUrl(text, host => host.Equals(YoutubeAuthHost, StringComparison.OrdinalIgnoreCase), out uri);
+
+    static bool TryParseHttpsUrl(string text, Func<string, bool> hostAllowed, out Uri uri)
     {
         // 길이 상한, 기본 포트(443)만, userinfo(user@host) 거부
         if (text.Length <= AuthUrlMaxLength
             && Uri.TryCreate(text, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
             && u.IsDefaultPort && string.IsNullOrEmpty(u.UserInfo)
-            && (u.Host.Equals(AuthHost, StringComparison.OrdinalIgnoreCase)
-                || u.Host.EndsWith("." + AuthHost, StringComparison.OrdinalIgnoreCase)))
+            && hostAllowed(u.Host))
         {
             uri = u;
             return true;

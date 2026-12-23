@@ -83,6 +83,9 @@ public sealed class MainForm : Form
     /// <summary>치지직 탭의 "치지직 연동"을 눌렀을 때</summary>
     public event Action? ChzzkAuthRequested;
 
+    /// <summary>방송 하위 탭의 "유튜브 연동"을 눌렀을 때</summary>
+    public event Action? YoutubeAuthRequested;
+
     /// <summary>비샤모스 › 설정이 Vishamos에 config.get을 보내 달라고 할 때</summary>
     public event Action? VishamosConfigGetRequested;
 
@@ -195,6 +198,7 @@ public sealed class MainForm : Form
         _deck.InteractionClicked += (uid, action) => VishamosInteractionChosen?.Invoke(uid, action);
         _deck.SettingsClicked += ShowSettings;
         _broadcastTab.AuthClicked += () => ChzzkAuthRequested?.Invoke();
+        _broadcastTab.Broadcast.YoutubeAuthClicked += () => YoutubeAuthRequested?.Invoke();
         _broadcastTab.SettingsClicked += () => ObsSettingsRequested?.Invoke();
         _broadcastTab.DetectSettingsClicked += uuid => ObsDetectSettingsRequested?.Invoke(uuid);
         _broadcastTab.MakeWatchClicked += uuid => ObsMakeWatchRequested?.Invoke(uuid);
@@ -403,6 +407,9 @@ public sealed class MainForm : Form
 
     /// <summary>방송 탭 › 방송 하위 탭의 방송 정보를 BroadcastControl의 지금 값으로 맞춘다(명세 14 §2).</summary>
     public void SetBroadcast(BroadcastControl info) => _broadcastTab.Broadcast.SetBroadcast(info);
+
+    /// <summary>유튜브 줄의 "연동 필요" 글자와 "유튜브 연동" 버튼(인증 URL이 있을 때만 켬)을 맞춘다(명세 14 §6.3·§6.4).</summary>
+    public void SetYoutubeAuth(bool required, bool available) => _broadcastTab.Broadcast.SetYoutubeAuth(required, available);
 
     /// <summary>방송 탭 맨 위 줄의 치지직 점·상태 글자를 바꾼다. 탭 점에는 넣지 않는다(명세 03 §2.3).</summary>
     public void SetChzzk(Health health, bool authRequired) => _broadcastTab.SetChzzk(health, authRequired);

@@ -30,13 +30,15 @@ public sealed class TrayContext : ApplicationContext
     readonly ObsMicControl _obsMic;        // OBS 마이크 입력·음소거 상태(명세 14 §3). 위젯도 이 상태를 구독한다(Mod-53)
     readonly WidgetForm _widget;           // 송출컴 위젯(명세 14 §4). 마이크·방송 정보 상태를 구독해 보여 주기만 한다
     readonly ToolStripMenuItem _widgetItem;
-    bool _balloonIsAuth;       // 마지막으로 띄운 풍선이 치지직 연동 알림인지 (클릭하면 인증 URL을 연다)
+    enum BalloonAuth { None, Chzzk, Youtube }
+    BalloonAuth _balloonAuth;  // 마지막으로 띄운 풍선이 어느 연동 알림인지 (클릭하면 그 인증 URL을 연다)
     bool _exiting;
     readonly SynapseControl _synapse;     // 서버 연결 단계·기기 연결 표·서버 실행과 명령(명세 01·03)
     readonly ChzzkControl _chzzk;         // 치지직 상태·인증 URL·채팅 알림(명세 03 §5·§6)
     readonly BodyControl _bodyControl;    // 바디 ▶️/⏹️·다시 재기 상태(명세 05 §6)
     readonly VishamosControl _vishamos;   // Vishamos 선택 값·목록·보내기(명세 10·11·12)
     readonly BroadcastControl _broadcast; // 치지직 방송 정보(상태·시청자 수·제목·카테고리, 적용). 위젯도 이 상태를 구독한다(Mod-53, 명세 14 §2)
+    readonly YoutubeControl _youtube;     // 유튜브 로그인 상태·인증 URL(명세 14 §6)
     readonly IModuleControl[] _modules;   // 위 모듈. 이벤트 달기·떼기, 상태 비우기, 화면 맞추기를 같은 때 부른다
     readonly System.Windows.Forms.Timer _aliveTimer = new() { Interval = 60_000 };   // 켜져 있던 시각을 1분마다 남긴다(명세 10 §2.2b)
     long _lastVishamosSend;               // 마지막으로 11에 보낸 시각(Environment.TickCount64). 직후의 404를 로그에 남기지 않으려는 것(명세 07 §2.4)
@@ -71,7 +73,9 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.BroadcastSearchRequested += q => _ = _broadcast.SearchAsync(q);
         _mainForm.BroadcastApplyRequested += (title, kind, game) => _ = _broadcast.ApplyAsync(title, kind, game);
         _mainForm.BroadcastCategoryAssigned += _broadcast.Assign;
-        _modules = [_synapse, _chzzk, _bodyControl, _vishamos, _broadcast];
+        _youtube = new YoutubeControl(_mainForm, (title, text) => ShowBalloon(title, text, ToolTipIcon.Error, true, BalloonAuth.Youtube), Refresh);
+        _mainForm.YoutubeAuthRequested += _youtube.OpenAuthUrl;
+        _modules = [_synapse, _chzzk, _bodyControl, _vishamos, _broadcast, _youtube];
         _vishamosProcess = new ServerProcess(_ui);
         _vishamosProcess.Exited += _ => Refresh();   // 프로세스가 끝나면 ⏻를 다시 켠다
         _mainForm.VishamosRunRequested += OnVishamosRun;
@@ -184,7 +188,8 @@ public sealed class TrayContext : ApplicationContext
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) _mainForm.ShowAndActivate(); };
         _tray.BalloonTipClicked += (_, _) =>
         {
-            if (_balloonIsAuth && _chzzk.HasAuthUrl) _chzzk.OpenAuthUrl();
+            if (_balloonAuth == BalloonAuth.Chzzk && _chzzk.HasAuthUrl) _chzzk.OpenAuthUrl();
+            else if (_balloonAuth == BalloonAuth.Youtube && _youtube.HasAuthUrl) _youtube.OpenAuthUrl();
             else _mainForm.ShowAndActivate();   // 마지막에 보던 탭으로 연다(명세 02 §1.3)
         };
 
@@ -679,15 +684,19 @@ public sealed class TrayContext : ApplicationContext
 
     // ── 알림 풍선 ───────────────────────────────────────────
 
+    /// <param name="chzzkAuth">true면 누를 때 치지직 인증 URL을 여는 풍선</param>
+    void ShowBalloon(string title, string text, ToolTipIcon icon, bool status, bool chzzkAuth) =>
+        ShowBalloon(title, text, icon, status, chzzkAuth ? BalloonAuth.Chzzk : BalloonAuth.None);
+
     /// <param name="status">true면 상태 알림("중요 경고" 설정), false면 채팅 알림("알림" 설정)</param>
-    /// <param name="auth">true면 누를 때 치지직 인증 URL을 여는 풍선</param>
-    void ShowBalloon(string title, string text, ToolTipIcon icon, bool status, bool auth = false)
+    /// <param name="auth">누를 때 인증 URL을 열 플랫폼. None이면 창을 연다</param>
+    void ShowBalloon(string title, string text, ToolTipIcon icon, bool status, BalloonAuth auth)
     {
         if (_exiting) return;
         if (status ? !_settings.ShowStatusAlerts : !_settings.ShowBalloon) return;
         if (text.Length > 200) text = text[..200] + "…";
         _tray.ShowBalloonTip(5000, title, text.Length == 0 ? " " : text, icon);
-        _balloonIsAuth = auth;
+        _balloonAuth = auth;
         if (_settings.PlaySound) SystemSounds.Asterisk.Play();
     }
 

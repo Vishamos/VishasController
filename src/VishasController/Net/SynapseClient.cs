@@ -37,6 +37,7 @@ public sealed class SynapseClient
     public event Action<IReadOnlyList<VishamosObjectKind>>? VishamosSpaceObjectsReceived;   // Vishamos space_objects.get 답(from 11)
     public event Action<IReadOnlyList<DeviceConn>>? ClientListReceived;   // 등록 직후 기기 연결 목록(규약 §5d)
     public event Action<DeviceConn>? ClientStatusReceived;                // 기기 연결 하나의 상태 변화(규약 §5d)
+    public event Action<YoutubeState, string>? YoutubeStateChanged;       // 유튜브 로그인(상태, 인증 URL. 없으면 "", 규약 §5g)
     public event Action<BroadcastStatus>? BroadcastStatusReceived;         // 방송 상태(규약 §5g)
     public event Action<string, IReadOnlyList<BroadcastCategory>, string>? BroadcastSearchResultReceived;   // (requestId, 항목, 오류 코드. 없으면 "")
     public event Action<string, BroadcastApplyResult?, BroadcastApplyResult?>? BroadcastApplyResultReceived;   // (requestId, 치지직 결과, 유튜브 결과. 답에 없으면 null)
@@ -323,6 +324,15 @@ public sealed class SynapseClient
                     break;
 
                 // 방송 정보(규약 §5g)는 서버(from 0)가 보낸 것만 받는다
+                case "youtube.status":
+                    if (FromServer(root))
+                    {
+                        var ystate = MessageParser.ParseYoutubeState(MessageParser.GetString(data, "state"));
+                        var yurl = ystate == YoutubeState.AuthRequired ? MessageParser.GetString(data, "authUrl") : "";
+                        Post(() => YoutubeStateChanged?.Invoke(ystate, yurl));
+                    }
+                    break;
+
                 case "broadcast.status":
                     if (FromServer(root) && MessageParser.ParseBroadcastStatus(data) is { } bstatus)
                         Post(() => BroadcastStatusReceived?.Invoke(bstatus));

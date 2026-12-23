@@ -22,8 +22,12 @@ public sealed class ObsBroadcastPage : UserControl
     // 방송 정보
     readonly Label _chzzkDot = new() { Text = "●", AutoSize = true, Margin = new Padding(3, 6, 0, 3), ForeColor = SystemColors.GrayText };
     readonly Label _chzzkText = new() { AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
-    readonly Label _youtubeDot = new() { Text = "●", AutoSize = true, Margin = new Padding(3, 3, 0, 3), ForeColor = SystemColors.GrayText };
-    readonly Label _youtubeText = new() { AutoSize = true, Margin = new Padding(3, 3, 3, 3), ForeColor = SystemColors.GrayText };
+    readonly FlowLayoutPanel _youtubeRow = new() { AutoSize = true };
+    readonly Label _youtubeDot = new() { Text = "●", AutoSize = true, Margin = new Padding(3, 6, 0, 3), ForeColor = SystemColors.GrayText };
+    readonly Label _youtubeText = new() { AutoSize = true, Margin = new Padding(3, 6, 3, 3), ForeColor = SystemColors.GrayText };
+    // 인증 URL이 있을 때만 누를 수 있다. 자동으로 브라우저를 열지 않는다(방송 화면 노출)
+    readonly Button _youtubeAuth = new() { Text = "유튜브 연동", AutoSize = true, Enabled = false, Margin = new Padding(9, 0, 3, 0) };
+    bool _youtubeAuthRequired;
     readonly Label _nowYoutubeTitle = new() { AutoSize = true, MaximumSize = new Size(560, 0), Margin = new Padding(3, 0, 3, 0) };
     readonly Label _nowTitle = new() { AutoSize = true, MaximumSize = new Size(560, 0), Margin = new Padding(3, 3, 3, 0) };
     readonly Label _nowCategory = new() { AutoSize = true, MaximumSize = new Size(560, 0), Margin = new Padding(3, 0, 3, 3) };
@@ -71,6 +75,9 @@ public sealed class ObsBroadcastPage : UserControl
     /// <summary>"마이크 음소거"를 눌렀을 때</summary>
     public event Action? MicToggleRequested;
 
+    /// <summary>"유튜브 연동"을 눌렀을 때</summary>
+    public event Action? YoutubeAuthClicked;
+
     /// <summary>카테고리 "검색"(Enter 포함)을 눌렀을 때(검색어)</summary>
     public event Action<string>? BroadcastSearchRequested;
 
@@ -93,10 +100,12 @@ public sealed class ObsBroadcastPage : UserControl
         chzzkRow.Controls.Add(new Label { Text = "치지직", AutoSize = true, Margin = new Padding(3, 6, 12, 3) });
         chzzkRow.Controls.Add(_chzzkDot);
         chzzkRow.Controls.Add(_chzzkText);
-        var youtubeRow = new FlowLayoutPanel { AutoSize = true };   // 키가 없으면 회색 "연동 안 됨"(§2.1)
-        youtubeRow.Controls.Add(new Label { Text = "유튜브", AutoSize = true, Margin = new Padding(3, 3, 12, 3) });
-        youtubeRow.Controls.Add(_youtubeDot);
-        youtubeRow.Controls.Add(_youtubeText);
+        // 키가 없으면 회색 "연동 안 됨"(§2.1), 로그인이 필요하면 "연동 필요"(§6.4)
+        _youtubeRow.Controls.Add(new Label { Text = "유튜브", AutoSize = true, Margin = new Padding(3, 6, 12, 3) });
+        _youtubeRow.Controls.Add(_youtubeDot);
+        _youtubeRow.Controls.Add(_youtubeText);
+        _youtubeRow.Controls.Add(_youtubeAuth);
+        _youtubeAuth.Click += (_, _) => YoutubeAuthClicked?.Invoke();
         var titleRow = new FlowLayoutPanel { AutoSize = true };
         titleRow.Controls.Add(_titleLabel);
         titleRow.Controls.Add(_title);
@@ -113,7 +122,7 @@ public sealed class ObsBroadcastPage : UserControl
         foreach (var (text, kind) in new[] { ("대화로 지정", BroadcastKind.Talk), ("그림으로 지정", BroadcastKind.Art), ("종합 게임으로 지정", BroadcastKind.Game) })
             _menu.Items.Add(text, null, (_, _) => { if (_menuTarget != null) BroadcastCategoryAssigned?.Invoke(kind, _menuTarget); });
 
-        root.Controls.AddRange([chzzkRow, youtubeRow, _nowTitle, _nowYoutubeTitle, _nowCategory, titleRow, kindRow, _hint, _gameRow, _results, applyRow]);
+        root.Controls.AddRange([chzzkRow, _youtubeRow, _nowTitle, _nowYoutubeTitle, _nowCategory, titleRow, kindRow, _hint, _gameRow, _results, applyRow]);
 
         _talk.Click += (_, _) => OnKindClick(BroadcastKind.Talk, _talk);
         _art.Click += (_, _) => OnKindClick(BroadcastKind.Art, _art);
@@ -181,6 +190,7 @@ public sealed class ObsBroadcastPage : UserControl
         int inner = Math.Max(150, ClientSize.Width - 6);   // 각 줄의 좌우 바깥 여백 3px씩
         static int Used(Control c) => c.Width + c.Margin.Horizontal;
         var wrap = new Size(inner - 6, 0);
+        _youtubeRow.MaximumSize = wrap;   // 좁으면 버튼이 다음 줄로 내려간다
         _nowTitle.MaximumSize = wrap;
         _nowYoutubeTitle.MaximumSize = wrap;
         _nowCategory.MaximumSize = wrap;
@@ -207,8 +217,9 @@ public sealed class ObsBroadcastPage : UserControl
         _chzzkText.Text = LiveText(b?.State, b?.Viewers);
         var y = status?.Youtube;
         _youtubeDot.ForeColor = y?.State == BroadcastLive.Live ? TrayIcons.ColorOf(Health.Ok) : SystemColors.GrayText;
-        _youtubeText.Text = status != null && y == null ? "연동 안 됨" : LiveText(y?.State, y?.Viewers);
-        _youtubeText.ForeColor = status != null && y == null ? SystemColors.GrayText : SystemColors.ControlText;
+        var youtubeOff = status != null && y == null && !_youtubeAuthRequired;
+        _youtubeText.Text = _youtubeAuthRequired ? "연동 필요" : youtubeOff ? "연동 안 됨" : LiveText(y?.State, y?.Viewers);
+        _youtubeText.ForeColor = youtubeOff ? SystemColors.GrayText : SystemColors.ControlText;
         _nowTitle.Text = "지금 제목(치지직): " + (b?.Title is { Length: > 0 } t ? t : "—");
         _nowYoutubeTitle.Text = "지금 제목(유튜브): " + (y?.Title is { Length: > 0 } yt ? yt : "—");
         _nowCategory.Text = "지금 카테고리: " + (b == null || !b.CategoryKnown ? "—" : b.Category?.Name ?? "없음");
@@ -216,6 +227,15 @@ public sealed class ObsBroadcastPage : UserControl
         _hint.Visible = info.TalkCategory == null || info.ArtCategory == null;
         RebuildResults(info);
         UpdateEnabled();
+    }
+
+    /// <summary>유튜브 로그인이 필요한지와 인증 URL이 있는지를 유튜브 줄에 맞춘다(명세 14 §6.3·§6.4)</summary>
+    public void SetYoutubeAuth(bool required, bool available)
+    {
+        _youtubeAuth.Enabled = available;
+        if (required == _youtubeAuthRequired) return;
+        _youtubeAuthRequired = required;
+        if (_info != null) SetBroadcast(_info);
     }
 
     static string LiveText(BroadcastLive? state, int? viewers)
