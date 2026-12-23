@@ -23,6 +23,7 @@ public sealed class VishamosSpaceTab : UserControl
     string? _listKey;   // 지금 그려진 목록의 내용 요약. 같으면 다시 그리지 않는다(§2.2a)
     SpacePoseForm? _poseForm;   // 열려 있는 위치 창(모달). 투명 공간
     SpaceSettingsForm? _spaceForm;   // 열려 있는 공간 설정 팝업(모달). 투명 공간이 아닌 공간(명세 12 §5.0·§5.2)
+    SpaceRelinkForm? _relinkForm;   // 열려 있는 다시 연결 창(모달)
     SpacePresetBook? _book;
     IReadOnlyList<VishamosObjectKind>? _kinds;   // 소품 종류 목록(명세 12 §4.10)
     IReadOnlyList<string>? _images;   // 배경 그림 목록(명세 12 §5.3f)
@@ -75,7 +76,12 @@ public sealed class VishamosSpaceTab : UserControl
         root.Controls.Add(_list);
         Controls.Add(root);
 
-        VisibleChanged += (_, _) => { if (Visible) Reload(); };   // 공간 하위 탭이 보이게 될 때(§2.8 ①)
+        VisibleChanged += (_, _) =>   // 공간 하위 탭이 보이게 될 때(§2.8 ①)
+        {
+            if (!Visible) return;
+            UpdateView();   // 다른 탭에서 프리셋의 공간을 바꿨으면 매칭 안 된 줄도 달라진다(§7.5)
+            Reload();
+        };
         UpdateView();
     }
 
@@ -118,6 +124,7 @@ public sealed class VishamosSpaceTab : UserControl
             _config = null;
             _poseForm?.CloseWithoutSending();   // 연결이 끊기면 위치 창을 닫고 보내지 않는다(§2.4a)
             _spaceForm?.CloseWithoutSending();   // 공간 설정 팝업도 같다(§5.3i)
+            _relinkForm?.Close();   // 목록을 모르면 다시 연결할 수 없다(§7.3)
         }
         UpdateView();
         if (!wasConnected && IsConnected && Visible) Reload();
@@ -155,8 +162,13 @@ public sealed class VishamosSpaceTab : UserControl
     {
         var ids = _spaces?.Select(s => s.Id).ToList();
         bool poseEnabled = config?.SpacePose != null;
+        // 접속해 있고 목록을 받았을 때만 매칭 안 된 공간을 가린다(§7.3)
+        var unmatched = IsConnected && ids != null && _book != null
+            ? _book.StoredSpaces(_deck).Where(i => Matching.Unmatched(ids, i)).Select(i => (Id: i, Presets: _book.PresetsOf(i).Count())).ToList()
+            : [];
         // 지금 쓰는 공간 프리셋 이름이 줄에 붙으므로 키에도 넣는다(§5.2b)
-        var key = $"{enabled}|{poseEnabled}|{config?.Space}|{(ids == null ? "-" : string.Join("\n", ids.Select(i => $"{i}:{_book?.Current(i)?.Name}")))}";
+        var key = $"{enabled}|{poseEnabled}|{config?.Space}|{(ids == null ? "-" : string.Join("\n", ids.Select(i => $"{i}:{_book?.Current(i)?.Name}")))}"
+            + $"|{string.Join("\n", unmatched.Select(u => $"{u.Id}:{u.Presets}"))}";
         if (key == _listKey) return;
         _listKey = key;
 
@@ -170,7 +182,42 @@ public sealed class VishamosSpaceTab : UserControl
         }
         else if (config?.Space is { } only) AddRow(only, only, config, enabled);
         else AddRow(null, "공간 목록을 받지 못했습니다", config, enabled);
+        foreach (var (id, presets) in unmatched) AddUnmatchedRow(id, presets, ids!.Count > 0);   // 맨 아래(§7.5)
         _list.ResumeLayout();
+    }
+
+    /// <summary>§7.5 매칭 안 된 공간 한 줄: ☆·▶·⚙ 없이 흐린 글자와 [다시 연결]. canRelink는 고를 공간이 있는지(§7.6)</summary>
+    void AddUnmatchedRow(string id, int presets, bool canRelink)
+    {
+        var row = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 1 };
+        // ☆·▶ 자리를 비워 글자를 다른 줄의 id와 맞춘다
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var text = $"{id} {Matching.Mark}" + (presets > 0 ? $" · 프리셋 {presets}개" : "");
+        var label = new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, ForeColor = SystemColors.GrayText };
+        row.Controls.Add(label, 2, 0);
+        var relink = new Button { Text = "다시 연결", AutoSize = true, Enabled = canRelink };
+        relink.Click += (_, _) => OpenRelinkForm(id);
+        row.Controls.Add(relink, 3, 0);
+        _list.Controls.Add(row);
+    }
+
+    /// <summary>옮길 공간을 고르게 하고 저장된 설정을 옮긴다(§7.6). 창이 열린 동안 줄이 다시 그려질 수 있어 버튼·줄은 만지지 않는다</summary>
+    void OpenRelinkForm(string from)
+    {
+        if (_relinkForm != null || _book == null || _spaces == null || !IsConnected) return;
+        using var form = new SpaceRelinkForm(from, _spaces.Select(s => s.Id).ToList());
+        DialogResult result;
+        _relinkForm = form;
+        try { result = form.ShowDialog(FindForm()); }
+        finally { _relinkForm = null; }
+        if (result != DialogResult.OK || form.Chosen is not { } to) return;
+        // 창이 열린 동안 목록이 바뀌었을 수 있다: 옛 id가 여전히 없고 고른 id가 있을 때만 옮긴다
+        var ids = _spaces?.Select(s => s.Id).ToList();
+        if (!IsConnected || !Matching.Unmatched(ids, from) || !ids!.Contains(to)) return;
+        _book.Relink(from, to, _deck);
     }
 
     void AddRow(string? id, string text, VishamosConfig? config, bool enabled)

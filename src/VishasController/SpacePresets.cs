@@ -322,6 +322,51 @@ public sealed class SpacePresetBook
         Changed?.Invoke();
     }
 
+    /// <summary>공간을 다시 연결했을 때(옛 id, 새 id). 저장하기 전에 알려 사용자 선택 값도 함께 바꾼다(§7.8)</summary>
+    public event Action<string, string>? Relinked;
+
+    /// <summary>저장된 설정이 가리키는 공간 id 전부(§7.4). 목록에 없는 것을 "매칭 안 됨"으로 보이는 데 쓴다</summary>
+    public IReadOnlyList<string> StoredSpaces(DeckSettings deck) =>
+        _presets.Select(p => p.Space)
+            .Concat(_origins.Keys)
+            .Concat(_last.Keys)
+            .Concat(_synapsePresets.Select(p => p.Space))
+            .Concat(deck.Spaces)
+            .Concat(deck.SpaceOrigins)
+            .Where(id => !string.IsNullOrEmpty(id))
+            .Distinct()
+            .ToList();
+
+    /// <summary>§7.4의 저장 위치에서 from을 to로 모두 바꾸고 바로 저장한다(§7.6). Vishamos로는 보내지 않는다.
+    /// to에 이미 설정이 있으면 덮어쓰지 않는다(§7.7)</summary>
+    public void Relink(string from, string to, DeckSettings deck)
+    {
+        if (from == "" || to == "" || from == to) return;
+        var keepLast = Current(to) != null;   // 프리셋을 옮기기 전에 본다. 가리키는 것이 없는 낡은 기록은 유지할 것이 없다
+        // 공간 프리셋은 to에 있던 것 뒤에 오도록 목록 맨 뒤로 옮긴다
+        var moved = _presets.Where(p => p.Space == from).ToList();
+        _presets.RemoveAll(p => p.Space == from);
+        foreach (var p in moved) p.Space = to;
+        _presets.AddRange(moved);
+        if (_origins.Remove(from, out var pose)) _origins.TryAdd(to, pose);
+        if (_last.Remove(from, out var lastId) && !keepLast) _last[to] = lastId;
+        foreach (var p in _synapsePresets.Where(p => p.Space == from)) p.Space = to;
+        Rename(deck.Spaces, from, to);
+        Rename(deck.SpaceOrigins, from, to);
+        Relinked?.Invoke(from, to);
+        _save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>즐겨찾기 목록의 id를 바꾼다. to가 이미 있으면 하나만 남긴다</summary>
+    static void Rename(List<string> list, string from, string to)
+    {
+        var i = list.IndexOf(from);
+        if (i < 0) return;
+        if (list.Contains(to)) list.RemoveAt(i);
+        else list[i] = to;
+    }
+
     /// <summary>시냅스 프리셋 줄의 공간 글자: `room`, `room › 왕좌의 방`(§5.5c)</summary>
     public string Describe(PresetSetting p) =>
         p.SpacePresetId != "" && Find(p.SpacePresetId) is { } sp && sp.Space == p.Space ? $"{p.Space} › {sp.Name}" : p.Space;

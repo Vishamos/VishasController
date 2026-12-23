@@ -46,6 +46,10 @@ public sealed class VishamosControl : IModuleControl
             _mainForm.RefreshVishamosSpaces();
             Changed?.Invoke();   // 시냅스 프리셋 줄의 공간 글자
         };
+        Book.Relinked += (from, to) =>
+        {
+            if (Selection?.Space == from) Selection.Space = to;   // 다음 접속 때 옛 id를 보내지 않게(명세 12 §7.8)
+        };
         _mainForm.SetSpacePresetBook(spaceBook);
         _synapse = synapse;
         _linkedClient = () => synapse.LinkedClient(SynapseClient.VishamosSignature);
