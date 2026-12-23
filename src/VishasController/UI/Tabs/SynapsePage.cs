@@ -59,6 +59,10 @@ public sealed class SynapsePage : UserControl
     /// <summary>프리셋 줄의 공간 글자를 만드는 함수(명세 12 §5.5c)</summary>
     public void SetSpaceText(Func<PresetSetting, string> text) => _presets.SpaceText = text;
 
+    public void SetCharacterIds(IReadOnlyList<string>? ids) => _presets.SetCharacterIds(ids);
+
+    public void SetSpaceIds(IReadOnlyList<string>? ids) => _presets.SetSpaceIds(ids);
+
     public void SetPresets(IReadOnlyList<PresetSetting> presets, PresetSetting? lastApplied, Func<PresetSetting, bool> keyEditEnabled) =>
         _presets.SetPresets(presets, lastApplied, keyEditEnabled);
 

@@ -9,4 +9,7 @@ public static class Matching
     /// <summary>목록을 받았고(빈 목록 포함) 저장값이 그 안에 없으면 참. 목록이 없으면(null) 판단하지 않고, 빈 저장값은 고르지 않은 것이라 거짓</summary>
     public static bool Unmatched(IEnumerable<string>? received, string? id) =>
         received != null && !string.IsNullOrEmpty(id) && !received.Contains(id);
+
+    /// <summary>화면에만 쓰는 글자. 저장값에는 넣지 않는다</summary>
+    public static string Label(string text, bool unmatched) => unmatched ? $"{text} {Mark}" : text;
 }

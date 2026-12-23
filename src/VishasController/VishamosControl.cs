@@ -493,6 +493,7 @@ public sealed class VishamosControl : IModuleControl
     {
         Spaces = list;
         _mainForm.SetVishamosSpaces(list);
+        Changed?.Invoke();   // 시냅스 프리셋 줄의 "매칭 안 됨"
     }
 
     /// <summary>기기 연결 표가 바뀌었을 때. 11 연결이 없어지면 목록을 비우고(명세 10 §1.5c), 없다가 생겼을 때만 목록을 요청하고 선택 값·감지 상태를 보낸다(명세 08 §6.3a).
@@ -504,9 +505,9 @@ public sealed class VishamosControl : IModuleControl
             _config = null;
             Characters = null;
             _mainForm.SetVishamosCharacters(null);
-            Changed?.Invoke();
             Spaces = null;
             _mainForm.SetVishamosSpaces(null);
+            Changed?.Invoke();   // 두 목록을 비운 뒤에 프리셋 줄을 다시 그린다
             SpaceImages = null;
             _mainForm.SetSpaceImages(null);
             ObjectKinds = null;

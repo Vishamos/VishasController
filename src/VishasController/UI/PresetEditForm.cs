@@ -14,10 +14,10 @@ public sealed class PresetEditForm : Form
         public override string ToString() => Name;
     }
 
-    /// <summary>체형 항목. Source가 null이면 "(현재 유지)"이거나 목록에 없는 저장값(명세 10 §3.4c)</summary>
-    sealed record BodyChoice(string Id, VishamosCharacter? Source)
+    /// <summary>체형 항목. Source가 null이면 "(현재 유지)"이거나 목록에 없는 저장값(명세 10 §3.4c). Unmatched면 받은 목록에 없음(§3.1b)</summary>
+    sealed record BodyChoice(string Id, VishamosCharacter? Source, bool Unmatched = false)
     {
-        public override string ToString() => Id == "" ? NoChange : Id;
+        public override string ToString() => Id == "" ? NoChange : Matching.Label(Id, Unmatched);
     }
 
     /// <summary>무기 항목. Value는 weapon·sub_weapon에 넣을 값(null은 맨손·없음). Keep이면 "(현재 유지)"(명세 10 §1.3e)</summary>
@@ -128,7 +128,7 @@ public sealed class PresetEditForm : Form
         _body.Items.Add(new BodyChoice("", null));
         foreach (var c in _characters) _body.Items.Add(new BodyChoice(c.Id, c));
         var wantBody = preset?.Character ?? "";
-        if (wantBody != "" && !_characters.Any(c => c.Id == wantBody)) _body.Items.Add(new BodyChoice(wantBody, null));
+        if (wantBody != "" && !_characters.Any(c => c.Id == wantBody)) _body.Items.Add(new BodyChoice(wantBody, null, Matching.Unmatched(characters?.Select(c => c.Id), wantBody)));
         _body.SelectedIndex = Math.Max(0, _body.Items.Cast<BodyChoice>().ToList().FindIndex(b => b.Id == wantBody));
         _motion.Controls.Add(_tracking);
         _motion.Controls.Add(_animator);
@@ -165,11 +165,12 @@ public sealed class PresetEditForm : Form
         }
         var wantSpace = preset?.Space ?? "";
         var wantSpacePreset = preset?.SpacePresetId ?? "";
+        var spaceMissing = Matching.Unmatched(spaces?.Select(s => s.Id), wantSpace);   // §3.1b
         if (wantSpace != "" && wantSpacePreset != "" && spaceBook?.Find(wantSpacePreset) is { } known && known.Space == wantSpace
             && !spaceItems.Any(x => x.PresetId == wantSpacePreset))
-            spaceItems.Add(new SpaceChoice(wantSpace, wantSpacePreset, $"{wantSpace} › {known.Name}"));
+            spaceItems.Add(new SpaceChoice(wantSpace, wantSpacePreset, Matching.Label($"{wantSpace} › {known.Name}", spaceMissing)));
         if (wantSpace != "" && !spaceItems.Any(x => x.Space == wantSpace && x.PresetId == ""))
-            spaceItems.Add(new SpaceChoice(wantSpace, "", wantSpace));
+            spaceItems.Add(new SpaceChoice(wantSpace, "", Matching.Label(wantSpace, spaceMissing)));
         _space.Items.AddRange(spaceItems.Cast<object>().ToArray());
         var spaceIndex = spaceItems.FindIndex(x => x.Space == wantSpace && x.PresetId == wantSpacePreset);
         if (spaceIndex < 0) spaceIndex = spaceItems.FindIndex(x => x.Space == wantSpace && x.PresetId == "");   // 가리키는 공간 프리셋이 없으면 원본
@@ -286,10 +287,11 @@ public sealed class PresetEditForm : Form
             }
         if (want != "" && (keepUnknown || c == null))
         {
+            var missing = Matching.Unmatched(c?.Outfits, want);   // 체형이 목록에 있을 때만 판단한다(§3.1b)
             if (!items.Any(x => x.Outfit == want && x.PresetId == ""))
-                items.Add(new OutfitChoice(want, "", $"{want} (원본)"));
+                items.Add(new OutfitChoice(want, "", Matching.Label($"{want} (원본)", missing)));
             if (wantPreset != "" && !items.Any(x => x.PresetId == wantPreset) && _colorPresets.FirstOrDefault(p => p.Id == wantPreset) is { } known)
-                items.Add(new OutfitChoice(want, known.Id, $"{want} · {known.Name}"));
+                items.Add(new OutfitChoice(want, known.Id, Matching.Label($"{want} · {known.Name}", missing)));
         }
         _outfit.Items.Clear();
         _outfit.Items.AddRange(items.Cast<object>().ToArray());
@@ -312,7 +314,7 @@ public sealed class PresetEditForm : Form
         foreach (var s in WeaponCombos.MainSets(c).Where(s => s.Weapon != null))
             if (!_main.Items.Cast<WeaponChoice>().Any(x => x.Value == s.Weapon)) _main.Items.Add(new WeaponChoice(s.Weapon, s.Name));
         if (keepWeapon) _main.SelectedIndex = 0;
-        else SelectWeapon(_main, main, keep);
+        else SelectWeapon(_main, main, keep, c != null);
         RefreshSub(sub, keep);
     }
 
@@ -338,18 +340,19 @@ public sealed class PresetEditForm : Form
         {
             foreach (var s in WeaponCombos.SubSets(c))
                 if (!_sub.Items.Cast<WeaponChoice>().Any(x => x.Value == s.Weapon)) _sub.Items.Add(new WeaponChoice(s.Weapon, s.Name));
-            SelectWeapon(_sub, sub, keepUnknown);
+            SelectWeapon(_sub, sub, keepUnknown, c != null);
         }
         else _sub.SelectedIndex = 0;
     }
 
-    static void SelectWeapon(ComboBox box, string? want, bool keepUnknown)
+    /// <param name="judge">고른 체형이 목록에 있어 무기 목록을 안다. 목록에 없는 저장값에 "매칭 안 됨"을 붙인다(§3.1b)</param>
+    static void SelectWeapon(ComboBox box, string? want, bool keepUnknown, bool judge)
     {
         var items = box.Items.Cast<WeaponChoice>().ToList();
         var index = items.FindIndex(x => !x.Keep && x.Value == want);
         if (index < 0 && want != null && keepUnknown)
         {
-            box.Items.Add(new WeaponChoice(want, want));
+            box.Items.Add(new WeaponChoice(want, Matching.Label(want, judge)));
             index = box.Items.Count - 1;
         }
         box.SelectedIndex = index >= 0 ? index : items.FindIndex(x => !x.Keep && x.Value == null);   // 맨손·없음

@@ -446,6 +446,7 @@ public sealed class MainForm : Form
     {
         _vishamos.Space.SetSpaces(spaces);
         _deck.SetSpaces(spaces);
+        _synapse.SetSpaceIds(spaces?.Select(s => s.Id).ToList());   // 프리셋 줄의 "매칭 안 됨"(명세 10 §3.1b)
     }
 
     /// <summary>공간 프리셋 목록(명세 12 §5)을 비샤모스 › 공간에 알린다.</summary>
@@ -479,6 +480,7 @@ public sealed class MainForm : Form
         _vishamos.Character.SetCharacters(characters);
         _vishamos.Outfit.SetCharacters(characters);
         _deck.SetCharacters(characters);
+        _synapse.SetCharacterIds(characters?.Select(c => c.Id).ToList());
     }
 
     /// <summary>색 프리셋 목록과 사용자 선택 값의 색 프리셋 id를 비샤모스 › 의상에 알린다(명세 13 §3.1)</summary>

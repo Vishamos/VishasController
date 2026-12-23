@@ -14,6 +14,8 @@ public sealed class PresetTab : UserControl
     public Func<PresetSetting, string> SpaceText { get; set; } = p => p.Space;
 
     readonly Panel _list = new() { Dock = DockStyle.Fill, AutoScroll = true };
+    IReadOnlyList<string>? _characterIds;   // 받은 Vishamos 캐릭터·공간 목록. 못 받았으면 null("매칭 안 됨"을 붙이지 않는다, 명세 10 §3.1b)
+    IReadOnlyList<string>? _spaceIds;
 
     /// <summary>줄의 ⚙️를 눌렀을 때</summary>
     public event Action<PresetSetting>? EditClicked;
@@ -37,6 +39,12 @@ public sealed class PresetTab : UserControl
         Controls.Add(_list);
         Controls.Add(add);
     }
+
+    /// <summary>받은 캐릭터 목록. 줄은 다음 SetPresets에서 다시 그린다</summary>
+    public void SetCharacterIds(IReadOnlyList<string>? ids) => _characterIds = ids;
+
+    /// <summary>받은 공간 목록. 줄은 다음 SetPresets에서 다시 그린다</summary>
+    public void SetSpaceIds(IReadOnlyList<string>? ids) => _spaceIds = ids;
 
     /// <summary>목록을 다시 그린다. lastApplied 줄은 배경색을 바꾼다(Mod-19가 적용한 프리셋을 넘긴다).</summary>
     /// <param name="keyEditEnabled">그 프리셋의 키 편집 버튼을 켤지(캐릭터가 비었을 때만 끔, 명세 10 §3.1a)</param>
@@ -76,10 +84,11 @@ public sealed class PresetTab : UserControl
         row.Controls.Add(apply, 1, 0);
 
         var scene = p.SceneName == "" ? PresetEditForm.NoChange : p.SceneName;
-        var character = p.Character == "" ? PresetEditForm.NoChange : p.Character;
+        var character = p.Character == "" ? PresetEditForm.NoChange : Matching.Label(p.Character, Matching.Unmatched(_characterIds, p.Character));
+        var space = p.Space == "" ? "" : $" / Sp - {Matching.Label(SpaceText(p), Matching.Unmatched(_spaceIds, p.Space))}";
         row.Controls.Add(new Label
         {
-            Text = $"{p.Name}  [OBS - {scene} / Vm - {character}{(p.Space == "" ? "" : $" / Sp - {SpaceText(p)}")}]",
+            Text = $"{p.Name}  [OBS - {scene} / Vm - {character}{space}]",
             Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
         }, 2, 0);
 
