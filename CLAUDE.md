@@ -26,6 +26,7 @@ worklist·명세의 `기획: 시작자료 §N`은 VishaSynapse에서 옮긴 시�
 | GitHub `사용자확인` 이슈 | 사용자 할 일(화면 확인, push 등). 공개하면 안 되는 것은 `.private/user_todo.md` |
 | `docs/qa/` | qa 사용자 시나리오 |
 | `src/VishasController/` | 트레이 앱. `Net/`(서버 접속·메시지 해석), `UI/`(메인 창, `Tabs/` 탭별 화면, 설정 창, 아이콘), `TrayContext.cs`(상태·알림 조율) |
+| `.githooks/` | 커밋 전 비밀 값 검사(플러그인 `secret-scan`에서 복사). PC마다 한 번 `git config core.hooksPath .githooks` |
 | `.temp/`, `.private/` | 임시 파일, security 보고서 (git 제외) |
 | `%LOCALAPPDATA%\VishaSTD\controller\` | 앱 설정 `settings.json`(읽지 않음), qa 시나리오 로그 `logs\qa_scenario.log`. 옛 위치 `%AppData%\VishasController\`(UI-7 전) |
 | VishaSynapse (GitHub `Vishamos/VishaSynapse`) | 접속·등록·메시지 규약: `docs/protocol/README.md`(§5a 치지직) |

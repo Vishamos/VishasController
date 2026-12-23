@@ -1,0 +1,24 @@
+#!/bin/sh
+# 커밋 전 검사 (GitHub Desktop 커밋에도 적용). 원본: visha-common 플러그인 secret-scan/githooks/pre-commit
+# 설치: git config core.hooksPath .githooks (PC마다 한 번)
+# 실패하면 커밋을 막는다. 일치한 값은 출력하지 않는다.
+
+fail() {
+    echo "[pre-commit] $1 커밋을 막았습니다. Claude에게 이 메시지를 알려 주세요."
+    exit 1
+}
+
+# 1. 제외 대상이 스테이징되었는지
+blocked=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '(^|/)\.env($|\.)|\.env$|\.pem$|settings\.local\.json$')
+if [ -n "$blocked" ]; then
+    echo "$blocked"
+    fail "커밋하면 안 되는 파일이 스테이징되어 있습니다."
+fi
+
+# 2. 비밀 값 스캔 (커밋할 내용만). 파일:줄과 규칙 이름만 출력한다.
+command -v node >/dev/null 2>&1 || fail "Node를 찾지 못해 비밀 값 검사를 할 수 없습니다."
+node .githooks/scan.js --staged || fail "비밀 값으로 의심되는 항목이 있습니다."
+
+# 3. 프로젝트 전용 검사(문법 검사 등)는 이 아래에 둔다.
+
+exit 0
