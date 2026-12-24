@@ -1,6 +1,7 @@
 using System.Media;
 using System.Text.Json;
 using VishasController.Detect;
+using VishasController.Mcp;
 using VishasController.Net;
 using VishasController.UI;
 using VishasController.UI.Tabs;
@@ -40,6 +41,7 @@ public sealed class TrayContext : ApplicationContext
     readonly BroadcastControl _broadcast; // 치지직 방송 정보(상태·시청자 수·제목·카테고리, 적용). 위젯도 이 상태를 구독한다(Mod-53, 명세 14 §2)
     readonly YoutubeControl _youtube;     // 유튜브 로그인 상태·인증 URL(명세 14 §6)
     readonly IModuleControl[] _modules;   // 위 모듈. 이벤트 달기·떼기, 상태 비우기, 화면 맞추기를 같은 때 부른다
+    readonly McpHost _mcp;                // AI가 키 세팅에 쓰는 MCP 서버(명세 15)
     readonly System.Windows.Forms.Timer _aliveTimer = new() { Interval = 60_000 };   // 켜져 있던 시각을 1분마다 남긴다(명세 10 §2.2b)
     long _lastVishamosSend;               // 마지막으로 11에 보낸 시각(Environment.TickCount64). 직후의 404를 로그에 남기지 않으려는 것(명세 07 §2.4)
 
@@ -197,6 +199,11 @@ public sealed class TrayContext : ApplicationContext
 
         StartClient();
         _obs.Start(_settings.Obs.Url, () => EnvFile.Get(EnvFile.ObsPasswordKey));
+        _mcp = new McpHost(
+            new PresetTools(_ui, _settings.Presets, _vishamos, () => _lastAppliedPreset, () => _presetEditing > 0,
+                SavePresetKeys, AddPreset, text => _mainForm.AddLog(Module.Mcp, text)),
+            (text, level) => _ui.Post(_ => { if (!_exiting) _mainForm.AddLog(Module.Mcp, text, level); }, null));   // 웹 서버 스레드에서 불린다
+        _mcp.Start(EnvFile.Get(EnvFile.McpTokenKey));
         Refresh();
     }
 
@@ -318,8 +325,32 @@ public sealed class TrayContext : ApplicationContext
         catch (Exception e) { _mainForm.AddLog(Module.Obs, $"{failText} ({e.GetType().Name})", LogLevel.Warn); }
     }
 
+    int _presetEditing;   // 열려 있는 프리셋·키 편집 창 수. 모달 창이 떠 있어도 UI 스레드의 메시지는 처리되므로, 그동안 MCP 저장을 막는 데 쓴다(명세 15 §4.9)
+
     /// <summary>프리셋 편집 창을 연다. null이면 새로 추가한다(명세 10 §3.4).</summary>
     void EditPreset(PresetSetting? preset)
+    {
+        _presetEditing++;
+        try { ShowPresetEdit(preset); }
+        finally { _presetEditing--; }
+    }
+
+    /// <summary>MCP로 만든 프리셋을 목록 끝에 더해 저장한다. 파일 저장에 실패하면 목록에서 빼고 false(명세 15 §4.4·§4.9)</summary>
+    bool AddPreset(PresetSetting preset)
+    {
+        _settings.Presets.Add(preset);
+        try { _settings.Save(); }
+        catch (Exception ex)
+        {
+            _settings.Presets.Remove(preset);
+            _mainForm.AddLog(Module.Mcp, $"프리셋을 저장하지 못함 ({ex.GetType().Name})", LogLevel.Warn);   // 경로가 섞일 수 있어 예외 종류만
+            return false;
+        }
+        UpdatePresetViews();
+        return true;
+    }
+
+    void ShowPresetEdit(PresetSetting? preset)
     {
         PresetSetting? copy = null;
         using (var form = new PresetEditForm(preset, _obsScenes.Where(s =>
@@ -342,11 +373,7 @@ public sealed class TrayContext : ApplicationContext
                     foreach (var other in _settings.Presets.Where(o => o != target)) other.Start = false;
                 if (result == DialogResult.Retry)   // 복사: 고치던 내용을 원본에 저장한 뒤 키까지 복사해 끝에 더한다(명세 10 §3.4d)
                 {
-                    copy = target.Clone();
-                    copy.Name = $"{target.Name} 복사";
-                    copy.Start = false;
-                    copy.Last = false;
-                    copy.Favorite = false;   // 복사본은 즐겨찾기를 끈다(명세 16 §3.4)
+                    copy = target.CopyAs($"{target.Name} 복사");
                     _settings.Presets.Add(copy);
                 }
             }
@@ -642,7 +669,9 @@ public sealed class TrayContext : ApplicationContext
     void OpenKeyEdit(PresetSetting preset)
     {
         using var form = new KeyEditForm(preset, _vishamos.Characters?.FirstOrDefault(c => c.Id == preset.Character), _vishamos.EffectiveMotion(preset), keys => SavePresetKeys(preset, keys), DetectKeyNames(preset));
-        form.ShowDialog(_mainForm);
+        _presetEditing++;
+        try { form.ShowDialog(_mainForm); }
+        finally { _presetEditing--; }
     }
 
     /// <summary>감지 키 코드 → "묶음: 항목" 이름(명세 11 §2.8). 감시 장면은 프리셋의 값, 비었으면 그 게임 장면에 연결된 것. 없거나 읽지 못하면 빈 표</summary>
@@ -815,6 +844,7 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.FlushWindow();   // 기다리던 창 위치·크기 저장이 있으면 지금 한다
         _chzzk.Dispose();         // 채팅 알림 타이머를 멈춘다
         _bodyControl.Dispose();   // 대기 중인 타이머를 멈춘다
+        await _mcp.StopAsync();   // 끄는 동안 프리셋을 고치지 못하게 먼저 닫는다
         await _detect.StopAsync();   // 대기 상태를 보낼 수 있게 서버 연결보다 먼저 멈춘다
         if (_client != null) await _client.StopAsync();
         await _obs.StopAsync();

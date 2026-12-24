@@ -9,6 +9,7 @@ public enum Module
     Obs,
     Chzzk,
     Vishamos,
+    Mcp,   // 로그 탭 표시에만 쓴다(명세 15 §1.8)
 }
 
 public static class ModuleExtensions
@@ -22,6 +23,7 @@ public static class ModuleExtensions
         Module.Obs => "OBS",
         Module.Chzzk => "치지직",
         Module.Vishamos => "비샤모스",
+        Module.Mcp => "MCP",
         _ => module.ToString(),
     };
 }

@@ -7,6 +7,7 @@ namespace VishasController;
 public static class EnvFile
 {
     public const string ObsPasswordKey = "OBS_PASSWORD";
+    public const string McpTokenKey = "MCP_TOKEN";   // MCP 접속 토큰(명세 15 §1.6)
 
     static string FilePath => Path.Combine(AppSettings.DirPath, ".env");
 

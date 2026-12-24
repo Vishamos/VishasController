@@ -172,6 +172,15 @@ public sealed class PresetSetting
         copy.Keys = Keys?.Select(k => k.Clone()).ToList();
         return copy;
     }
+
+    /// <summary>목록에 더할 복사본: 이름을 바꾸고 "시작 시"·마지막 적용 표시·즐겨찾기를 끈다(명세 10 §3.4d, 16 §3.4, 15 §4.4)</summary>
+    public PresetSetting CopyAs(string name)
+    {
+        var copy = Clone();
+        copy.Name = name;
+        copy.Start = copy.Last = copy.Favorite = false;
+        return copy;
+    }
 }
 
 /// <summary>의상 색 프리셋(명세 13 §1.2a). 캐릭터·의상은 만들 때 정해지고 바꾸지 않는다. 색 칸과 눈의 null은 "원래대로"</summary>

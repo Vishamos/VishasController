@@ -112,6 +112,9 @@ public sealed record VishamosCharacter(string Id, IReadOnlyList<string> Motions,
 {
     public bool Supports(string motion) => Motions.Count == 0 || Motions.Contains(motion);
 
+    /// <summary>모든 무기의 (레이어, 상태)를 중복 없이(목록 순서, 명세 11 §2.5)</summary>
+    public IEnumerable<(string Layer, string State)> AllActions() => (Sets ?? []).SelectMany(s => s.Actions).Distinct();
+
     /// <summary>그 의상의 색 항목 이름(받은 순서, 명세 13 §1.2b). 목록을 못 받았거나 의상이 없으면 빈 목록</summary>
     public IReadOnlyList<string> ColorItemsOf(string outfit) => ColorItems != null && ColorItems.TryGetValue(outfit, out var items) ? items : [];
 }

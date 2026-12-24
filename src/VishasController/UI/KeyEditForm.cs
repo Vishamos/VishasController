@@ -58,7 +58,7 @@ public sealed class KeyEditForm : Form
         _save = save;
         _detectNames = detectNames;
         _stored = preset.KeysOrDefault();
-        _actionItems = (info?.Sets ?? []).SelectMany(s => s.Actions).Distinct().Select(a => ActionItem(a.Layer, a.State)).ToList();
+        _actionItems = (info?.AllActions() ?? []).Select(a => ActionItem(a.Layer, a.State)).ToList();
         _weaponItems = WeaponCombos.Build(info).Select(c => new WhatItem(c.Text, c.Weapon, c.SubWeapon)).ToList();
 
         Text = $"키 편집 — {preset.Name} ({preset.Character})";
@@ -199,7 +199,7 @@ public sealed class KeyEditForm : Form
     // ── 키 받기 ─────────────────────────────────────────────
 
     /// <summary>키 이름. 이름이 없는 값은 숫자(§2.7)</summary>
-    static string KeyName(int code) => Enum.IsDefined(typeof(Keys), code) ? ((Keys)code).ToString() : code.ToString();
+    static string KeyName(int code) => KeyNames.Of(code);
 
     void BeginCapture(Action<int> onKey, Action onEnd)
     {
