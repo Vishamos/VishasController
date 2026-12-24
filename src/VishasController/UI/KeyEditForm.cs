@@ -10,8 +10,8 @@ namespace VishasController.UI;
 public sealed class KeyEditForm : Form
 {
     const int NoCode = -1;   // 아직 키를 받지 않은 줄
-    static readonly int[] Widths = [76, 130, 76, 230, 110];
-    static readonly string[] Heads = ["입력", "키", "할 일", "내용", "방식"];
+    static readonly int[] Widths = [76, 130, 76, 230, 110, 116];
+    static readonly string[] Heads = ["입력", "키", "할 일", "내용", "방식", "무기 조건"];
     static readonly string[] DoNames = ["이동", "동작", "무기", "무기 기능"];
     static readonly string[] DoValues = [PresetKey.DoMove, PresetKey.DoAction, PresetKey.DoWeapon, PresetKey.DoWeaponFunc];
     static readonly string[] ShapeNames = ["주먹", "손 펴기", "검지 펴기"];
@@ -25,12 +25,19 @@ public sealed class KeyEditForm : Form
         public override string ToString() => Text;
     }
 
+    /// <summary>무기 조건 칸 항목(§2.21). Only가 false면 "항상", true면 Weapon(null은 맨손)을 들었을 때만</summary>
+    sealed record CondItem(string Text, bool Only, string? Weapon)
+    {
+        public override string ToString() => Text;
+    }
+
     readonly bool _tracking;   // 트래킹이면 할 일은 무기·무기 기능만(§2.15, §2.16)
     readonly string[] _doNames;
     readonly string[] _doValues;
     readonly bool _hasInfo;   // 캐릭터 목록을 받았는지. 아니면 동작·무기 목록에는 저장된 값만 있다(§2.6)
     readonly List<WhatItem> _actionItems;
     readonly List<WhatItem> _weaponItems;
+    readonly List<CondItem> _condItems;   // "항상", "맨손", 주무기 이름들(§2.21)
     readonly List<PresetKey> _stored;
     readonly Func<List<PresetKey>, bool> _save;
     readonly IReadOnlyDictionary<int, string> _detectNames;
@@ -60,6 +67,8 @@ public sealed class KeyEditForm : Form
         _stored = preset.KeysOrDefault();
         _actionItems = (info?.AllActions() ?? []).Select(a => ActionItem(a.Layer, a.State)).ToList();
         _weaponItems = WeaponCombos.Build(info).Select(c => new WhatItem(c.Text, c.Weapon, c.SubWeapon)).ToList();
+        _condItems = [new("항상", false, null), new("맨손", true, null),
+            .. WeaponCombos.MainSets(info).Where(s => s.Weapon != null).Select(s => new CondItem(s.Name, true, s.Weapon))];
 
         Text = $"키 편집 — {preset.Name} ({preset.Character})";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -67,7 +76,7 @@ public sealed class KeyEditForm : Form
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Font;
         ShowInTaskbar = false;
-        ClientSize = new Size(700, 400);
+        ClientSize = new Size(820, 400);
 
         var head = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = Widths.Length, Padding = new Padding(3, 3, 0, 0) };
         for (var i = 0; i < Widths.Length; i++)
@@ -196,6 +205,16 @@ public sealed class KeyEditForm : Form
         return items;
     }
 
+    /// <summary>무기 조건 목록. WhatItems처럼 목록에 없는 저장값(own)은 유지하고, 캐릭터 목록이 없으면 저장된 값이 모두 보인다(§2.21)</summary>
+    List<CondItem> CondItems(PresetKey own)
+    {
+        var items = new List<CondItem>(_condItems);
+        var extras = _hasInfo ? [own] : _stored;
+        foreach (var k in extras.Where(k => k.Do == PresetKey.DoAction && k.WeaponOnly))
+            if (!items.Any(x => x.Only && x.Weapon == k.Weapon)) items.Add(new CondItem(k.Weapon!, true, k.Weapon));   // 맨손은 항상 있어 여기서는 null이 아니다
+        return items;
+    }
+
     // ── 키 받기 ─────────────────────────────────────────────
 
     /// <summary>키 이름. 이름이 없는 값은 숫자(§2.7)</summary>
@@ -272,6 +291,7 @@ public sealed class KeyEditForm : Form
         readonly ComboBox _do = Combo(76);
         readonly ComboBox _what = Combo(230);
         readonly ComboBox _how = Combo(110);
+        readonly ComboBox _cond = Combo(116);
         int _code = NoCode;
 
         public KeyRow(KeyEditForm form, PresetKey k)
@@ -314,7 +334,9 @@ public sealed class KeyEditForm : Form
             slot.Controls.Add(_detect);
             slot.Controls.Add(_shape);
             _mouse.Dock = _detect.Dock = _shape.Dock = DockStyle.Fill;
-            foreach (var c in new Control[] { _input, slot, _do, _what, _how }) Controls.Add(c);
+            foreach (var c in new Control[] { _input, slot, _do, _what, _how, _cond }) Controls.Add(c);
+            var conds = form.CondItems(k);
+            _cond.Items.AddRange(conds.Cast<object>().ToArray());
 
             // 값 채우기. F13∼F24 키는 감지로 보인다(§2.8)
             var isDetect = k.Input == PresetKey.InputKey && k.Code is >= PresetKey.DetectFirst and <= PresetKey.DetectLast;
@@ -327,14 +349,14 @@ public sealed class KeyEditForm : Form
             _detect.SelectedIndex = isDetect ? k.Code - PresetKey.DetectFirst : 0;
             FillWhat(k.Code == NoCode ? null : k);   // 새 줄은 내용을 비워 둔다
             UpdateInput();
-            UpdateDo(k.Type == PresetKey.TypeHold ? 1 : 0);
+            UpdateDo(k.Type == PresetKey.TypeHold ? 1 : 0, k.WeaponOnly ? conds.FindIndex(x => x.Only && x.Weapon == k.Weapon) : 0);
             UpdateKeyText();
 
             _input.SelectedIndexChanged += (_, _) => UpdateInput();
             _do.SelectedIndexChanged += (_, _) =>
             {
                 FillWhat(null);   // 할 일을 바꾸면 내용을 비운다(§2.5)
-                UpdateDo(0);
+                UpdateDo(0, 0);
             };
             _key.Click += (_, _) =>
             {
@@ -344,7 +366,7 @@ public sealed class KeyEditForm : Form
             _key.LostFocus += (_, _) => _form.EndCapture();
 
             // 줄 안의 어느 칸을 눌러도 그 줄이 선택된다
-            foreach (var c in new Control[] { _input, _key, _mouse, _detect, _do, _what, _how })
+            foreach (var c in new Control[] { _input, _key, _mouse, _detect, _do, _what, _how, _cond })
             {
                 c.Enter += (_, _) => _form.SelectRow(this);
                 c.MouseDown += (_, _) => _form.SelectRow(this);
@@ -392,10 +414,10 @@ public sealed class KeyEditForm : Form
         }
 
         /// <summary>
-        /// 방식은 동작일 때만 고른다(무기·무기 기능·이동은 빈칸으로 비활성, §2.9, §2.19).
-        /// 손동작 입력은 트래킹의 무기 기능 줄에서만 고를 수 있어, 다른 할 일로 바꾸면 입력을 키로 되돌린다(§2.18). how는 고를 방식 번호
+        /// 방식과 무기 조건은 동작일 때만 고른다(무기·무기 기능·이동은 빈칸으로 비활성, §2.9, §2.19, §2.21).
+        /// 손동작 입력은 트래킹의 무기 기능 줄에서만 고를 수 있어, 다른 할 일로 바꾸면 입력을 키로 되돌린다(§2.18). how·cond는 고를 방식·무기 조건 번호
         /// </summary>
-        void UpdateDo(int how)
+        void UpdateDo(int how, int cond)
         {
             var gestureOk = Kind == PresetKey.DoWeaponFunc && _form._tracking;
             if (!gestureOk && _input.Items.Count > 3)
@@ -410,8 +432,9 @@ public sealed class KeyEditForm : Form
             }
             else if (gestureOk && _input.Items.Count == 3) _input.Items.Add("손동작");
 
-            _how.Enabled = Kind == PresetKey.DoAction;
+            _how.Enabled = _cond.Enabled = Kind == PresetKey.DoAction;
             _how.SelectedIndex = _how.Enabled ? how : -1;
+            _cond.SelectedIndex = _cond.Enabled ? cond : -1;
         }
 
         /// <summary>저장 전 검사(§2.11). 문제가 없으면 null, 있으면 "<칸>을 넣으세요" 꼴의 안내</summary>
@@ -442,6 +465,11 @@ public sealed class KeyEditForm : Form
                     k.Layer = what?.A ?? "";
                     k.State = what?.B ?? "";
                     k.Type = _how.SelectedIndex == 1 ? PresetKey.TypeHold : PresetKey.TypeOnce;
+                    if (_cond.SelectedItem is CondItem { Only: true } only)
+                    {
+                        k.WeaponOnly = true;
+                        k.Weapon = only.Weapon;
+                    }
                     break;
                 case PresetKey.DoWeapon:
                     k.Weapon = what?.A;

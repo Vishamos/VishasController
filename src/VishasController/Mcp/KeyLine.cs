@@ -23,8 +23,11 @@ public sealed class KeyLine
     [JsonPropertyName("type"), Description("do가 action일 때: once(한 번) 또는 hold(누르는 동안)")]
     public string? Type { get; set; }
 
-    [JsonPropertyName("weapon"), Description("do가 weapon일 때: list_actions의 weapons에 있는 주무기. null은 맨손")]
+    [JsonPropertyName("weapon"), Description("list_actions의 weapons에 있는 주무기. null은 맨손. do가 weapon이면 들 무기, do가 action이면 weapon_only가 true일 때의 조건 무기(그 밖에는 넣지 않는다)")]
     public string? Weapon { get; set; }
+
+    [JsonPropertyName("weapon_only"), Description("do가 action일 때(선택): true면 weapon의 주무기를 들었을 때만 재생(null은 맨손), false나 생략이면 항상 재생")]
+    public bool? WeaponOnly { get; set; }
 
     [JsonPropertyName("sub_weapon"), Description("do가 weapon일 때: 주무기와 짝인 보조무기. null은 없음")]
     public string? SubWeapon { get; set; }
@@ -45,10 +48,14 @@ public sealed class KeyLine
 
     static bool IsListed(PresetKey k, VishamosCharacter c) => k.Do switch
     {
-        PresetKey.DoAction => c.AllActions().Contains((k.Layer, k.State)),
+        PresetKey.DoAction => c.AllActions().Contains((k.Layer, k.State)) && IsConditionListed(k, c),
         PresetKey.DoWeapon => WeaponCombos.Build(c).Any(w => w.Weapon == k.Weapon && w.SubWeapon == k.SubWeapon),
         _ => true,
     };
+
+    /// <summary>동작의 조건 무기는 조합이 아니라 주무기 목록에서 본다. 맨손(null)은 항상 된다</summary>
+    static bool IsConditionListed(PresetKey k, VishamosCharacter c) =>
+        !k.WeaponOnly || k.Weapon == null || WeaponCombos.MainSets(c).Any(s => s.Weapon == k.Weapon);
 
     /// <summary>저장된 줄을 도구 답 형식으로. 사용자만 고치는 줄은 user_only, 캐릭터 목록에 없는 동작·무기는 not_in_list를 붙인다(목록을 모르면 붙이지 않음)</summary>
     public static JsonObject ToJson(PresetKey k, VishamosCharacter? character)
@@ -69,6 +76,11 @@ public sealed class KeyLine
                 o["layer"] = k.Layer;
                 o["state"] = k.State;
                 o["type"] = k.Type;
+                if (k.WeaponOnly)
+                {
+                    o["weapon_only"] = true;
+                    o["weapon"] = k.Weapon;
+                }
                 break;
             case PresetKey.DoWeapon:
                 o["weapon"] = k.Weapon;
@@ -122,6 +134,10 @@ public sealed class KeyLine
                 k.State = State ?? "";
                 k.Type = Type ?? "";
                 if (k.Type is not (PresetKey.TypeOnce or PresetKey.TypeHold)) return "type은 once나 hold여야 합니다";
+                k.WeaponOnly = WeaponOnly == true;
+                if (!k.WeaponOnly && Weapon != null) return "동작 줄의 weapon은 weapon_only가 true일 때만 넣습니다(항상 재생이면 weapon을 빼세요)";
+                k.Weapon = Weapon;
+                if (!IsConditionListed(k, character)) return "이 캐릭터의 주무기 목록에 없는 조건 무기입니다(list_actions의 weapons에서 고르세요)";
                 return IsListed(k, character) ? null : "이 캐릭터의 목록에 없는 동작입니다(layer와 state를 list_actions에서 고르세요)";
             case PresetKey.DoWeapon:
                 k.Weapon = Weapon;

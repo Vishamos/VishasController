@@ -15,9 +15,12 @@ public static class KeyLists
     {
         var list = keys.ToList();
         var tracking = motion == VishamosMotion.Tracking;
-        if (!tracking) data["action_keys"] = new JsonArray(list.Where(k => k.Do == PresetKey.DoAction).Select(k => (JsonNode)new JsonObject
+        // 무기 조건이 있는 항목에만 weapon을 넣고(null은 맨손), 뒤에 놓는다. Vishamos는 겹치면 뒤쪽 항목을 쓴다(명세 11 §2.22, §2.23)
+        if (!tracking) data["action_keys"] = new JsonArray(list.Where(k => k.Do == PresetKey.DoAction).OrderBy(k => k.WeaponOnly).Select(k =>
         {
-            ["input"] = k.Input, ["code"] = k.Code, ["layer"] = k.Layer, ["state"] = k.State, ["type"] = k.Type,
+            var o = new JsonObject { ["input"] = k.Input, ["code"] = k.Code, ["layer"] = k.Layer, ["state"] = k.State, ["type"] = k.Type };
+            if (k.WeaponOnly) o["weapon"] = k.Weapon;
+            return (JsonNode)o;
         }).ToArray());
         data["set_keys"] = new JsonArray(list.Where(k => k.Do == PresetKey.DoWeapon).Select(k => (JsonNode)new JsonObject
         {

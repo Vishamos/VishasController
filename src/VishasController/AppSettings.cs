@@ -286,6 +286,8 @@ public sealed class PresetKey
     // 무기: 주무기·보조무기 id. null은 맨손·없음
     public string? Weapon { get; set; }
     public string? SubWeapon { get; set; }
+    // 동작의 무기 조건: true면 Weapon(null은 맨손)을 들었을 때만, false면 항상(명세 11 §2.22)
+    public bool WeaponOnly { get; set; }
     // 이동: forward | back | left | right
     public string Direction { get; set; } = "";
     // 무기 기능: Func는 1∼FuncMax, 손동작이면 Shape(Code는 쓰지 않음). 무기와 방식은 정하지 않는다(명세 11 §2.16, §2.19)
