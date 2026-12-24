@@ -25,7 +25,7 @@ worklist·명세의 `기획: 시작자료 §N`은 VishaSynapse에서 옮긴 시�
 | `docs/work/worklist.md` | 현재 진행과 남은 작업 |
 | GitHub `사용자확인` 이슈 | 사용자 할 일(화면 확인, push 등). 공개하면 안 되는 것은 `.private/user_todo.md` |
 | `docs/qa/` | qa 사용자 시나리오 |
-| `docs/key_setups/` | 게임별 키 세팅 기록(게임마다 한 파일: 시간, 컨트롤러·MCP·Vishamos 버전, 넣은 키, 피드백). 게임 키를 세팅하기 전에 읽고, 세팅하거나 피드백을 받으면 "기록 N"을 더한다 |
+| 별도 폴더 `VishasController_MCPData`(이 저장소 옆, 공개 안 함) | 게임별 키 세팅과 기록(시간, 버전, 넣은 키, 피드백). 게임 키 세팅은 여기가 아니라 그 폴더의 세션에서 한다 |
 | `src/VishasController/` | 트레이 앱. `Net/`(서버 접속·메시지 해석), `UI/`(메인 창, `Tabs/` 탭별 화면, 설정 창, 아이콘), `TrayContext.cs`(상태·알림 조율) |
 | `.githooks/` | 커밋 전 비밀 값 검사(플러그인 `secret-scan`에서 복사). PC마다 한 번 `git config core.hooksPath .githooks` |
 | `.temp/`, `.private/` | 임시 파일, security 보고서 (git 제외) |
