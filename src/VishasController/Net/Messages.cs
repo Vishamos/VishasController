@@ -112,8 +112,14 @@ public sealed record VishamosCharacter(string Id, IReadOnlyList<string> Motions,
 {
     public bool Supports(string motion) => Motions.Count == 0 || Motions.Contains(motion);
 
-    /// <summary>모든 무기의 (레이어, 상태)를 중복 없이(목록 순서, 명세 11 §2.5)</summary>
-    public IEnumerable<(string Layer, string State)> AllActions() => (Sets ?? []).SelectMany(s => s.Actions).Distinct();
+    const string PoseLayer = "UpperPose";   // 팔 포즈 레이어. 동작으로는 재생되지 않는다(명세 11 §2.26)
+
+    /// <summary>모든 무기의 (레이어, 상태)를 중복 없이(목록 순서, 명세 11 §2.5). 포즈 레이어는 뺀다(§2.26)</summary>
+    public IEnumerable<(string Layer, string State)> AllActions() => (Sets ?? []).SelectMany(s => s.Actions).Where(a => a.Layer != PoseLayer).Distinct();
+
+    /// <summary>무기 키에서 고를 수 있는 포즈 이름: 모든 무기의 포즈 레이어 상태, Empty 제외, 중복 없이(목록 순서, 명세 11 §2.24)</summary>
+    public IEnumerable<string> Poses() =>
+        (Sets ?? []).SelectMany(s => s.Actions).Where(a => a.Layer == PoseLayer && a.State != "Empty").Select(a => a.State).Distinct();
 
     /// <summary>그 의상의 색 항목 이름(받은 순서, 명세 13 §1.2b). 목록을 못 받았거나 의상이 없으면 빈 목록</summary>
     public IReadOnlyList<string> ColorItemsOf(string outfit) => ColorItems != null && ColorItems.TryGetValue(outfit, out var items) ? items : [];

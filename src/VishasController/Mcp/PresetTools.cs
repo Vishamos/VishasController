@@ -29,7 +29,8 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
 
     const string ConfirmRule = "부르기 전에 반드시 키 표 전체를 채팅에 보여 주고 사용자의 답을 받는다(검색한 기본 키와 사용자의 게임 설정이 다를 수 있음). ";
     const string KeysRule = "keys에는 이동을 포함한 전체 표를 넣는다. 화면 감지(F13∼F24)·손동작 줄(user_only)은 넣지 않는다. 사용자가 직접 넣는 줄이고, 저장된 것은 그대로 남는다. 한 줄이라도 틀리면 아무것도 저장하지 않고 줄 번호와 이유를 답한다. "
-        + "동작 줄의 weapon_only는 무기를 모드로 써서 모드마다 같은 버튼에 다른 동작을 걸 때 쓴다. 같은 입력이면 줄 순서와 관계없이 조건 있는 줄이 항상 줄을 이긴다. ";
+        + "동작 줄의 weapon_only는 무기를 모드로 써서 모드마다 같은 버튼에 다른 동작을 걸 때 쓴다. 같은 입력이면 줄 순서와 관계없이 조건 있는 줄이 항상 줄을 이긴다. "
+        + "무기 줄의 pose(list_actions의 poses)는 그 무기를 든 동안의 팔 포즈다. 생략하면 주무기의 기본 포즈, no_pose: true면 포즈 없음이다. 고칠 때는 get_preset이 준 pose·no_pose를 그대로 넣어야 남는다. ";
 
     /// <summary>서버 전체 안내(MCP instructions)</summary>
     public const string Instructions =
@@ -55,7 +56,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
     }, ct);
 
     [McpServerTool(Name = "get_preset", ReadOnly = true, OpenWorld = false)]
-    [Description("프리셋 하나의 키 표 전체. user_only가 true인 줄(화면 감지·손동작)은 사용자만 고친다. not_in_list가 true인 줄은 지금 캐릭터 목록에 없는 동작·무기라 그대로 다시 저장할 수 없다.")]
+    [Description("프리셋 하나의 키 표 전체. user_only가 true인 줄(화면 감지·손동작)은 사용자만 고친다. not_in_list가 true인 줄은 지금 캐릭터 목록에 없는 동작·무기·포즈라 그대로 다시 저장할 수 없다.")]
     public Task<string> GetPreset([Description("프리셋 이름(list_presets의 name)")] string name, CancellationToken ct) => OnUi(() =>
     {
         var p = Find(name);
@@ -70,7 +71,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
     }, ct);
 
     [McpServerTool(Name = "list_actions", ReadOnly = true, OpenWorld = false)]
-    [Description("캐릭터가 키에 걸 수 있는 동작(layer, state), 무기 조합(weapon, sub_weapon. null은 맨손·없음), 무기 기능 번호. create_preset과 update_preset_keys에는 여기 있는 값만 쓸 수 있다.")]
+    [Description("캐릭터가 키에 걸 수 있는 동작(layer, state), 무기 조합(weapon, sub_weapon. null은 맨손·없음), 무기 줄에 걸 수 있는 포즈(poses), 무기 기능 번호. create_preset과 update_preset_keys에는 여기 있는 값만 쓸 수 있다.")]
     public Task<string> ListActions([Description("캐릭터 id(list_presets의 character)")] string character, CancellationToken ct) => OnUi(() =>
     {
         var c = FindCharacter(character);
@@ -78,6 +79,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         {
             actions = c.AllActions().Select(a => new { layer = a.Layer, state = a.State }).ToList(),
             weapons = WeaponCombos.Build(c).Select(w => new { weapon = w.Weapon, sub_weapon = w.SubWeapon, name = w.Text }).ToList(),
+            poses = c.Poses().ToList(),
             weapon_funcs = Enumerable.Range(1, PresetKey.FuncMax).ToList(),
         };
     }, ct);

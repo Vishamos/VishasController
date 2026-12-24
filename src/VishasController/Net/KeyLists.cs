@@ -22,9 +22,12 @@ public static class KeyLists
             if (k.WeaponOnly) o["weapon"] = k.Weapon;
             return (JsonNode)o;
         }).ToArray());
-        data["set_keys"] = new JsonArray(list.Where(k => k.Do == PresetKey.DoWeapon).Select(k => (JsonNode)new JsonObject
+        // 포즈를 정한 항목에만 pose를 넣는다(null은 포즈 없음, 필드가 없으면 기본 포즈. 명세 11 §2.25)
+        data["set_keys"] = new JsonArray(list.Where(k => k.Do == PresetKey.DoWeapon).Select(k =>
         {
-            ["input"] = k.Input, ["code"] = k.Code, ["weapon"] = k.Weapon, ["sub_weapon"] = k.SubWeapon,
+            var o = new JsonObject { ["input"] = k.Input, ["code"] = k.Code, ["weapon"] = k.Weapon, ["sub_weapon"] = k.SubWeapon };
+            if (k.PoseSet) o["pose"] = k.Pose;
+            return (JsonNode)o;
         }).ToArray());
         // 무기 기능은 두 움직임 모두 보낸다(빈 목록도, 명세 11 §2.20). 손동작 줄은 code 없이 shape. 같은 항목은 한 번만
         data["weapon_func_keys"] = new JsonArray(list.Where(k => k.Do == PresetKey.DoWeaponFunc).DistinctBy(k => k.FuncInput()).Select(k =>

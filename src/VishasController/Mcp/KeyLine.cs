@@ -32,7 +32,13 @@ public sealed class KeyLine
     [JsonPropertyName("sub_weapon"), Description("do가 weapon일 때: 주무기와 짝인 보조무기. null은 없음")]
     public string? SubWeapon { get; set; }
 
-    [JsonPropertyName("direction"), Description("do가 move일 때: forward, back, left, right")]
+    [JsonPropertyName("pose"), Description("do가 weapon일 때(선택): list_actions의 poses 중 하나. 생략이나 null이면 그 주무기의 기본 포즈")]
+    public string? Pose { get; set; }
+
+    [JsonPropertyName("no_pose"), Description("do가 weapon일 때(선택): true면 포즈 없음. pose와 함께 넣지 않는다")]
+    public bool? NoPose { get; set; }
+
+    [JsonPropertyName("direction"),Description("do가 move일 때: forward, back, left, right")]
     public string? Direction { get; set; }
 
     [JsonPropertyName("func"), Description("do가 weapon_func일 때: 기능 번호 1∼3. 누른 때 들고 있는 무기의 기능이 동작한다")]
@@ -49,9 +55,12 @@ public sealed class KeyLine
     static bool IsListed(PresetKey k, VishamosCharacter c) => k.Do switch
     {
         PresetKey.DoAction => c.AllActions().Contains((k.Layer, k.State)) && IsConditionListed(k, c),
-        PresetKey.DoWeapon => WeaponCombos.Build(c).Any(w => w.Weapon == k.Weapon && w.SubWeapon == k.SubWeapon),
+        PresetKey.DoWeapon => WeaponCombos.Build(c).Any(w => w.Weapon == k.Weapon && w.SubWeapon == k.SubWeapon) && IsPoseListed(k, c),
         _ => true,
     };
+
+    /// <summary>기본 포즈(PoseSet 아님)와 포즈 없음(null)은 항상 된다</summary>
+    static bool IsPoseListed(PresetKey k, VishamosCharacter c) => !k.PoseSet || k.Pose == null || c.Poses().Contains(k.Pose);
 
     /// <summary>동작의 조건 무기는 조합이 아니라 주무기 목록에서 본다. 맨손(null)은 항상 된다</summary>
     static bool IsConditionListed(PresetKey k, VishamosCharacter c) =>
@@ -85,6 +94,11 @@ public sealed class KeyLine
             case PresetKey.DoWeapon:
                 o["weapon"] = k.Weapon;
                 o["sub_weapon"] = k.SubWeapon;
+                if (k.PoseSet)
+                {
+                    if (k.Pose == null) o["no_pose"] = true;
+                    else o["pose"] = k.Pose;
+                }
                 break;
             case PresetKey.DoMove:
                 o["direction"] = k.Direction;
@@ -127,6 +141,7 @@ public sealed class KeyLine
     string? ReadDo(PresetKey k, VishamosCharacter character)
     {
         k.Do = Do ?? "";
+        if (k.Do != PresetKey.DoWeapon && (Pose != null || NoPose == true)) return "pose와 no_pose는 do가 weapon인 줄에만 넣습니다";
         switch (k.Do)
         {
             case PresetKey.DoAction:
@@ -142,7 +157,11 @@ public sealed class KeyLine
             case PresetKey.DoWeapon:
                 k.Weapon = Weapon;
                 k.SubWeapon = SubWeapon;
-                return IsListed(k, character) ? null : "이 캐릭터의 목록에 없는 무기 조합입니다(list_actions의 weapons에서 고르세요)";
+                if (Pose != null && NoPose == true) return "pose와 no_pose: true는 함께 넣을 수 없습니다";
+                k.PoseSet = Pose != null || NoPose == true;
+                k.Pose = Pose;
+                if (!IsPoseListed(k, character)) return "이 캐릭터의 목록에 없는 포즈입니다(list_actions의 poses에서 고르세요)";
+                return IsListed(k, character)? null : "이 캐릭터의 목록에 없는 무기 조합입니다(list_actions의 weapons에서 고르세요)";
             case PresetKey.DoMove:
                 if (k.Input != PresetKey.InputKey) return "이동에는 마우스를 쓸 수 없습니다";
                 k.Direction = Direction ?? "";

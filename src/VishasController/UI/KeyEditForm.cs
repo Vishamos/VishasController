@@ -11,7 +11,7 @@ public sealed class KeyEditForm : Form
 {
     const int NoCode = -1;   // 아직 키를 받지 않은 줄
     static readonly int[] Widths = [76, 130, 76, 230, 110, 116];
-    static readonly string[] Heads = ["입력", "키", "할 일", "내용", "방식", "무기 조건"];
+    static readonly string[] Heads = ["입력", "키", "할 일", "내용", "방식 / 포즈", "무기 조건"];
     static readonly string[] DoNames = ["이동", "동작", "무기", "무기 기능"];
     static readonly string[] DoValues = [PresetKey.DoMove, PresetKey.DoAction, PresetKey.DoWeapon, PresetKey.DoWeaponFunc];
     static readonly string[] ShapeNames = ["주먹", "손 펴기", "검지 펴기"];
@@ -31,6 +31,12 @@ public sealed class KeyEditForm : Form
         public override string ToString() => Text;
     }
 
+    /// <summary>무기 줄의 포즈 칸 항목(§2.24). Set이 false면 "기본 포즈", true면 Pose(null은 포즈 없음)</summary>
+    sealed record PoseItem(string Text, bool Set, string? Pose)
+    {
+        public override string ToString() => Text;
+    }
+
     readonly bool _tracking;   // 트래킹이면 할 일은 무기·무기 기능만(§2.15, §2.16)
     readonly string[] _doNames;
     readonly string[] _doValues;
@@ -38,6 +44,7 @@ public sealed class KeyEditForm : Form
     readonly List<WhatItem> _actionItems;
     readonly List<WhatItem> _weaponItems;
     readonly List<CondItem> _condItems;   // "항상", "맨손", 주무기 이름들(§2.21)
+    readonly List<PoseItem> _poseItems;   // "기본 포즈", "포즈 없음", 포즈 이름들(§2.24)
     readonly List<PresetKey> _stored;
     readonly Func<List<PresetKey>, bool> _save;
     readonly IReadOnlyDictionary<int, string> _detectNames;
@@ -69,6 +76,8 @@ public sealed class KeyEditForm : Form
         _weaponItems = WeaponCombos.Build(info).Select(c => new WhatItem(c.Text, c.Weapon, c.SubWeapon)).ToList();
         _condItems = [new("항상", false, null), new("맨손", true, null),
             .. WeaponCombos.MainSets(info).Where(s => s.Weapon != null).Select(s => new CondItem(s.Name, true, s.Weapon))];
+        _poseItems = [new("기본 포즈", false, null), new("포즈 없음", true, null),
+            .. (info?.Poses() ?? []).Select(p => new PoseItem(p, true, p))];
 
         Text = $"키 편집 — {preset.Name} ({preset.Character})";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -215,6 +224,16 @@ public sealed class KeyEditForm : Form
         return items;
     }
 
+    /// <summary>포즈 목록. 목록에 없는 저장값(own)은 유지하고, 캐릭터 목록이 없으면 저장된 값이 모두 보인다(§2.24)</summary>
+    List<PoseItem> PoseItems(PresetKey own)
+    {
+        var items = new List<PoseItem>(_poseItems);
+        var extras = _hasInfo ? [own] : _stored;
+        foreach (var k in extras.Where(k => k.Do == PresetKey.DoWeapon && k.PoseSet))
+            if (!items.Any(x => x.Set && x.Pose == k.Pose)) items.Add(new PoseItem(k.Pose!, true, k.Pose));   // 포즈 없음은 항상 있어 여기서는 null이 아니다
+        return items;
+    }
+
     // ── 키 받기 ─────────────────────────────────────────────
 
     /// <summary>키 이름. 이름이 없는 값은 숫자(§2.7)</summary>
@@ -293,6 +312,8 @@ public sealed class KeyEditForm : Form
         readonly ComboBox _how = Combo(110);
         readonly ComboBox _cond = Combo(116);
         int _code = NoCode;
+        readonly List<PoseItem> _poses = [];
+        PoseItem? _keptPose;   // 트래킹에서는 포즈 칸이 비활성이라 저장된 값을 여기 두었다가 그대로 저장한다(§2.24)
 
         public KeyRow(KeyEditForm form, PresetKey k)
         {
@@ -325,7 +346,7 @@ public sealed class KeyEditForm : Form
             _detect.Items.AddRange(Enumerable.Range(PresetKey.DetectFirst, PresetKey.DetectLast - PresetKey.DetectFirst + 1).Select(c => (object)(form._detectNames.TryGetValue(c, out var used) ? $"{KeyName(c)} ({used})" : KeyName(c))).ToArray());
             _detect.DropDownWidth = 260;
             _do.Items.AddRange(form._doNames);
-            _how.Items.AddRange(["한 번", "누르는 동안"]);
+            _how.DropDownWidth = 180;   // 포즈 이름이 칸보다 길 수 있다
 
             var slot = new Panel { Size = new Size(130, _input.Height), Margin = new Padding(2) };
             _key.Height = _input.Height;
@@ -349,13 +370,17 @@ public sealed class KeyEditForm : Form
             _detect.SelectedIndex = isDetect ? k.Code - PresetKey.DetectFirst : 0;
             FillWhat(k.Code == NoCode ? null : k);   // 새 줄은 내용을 비워 둔다
             UpdateInput();
-            UpdateDo(k.Type == PresetKey.TypeHold ? 1 : 0, k.WeaponOnly ? conds.FindIndex(x => x.Only && x.Weapon == k.Weapon) : 0);
+            _poses.AddRange(form.PoseItems(k));
+            var pose = k.Do == PresetKey.DoWeapon && k.PoseSet ? _poses.FindIndex(x => x.Set && x.Pose == k.Pose) : 0;
+            _keptPose = _poses[pose];
+            UpdateDo(k.Do == PresetKey.DoWeapon ? pose : k.Type == PresetKey.TypeHold ? 1 : 0, k.WeaponOnly ? conds.FindIndex(x => x.Only && x.Weapon == k.Weapon) : 0);
             UpdateKeyText();
 
             _input.SelectedIndexChanged += (_, _) => UpdateInput();
             _do.SelectedIndexChanged += (_, _) =>
             {
                 FillWhat(null);   // 할 일을 바꾸면 내용을 비운다(§2.5)
+                _keptPose = null;   // 무기로 바꾸면 "기본 포즈"(§2.24)
                 UpdateDo(0, 0);
             };
             _key.Click += (_, _) =>
@@ -414,8 +439,8 @@ public sealed class KeyEditForm : Form
         }
 
         /// <summary>
-        /// 방식과 무기 조건은 동작일 때만 고른다(무기·무기 기능·이동은 빈칸으로 비활성, §2.9, §2.19, §2.21).
-        /// 손동작 입력은 트래킹의 무기 기능 줄에서만 고를 수 있어, 다른 할 일로 바꾸면 입력을 키로 되돌린다(§2.18). how·cond는 고를 방식·무기 조건 번호
+        /// "방식 / 포즈" 칸은 동작이면 방식, 애니메이터의 무기면 포즈를 고르고 나머지는 빈칸으로 비활성(§2.9, §2.19, §2.24). 무기 조건은 동작일 때만(§2.21).
+        /// 손동작 입력은 트래킹의 무기 기능 줄에서만 고를 수 있어, 다른 할 일로 바꾸면 입력을 키로 되돌린다(§2.18). how·cond는 고를 방식(또는 포즈)·무기 조건 번호
         /// </summary>
         void UpdateDo(int how, int cond)
         {
@@ -432,7 +457,13 @@ public sealed class KeyEditForm : Form
             }
             else if (gestureOk && _input.Items.Count == 3) _input.Items.Add("손동작");
 
-            _how.Enabled = _cond.Enabled = Kind == PresetKey.DoAction;
+            var isAction = Kind == PresetKey.DoAction;
+            var isPose = Kind == PresetKey.DoWeapon && !_form._tracking;
+            _how.Items.Clear();
+            if (isAction) _how.Items.AddRange(["한 번", "누르는 동안"]);
+            else if (isPose) _how.Items.AddRange(_poses.Cast<object>().ToArray());
+            _how.Enabled = isAction || isPose;
+            _cond.Enabled = isAction;
             _how.SelectedIndex = _how.Enabled ? how : -1;
             _cond.SelectedIndex = _cond.Enabled ? cond : -1;
         }
@@ -474,6 +505,11 @@ public sealed class KeyEditForm : Form
                 case PresetKey.DoWeapon:
                     k.Weapon = what?.A;
                     k.SubWeapon = what?.B;
+                    if ((_form._tracking ? _keptPose : _how.SelectedItem as PoseItem) is { Set: true } chosen)
+                    {
+                        k.PoseSet = true;
+                        k.Pose = chosen.Pose;
+                    }
                     break;
                 case PresetKey.DoWeaponFunc:
                     k.Func = int.TryParse(what?.A, out var func) ? func : 0;
