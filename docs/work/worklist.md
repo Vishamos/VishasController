@@ -2,13 +2,13 @@
 
 ## 현재 진행 (갱신: 2026-12-25)
 - 진행 중: 없음
-- 마지막 완료: UI-22 2a29e89
+- 마지막 완료: Mod-84 e5cbeb2
 - 대기: 없음
 - 다음: #40·#47 결과에 따라 고치기
 - security: 37da5f6..2a29e89 통과(2026-12-25, 낮음 3)
 
 ## 영역
-Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-5, Net-12, UI-23, Mod-84, Admin-5, Proc-7, Test-2
+Doc(문서), Spec(명세), Net(서버 접속), UI(트레이·창·알림), Mod(모듈 기능), Admin(관리 기능), Proc(프로그램 실행), Test(테스트) / 다음 번호: Doc-1, Spec-5, Net-12, UI-23, Mod-85, Admin-5, Proc-7, Test-2
 
 ## Net. 서버 접속
 - [ ] Net-4 [P2] 옛 위치(AppData Roaming) 설정 파일 정리 시점 정하기 — 기획: 없음(security 점검) / 명세: 06 §1 / 보안: UI-7 점검(보고서 파일 없음)
