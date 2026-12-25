@@ -10,6 +10,7 @@ namespace VishasController.UI;
 public sealed class WidgetForm : Form
 {
     const uint WdaExcludeFromCapture = 0x11;   // WDA_EXCLUDEFROMCAPTURE(Windows 10 2004 이상)
+    const int WmEnable = 0x000A;               // WM_ENABLE(wParam 0이면 비활성이 됨)
     const int WsExNoActivate = 0x08000000;
     const int WsExToolWindow = 0x00000080;     // 작업 표시줄·Alt+Tab에 나오지 않게
 
@@ -138,6 +139,13 @@ public sealed class WidgetForm : Form
             _log("위젯을 화면 캡처에서 빼지 못함 (이 Windows가 지원하지 않음)", LogLevel.Warn);
     }
 
+    /// <summary>모달 창(ShowDialog)은 앱의 다른 창을 모두 비활성으로 만든다. 위젯은 보기만 하므로 다시 켜서 그동안에도 끌어서 옮길 수 있게 한다(§4.7)</summary>
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg == WmEnable && m.WParam == IntPtr.Zero) EnableWindow(Handle, true);
+    }
+
     // ── 그리기 ──────────────────────────────────────────────
 
     int TitleHeight(int textWidth)
@@ -239,4 +247,8 @@ public sealed class WidgetForm : Form
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool EnableWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool enable);
 }
