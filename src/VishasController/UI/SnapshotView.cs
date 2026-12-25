@@ -1,10 +1,11 @@
+using System.ComponentModel;
 using System.Drawing.Drawing2D;
 
 namespace VishasController.UI;
 
 /// <summary>
 /// 감시 장면 스냅샷 보기(명세 08 §7.2). 휠로 확대·축소(화면 맞춤∼800%), 가운데 버튼 드래그로 이동,
-/// 왼쪽 버튼 드래그로 영역 선택. 좌표는 모두 캔버스 픽셀 기준이다.
+/// <see cref="Picking"/>이 켜졌을 때만 왼쪽 버튼 드래그로 영역 선택. 좌표는 모두 캔버스 픽셀 기준이다.
 /// </summary>
 public sealed class SnapshotView : Control
 {
@@ -15,7 +16,8 @@ public sealed class SnapshotView : Control
     float _zoom = 1f;
     PointF _offset;                 // 이미지 왼쪽 위가 컨트롤 안 어디에 있는지(화면 픽셀)
     Point? _dragStart;              // 영역 드래그 시작(캔버스)
-    Rectangle? _selection;          // 드래그 중이거나 마지막으로 고른 영역(캔버스)
+    Rectangle? _selection;          // 드래그 중인 영역(캔버스)
+    bool _picking;
     bool _panning;
     Point _panLast;
 
@@ -35,6 +37,21 @@ public sealed class SnapshotView : Control
     public bool HasImage => _image != null;
     public Size ImageSize => _image?.Size ?? Size.Empty;
     public Rectangle? Selection => _selection;
+
+    /// <summary>영역 잡는 중(§7.4a). 끄면 드래그 중이던 영역도 버린다</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool Picking
+    {
+        get => _picking;
+        set
+        {
+            _picking = value;
+            if (!value) { _dragStart = null; _selection = null; Invalidate(); }
+            if (!_panning) Cursor = IdleCursor;
+        }
+    }
+
+    Cursor IdleCursor => _picking ? Cursors.Cross : Cursors.Default;
 
     public SnapshotView()
     {
@@ -127,7 +144,7 @@ public sealed class SnapshotView : Control
         base.OnMouseDown(e);
         if (_image == null) return;
         if (e.Button == MouseButtons.Middle) { _panning = true; _panLast = e.Location; Cursor = Cursors.SizeAll; }
-        else if (e.Button == MouseButtons.Left)
+        else if (e.Button == MouseButtons.Left && _picking)
         {
             _dragStart = ToCanvas(e.Location);
             _selection = new Rectangle(_dragStart.Value, new Size(1, 1));
@@ -156,12 +173,12 @@ public sealed class SnapshotView : Control
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (e.Button == MouseButtons.Middle && _panning) { _panning = false; Cursor = Cursors.Default; }
+        if (e.Button == MouseButtons.Middle && _panning) { _panning = false; Cursor = IdleCursor; }
         else if (e.Button == MouseButtons.Left && _dragStart is { } start)
         {
             _dragStart = null;
             var r = Between(start, ToCanvas(e.Location));
-            _selection = r;
+            _selection = null;   // 끝난 뒤에는 저장된 영역의 테두리만 남는다
             Invalidate();
             RegionSelected?.Invoke(r);
         }

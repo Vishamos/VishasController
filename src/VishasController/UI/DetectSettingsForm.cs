@@ -318,24 +318,48 @@ public sealed class DetectSettingsForm : Form
 
     // ───────── 영역 ─────────
 
+    const string PickHint = "스냅샷에서 드래그해 영역을 잡으세요";
+
+    /// <summary>영역 잡기 시작(§7.4a). 잡는 중인 단추를 다시 누르면 취소</summary>
     void Arm(Button button, Action<Rectangle> assign)
     {
-        if (_armedButton != null) _armedButton.UseVisualStyleBackColor = true;
+        var again = _armedButton == button;
+        CancelPick();
+        if (again) return;
         _armed = assign;
         _armedButton = button;
         button.BackColor = Color.Gold;
-        SetStatus("스냅샷에서 드래그해 영역을 잡으세요");
+        _view.Picking = true;
+        SetStatus(PickHint);
+    }
+
+    /// <summary>영역 잡기를 끝내고 단추 색·커서·점선·선택 글자·안내를 되돌린다</summary>
+    void CancelPick()
+    {
+        if (_armedButton != null) _armedButton.UseVisualStyleBackColor = true;
+        _armed = null;
+        _armedButton = null;
+        _view.Picking = false;
+        UpdateCoords(null);
+        if (_status.Text == PickHint) SetStatus("");
+    }
+
+    /// <summary>영역 잡는 중의 Esc는 창을 닫지 않고 취소만 한다</summary>
+    protected override bool ProcessDialogKey(Keys keyData)
+    {
+        if (keyData == Keys.Escape && _armed != null)
+        {
+            CancelPick();
+            return true;
+        }
+        return base.ProcessDialogKey(keyData);
     }
 
     void OnRegionSelected(Rectangle r)
     {
-        UpdateCoords(null);
-        if (_armed == null) return;
         var assign = _armed;
-        _armed = null;
-        _armedButton = null;
-        assign(r);   // 안에서 묶음을 다시 그려 단추 색도 되돌아온다
-        SetStatus("");
+        CancelPick();
+        assign?.Invoke(r);
     }
 
     void RefreshOverlays()
@@ -406,8 +430,7 @@ public sealed class DetectSettingsForm : Form
 
     void RebuildGroups()
     {
-        _armed = null;
-        _armedButton = null;
+        CancelPick();
         _groupsPanel.SuspendLayout();
         ClearPreviews();
         foreach (var c in _groupsPanel.Controls.Cast<Control>().ToList())
@@ -439,6 +462,13 @@ public sealed class DetectSettingsForm : Form
     static FlowLayoutPanel Row() => new() { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
 
     static Label Lbl(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(6, 7, 3, 3) };
+
+    /// <summary>항목 줄 구분선(§7.5b). 폭은 열에서 가장 넓은 줄에 맞춰지고, 스스로 열을 넓히지 않는다</summary>
+    static Label Separator() => new()
+    {
+        AutoSize = false, Size = new Size(1, 1), Anchor = AnchorStyles.Left | AnchorStyles.Right,
+        BackColor = SystemColors.ControlDark, Margin = new Padding(3, 2, 3, 2),
+    };
 
     static Button Btn(string text, Action click)
     {
@@ -488,6 +518,7 @@ public sealed class DetectSettingsForm : Form
         // 항목 줄
         foreach (var item in g.Items.ToList())
         {
+            col.Controls.Add(Separator());
             var row = Row();
             row.Controls.Add(NameBox(item.Name, v => item.Name = v, 90));
             row.Controls.Add(Lbl("키"));
@@ -516,6 +547,7 @@ public sealed class DetectSettingsForm : Form
             col.Controls.Add(row);
         }
         // "(없음)" 줄: 감지 키만(§7.3)
+        col.Controls.Add(Separator());
         var none = Row();
         none.Controls.Add(Lbl("(없음)"));
         none.Controls.Add(Lbl("키"));
@@ -641,7 +673,7 @@ public sealed class DetectSettingsForm : Form
         var region = new[] { r.X, r.Y, r.Width, r.Height };
         if (item == null) g.Region = region; else item.Region = region;
         Touch();
-        RebuildGroups();   // 영역 글자와 눌린 단추 색을 다시 그린다
+        RebuildGroups();   // 영역 글자와 노란 테두리를 다시 그린다
     }
 
     // ───────── 저장(§7.7) ─────────
