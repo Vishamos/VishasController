@@ -9,7 +9,7 @@ using VishasController.Net;
 namespace VishasController.Mcp;
 
 /// <summary>
-/// AI가 부르는 키 세팅 도구(명세 15 §4.7). 웹 서버 스레드에서 불리므로 설정·프리셋·화면을 만지는 일은 모두 UI 스레드로 넘긴다.
+/// AI가 부르는 키 세팅·프리셋 복사 도구(명세 15 §4.7, §5.3). 웹 서버 스레드에서 불리므로 설정·프리셋·화면을 만지는 일은 모두 UI 스레드로 넘긴다.
 /// 거부는 McpException으로 알린다(글자가 AI에게 그대로 간다). OBS 장면 이름·sceneUuid는 답에 넣지 않는다.
 /// </summary>
 /// <param name="ui">UI 스레드</param>
@@ -35,8 +35,9 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
 
     /// <summary>서버 전체 안내(MCP instructions)</summary>
     public const string Instructions =
-        "방송용 캐릭터의 게임별 키 세팅을 만드는 도구다. 순서: 게임의 기본 조작을 웹에서 찾고 → list_presets, get_preset, list_actions로 프리셋과 동작 목록을 받고 → "
+        "방송용 캐릭터의 게임별 키 세팅과 프리셋 복사(공간·의상 고르기), 방송 화면 스크린샷을 다루는 도구다. 키 세팅 순서: 게임의 기본 조작을 웹에서 찾고 → list_presets, get_preset, list_actions로 프리셋과 동작 목록을 받고 → "
         + "키 표를 채팅에 보여 사용자의 답을 받은 뒤 → create_preset으로 새 프리셋을 만든다. 사용자가 고치라고 한 프리셋만 update_preset_keys로 고친다. "
+        + "공간·의상을 바꾼 복사는 list_spaces, list_outfits로 id를 확인하고, 바꿀 내용(원본, 공간, 의상, 키)을 채팅에 보여 사용자의 답을 받은 뒤 create_preset을 부른다. "
         + "화면 감지 줄(F13∼F24)은 사용자가 마지막에 직접 넣는다. 프리셋 적용과 삭제도 사용자가 컨트롤러에서 한다. "
         + "지금 방송 화면은 take_screenshot으로 본다. 파일로 남기라고 할 때만 save를 true로 한다.";
 
@@ -53,7 +54,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
     }
 
     [McpServerTool(Name = "list_presets", ReadOnly = true, OpenWorld = false)]
-    [Description("프리셋 목록. editable이 true인 것만 복사하거나 고칠 수 있다(애니메이터로 움직이고 캐릭터가 정해진 프리셋). last_applied는 마지막으로 적용한 프리셋. vishamos_connected가 false면 캐릭터 목록이 없어 만들거나 고칠 수 없으니 사용자에게 Vishamos를 켜 달라고 한다. controller_version과 vishamos_version(모르면 null)은 지금 돌고 있는 버전이다.")]
+    [Description("프리셋 목록. copyable이 true인 것(캐릭터가 정해진 프리셋)은 create_preset으로 복사할 수 있고, 그중 editable이 true인 것(애니메이터로 움직임)만 키를 새로 넣거나 고칠 수 있다. space·outfit 등이 \"\"이면 (현재 유지) 또는 원본이다. last_applied는 마지막으로 적용한 프리셋. vishamos_connected가 false면 캐릭터 목록이 없어 만들거나 고칠 수 없으니 사용자에게 Vishamos를 켜 달라고 한다. controller_version과 vishamos_version(모르면 null)은 지금 돌고 있는 버전이다.")]
     public Task<string> ListPresets(CancellationToken ct) => OnUi(() => new
     {
         controller_version = ControllerVersion,
@@ -65,7 +66,12 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
             character = p.Character,
             motion = vishamos.EffectiveMotion(p),
             editable = IsTarget(p) && presets.Count(o => o.Name == p.Name) == 1,
+            copyable = !string.IsNullOrEmpty(p.Character) && presets.Count(o => o.Name == p.Name) == 1,
             last_applied = p == lastApplied(),
+            space = p.Space,
+            space_preset_id = p.SpacePresetId,
+            outfit = p.Outfit,
+            color_preset_id = p.ColorPresetId,
         }).ToList(),
     }, ct);
 
@@ -98,12 +104,46 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         };
     }, ct);
 
+    [McpServerTool(Name = "list_spaces", ReadOnly = true, OpenWorld = false)]
+    [Description("create_preset에서 고를 수 있는 공간(space)과 그 공간의 공간 프리셋(space_preset_id, name). 이름은 겹칠 수 있으니 id로 고른다.")]
+    public Task<string> ListSpaces(CancellationToken ct) => OnUi(() => new
+    {
+        spaces = Spaces().Select(s => new
+        {
+            space = s.Id,
+            presets = vishamos.Book.PresetsOf(s.Id).Select(p => new { space_preset_id = p.Id, name = p.Name }).ToList(),
+        }).ToList(),
+    }, ct);
+
+    [McpServerTool(Name = "list_outfits", ReadOnly = true, OpenWorld = false)]
+    [Description("create_preset에서 고를 수 있는 캐릭터의 의상(outfit)과 그 의상의 색 프리셋(color_preset_id, name). 이름은 겹칠 수 있으니 id로 고른다.")]
+    public Task<string> ListOutfits([Description("캐릭터 id(list_presets의 character)")] string character, CancellationToken ct) => OnUi(() =>
+    {
+        var c = FindCharacter(character);
+        return new
+        {
+            outfits = c.Outfits.Select(outfit => new
+            {
+                outfit,
+                color_presets = vishamos.ColorPresets.Where(p => p.Character == c.Id && p.Outfit == outfit)
+                    .Select(p => new { color_preset_id = p.Id, name = p.Name }).ToList(),
+            }).ToList(),
+        };
+    }, ct);
+
     [McpServerTool(Name = "create_preset", Destructive = false, OpenWorld = false)]
-    [Description("있는 프리셋(source)을 복사해 새 프리셋을 만들고 키 표를 채운다. 사용자가 특정 프리셋을 고치라고 하지 않았으면 항상 이 도구로 새로 만든다. "
-        + ConfirmRule + KeysRule + "캐릭터·무기·의상·장면·공간은 원본 그대로다. 만들어도 적용되지 않으며, 적용은 사용자가 컨트롤러의 프리셋 탭에서 한다.")]
-    public Task<string> CreatePreset([Description("복사할 원본 프리셋 이름(editable이 true인 것)")] string source,
+    [Description("있는 프리셋(source)을 복사해 새 프리셋을 만든다. 키 표를 새로 넣거나(keys) 그대로 두고, 공간과 의상을 고를 수 있다. 사용자가 특정 프리셋을 고치라고 하지 않았으면 항상 이 도구로 새로 만든다. "
+        + "부르기 전에 반드시 바꿀 내용(원본, 새 이름, 공간, 의상, 키)을 채팅에 보여 주고 사용자의 답을 받는다. keys를 넣을 때는 키 표 전체를 보여 준다. "
+        + KeysRule + "keys는 애니메이터 프리셋에만 넣을 수 있고, 생략하면 원본의 키 표를 그대로 복사한다(트래킹 프리셋은 생략해야 함). "
+        + "캐릭터·무기·장면은 원본 그대로고, 공간·의상도 생략하면 원본 그대로다. 만들어도 적용되지 않으며, 적용은 사용자가 컨트롤러의 프리셋 탭에서 한다.")]
+    public Task<string> CreatePreset([Description("복사할 원본 프리셋 이름(copyable이 true인 것)")] string source,
         [Description("새 프리셋 이름. 이미 있는 이름은 쓸 수 없다")] string name,
-        [Description("새 키 표 전체")] KeyLine[] keys, CancellationToken ct) => OnUi(() =>
+        [Description("새 키 표 전체. 생략하면 원본 그대로")] KeyLine[]? keys = null,
+        [Description("공간 id(list_spaces의 space). 생략하면 원본 그대로, \"\"이면 (현재 유지: 적용해도 공간을 바꾸지 않음)")] string? space = null,
+        [Description("공간 프리셋 id(list_spaces). space와 함께만 넣는다. space만 넣으면 그 공간의 원본")] string? space_preset_id = null,
+        [Description("의상 id(list_outfits의 outfit). 생략하면 원본 그대로, \"\"이면 (현재 유지: 적용해도 의상을 바꾸지 않음)")] string? outfit = null,
+        [Description("색 프리셋 id(list_outfits). outfit과 함께만 넣는다. outfit만 넣으면 그 의상의 원래 색")] string? color_preset_id = null,
+        CancellationToken ct = default) => OnUi(() =>
     {
         RejectWhileEditing();
         var from = Find(source);
@@ -111,11 +151,24 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         if (newName == "") throw new McpException("새 이름이 비었습니다");
         if (newName.Length > MaxNameLength || newName.Any(char.IsControl)) throw new McpException($"새 이름은 줄바꿈 없이 {MaxNameLength}자까지입니다");
         if (presets.Any(p => p.Name == newName)) throw new McpException("같은 이름의 프리셋이 이미 있습니다");
+        if (string.IsNullOrEmpty(from.Character)) throw new McpException("캐릭터가 정해지지 않은 프리셋은 쓸 수 없습니다");
+        var character = FindCharacter(from.Character);
         var copy = from.CopyAs(newName);
-        copy.Keys = BuildKeys(from, keys);
+        if (keys != null) copy.Keys = BuildKeys(from, keys);
+        ChooseSpace(copy, space, space_preset_id ?? "");
+        ChooseOutfit(copy, character, outfit, color_preset_id ?? "");
         if (!addPreset(copy)) throw new McpException("설정 파일에 저장하지 못해 만들지 않았습니다");
         log($"프리셋을 만듦: {copy.Name}");
-        return new { created = copy.Name, key_count = copy.Keys.Count, kept_user_only = copy.Keys.Count(KeyLine.IsUserOnly) };
+        return new
+        {
+            created = copy.Name,
+            key_count = copy.KeysOrDefault().Count,
+            kept_user_only = copy.KeysOrDefault().Count(KeyLine.IsUserOnly),
+            space = copy.Space,
+            space_preset_id = copy.SpacePresetId,
+            outfit = copy.Outfit,
+            color_preset_id = copy.ColorPresetId,
+        };
     }, ct);
 
     [McpServerTool(Name = "update_preset_keys", Destructive = true, Idempotent = true, OpenWorld = false)]
@@ -132,7 +185,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         return new { updated = p.Name, key_count = built.Count, kept_user_only = built.Count(KeyLine.IsUserOnly), last_applied = p == lastApplied() };
     }, ct);
 
-    /// <summary>복사하거나 고칠 수 있는 프리셋: 캐릭터가 있고 쓰는 움직임이 애니메이터(명세 15 §4.2)</summary>
+    /// <summary>키를 새로 넣거나 고칠 수 있는 프리셋:캐릭터가 있고 쓰는 움직임이 애니메이터(명세 15 §4.2)</summary>
     bool IsTarget(PresetSetting p) => !string.IsNullOrEmpty(p.Character) && vishamos.EffectiveMotion(p) == VishamosMotion.Animator;
 
     PresetSetting Find(string name)
@@ -152,6 +205,38 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         return list.FirstOrDefault(c => c.Id == id) ?? throw new McpException("그 캐릭터가 Vishamos 목록에 없습니다");
     }
 
+    IReadOnlyList<VishamosSpace> Spaces() => vishamos.Spaces
+        ?? throw new McpException("Vishamos의 공간 목록을 받지 못했습니다. Vishamos를 켠 뒤 다시 하세요");
+
+    /// <summary>복사본의 공간(명세 15 §5.3a). space가 null이면 원본 그대로, ""은 (현재 유지), presetId가 ""이면 그 공간의 원본</summary>
+    void ChooseSpace(PresetSetting copy, string? space, string presetId)
+    {
+        if (space == null)
+        {
+            if (presetId != "") throw new McpException("space_preset_id는 space와 함께 넣어야 합니다");
+            return;
+        }
+        if (space != "" && !Spaces().Any(s => s.Id == space)) throw new McpException("그 공간이 Vishamos 목록에 없습니다");
+        if (presetId != "" && !vishamos.Book.PresetsOf(space).Any(p => p.Id == presetId)) throw new McpException("그 공간의 공간 프리셋이 아닙니다");
+        copy.Space = space;
+        copy.SpacePresetId = presetId;
+    }
+
+    /// <summary>복사본의 의상(명세 15 §5.3b). outfit이 null이면 원본 그대로, ""은 (현재 유지), colorId가 ""이면 원래 색</summary>
+    void ChooseOutfit(PresetSetting copy, VishamosCharacter character, string? outfit, string colorId)
+    {
+        if (outfit == null)
+        {
+            if (colorId != "") throw new McpException("color_preset_id는 outfit과 함께 넣어야 합니다");
+            return;
+        }
+        if (outfit != "" && !character.Outfits.Contains(outfit)) throw new McpException("그 의상이 캐릭터의 의상 목록에 없습니다");
+        if (colorId != "" && !vishamos.ColorPresets.Any(p => p.Id == colorId && p.Character == character.Id && p.Outfit == outfit))
+            throw new McpException("그 의상의 색 프리셋이 아닙니다");
+        copy.Outfit = outfit;
+        copy.ColorPresetId = colorId;
+    }
+
     void RejectWhileEditing()
     {
         if (editing()) throw new McpException("컨트롤러에서 프리셋·키 편집 창이 열려 있습니다. 사용자가 창을 닫은 뒤 다시 하세요");
@@ -162,7 +247,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
     {
         if (string.IsNullOrEmpty(preset.Character)) throw new McpException("캐릭터가 정해지지 않은 프리셋은 쓸 수 없습니다");
         var character = FindCharacter(preset.Character);
-        if (!IsTarget(preset)) throw new McpException("애니메이터로 움직이는 프리셋만 쓸 수 있습니다(이 프리셋은 트래킹)");
+        if (!IsTarget(preset)) throw new McpException("keys는 애니메이터로 움직이는 프리셋에만 쓸 수 있습니다(이 프리셋은 트래킹. create_preset은 keys를 빼면 복사할 수 있음)");
         if (lines is not { Length: > 0 }) throw new McpException("keys가 비었습니다");
         if (lines.Length > MaxKeys) throw new McpException($"keys는 {MaxKeys}줄까지입니다");
 
