@@ -162,7 +162,7 @@ public sealed record ChzzkChat(
         _ => "",
     };
 
-    /// <summary>{:코드:} 이모지를 :코드: 로 바꾼 표시용 내용. (이미지 표시는 나중 단계)</summary>
+    /// <summary>{:코드:} 이모지를 :코드: 로 바꾼 표시용 내용(풍선·툴팁, 그림이 없을 때)</summary>
     public string DisplayContent => Content.Replace("{:", ":").Replace(":}", ":");
 }
 
@@ -693,6 +693,13 @@ public static class MessageParser
     /// <summary>유튜브 인증 URL 검사(명세 14 §6.6): 치지직과 같되 호스트가 정확히 accounts.google.com일 때만 true.</summary>
     public static bool TryParseYoutubeAuthUrl(string text, out Uri uri) =>
         TryParseHttpsUrl(text, host => host.Equals(YoutubeAuthHost, StringComparison.OrdinalIgnoreCase), out uri);
+
+    const string EmojiHost = "pstatic.net";
+
+    /// <summary>이모지 이미지 URL 검사(명세 04 §1.6b): 인증 URL과 같은 방식이고 호스트가 pstatic.net 또는 *.pstatic.net일 때만 true.</summary>
+    public static bool TryParseEmojiUrl(string text, out Uri uri) =>
+        TryParseHttpsUrl(text, host => host.Equals(EmojiHost, StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith("." + EmojiHost, StringComparison.OrdinalIgnoreCase), out uri);
 
     static bool TryParseHttpsUrl(string text, Func<string, bool> hostAllowed, out Uri uri)
     {
