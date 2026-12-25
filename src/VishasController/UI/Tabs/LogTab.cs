@@ -1,9 +1,10 @@
+using System.Diagnostics;
 using VishasController.Net;
 
 namespace VishasController.UI.Tabs;
 
 /// <summary>
-/// 로그 탭: 등급 필터 드롭다운과 목록(시각, 모듈, 내용). 최근 MaxEntries줄만 메모리에 둔다(파일 저장은 나중).
+/// 로그 탭: 등급 필터 드롭다운, "로그 폴더 열기"와 목록(시각, 모듈, 내용). 화면에는 최근 MaxEntries줄만 두고, 들어온 줄은 모두 로그 파일에도 적는다(명세 03 §4.1).
 /// 서버 주소·채팅 내용·닉네임은 넣지 않는다(부르는 쪽 책임).
 /// </summary>
 public sealed class LogTab : UserControl
@@ -27,6 +28,9 @@ public sealed class LogTab : UserControl
         var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
         top.Controls.Add(FilterLabel("등급:"));
         top.Controls.Add(_levelFilter);
+        var openFolder = new Button { Text = "로그 폴더 열기", AutoSize = true, Margin = new Padding(12, 5, 3, 3) };
+        openFolder.Click += (_, _) => OpenFolder();
+        top.Controls.Add(openFolder);
 
         _list = new ListView
         {
@@ -46,9 +50,21 @@ public sealed class LogTab : UserControl
     static Label FilterLabel(string text) =>
         new() { Text = text, AutoSize = true, Margin = new Padding(6, 9, 0, 3) };
 
+    /// <summary>탐색기로 로그 폴더를 연다. 없으면 만든 뒤 연다(명세 03 §4.1j)</summary>
+    void OpenFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(FileLog.Dir);
+            using var process = Process.Start(new ProcessStartInfo(FileLog.Dir) { UseShellExecute = true });
+        }
+        catch (Exception e) { Add(Module.App, $"로그 폴더를 열지 못함 ({e.GetType().Name})", LogLevel.Warn); }   // 경로가 섞일 수 있어 예외 종류만
+    }
+
     /// <summary>로그 한 줄을 더한다. UI 스레드에서 부른다. time이 없으면 지금 시각.</summary>
     public void Add(Module module, string text, LogLevel level = LogLevel.Info, DateTime? time = null)
     {
+        FileLog.Write(module, text, level);   // 파일의 시각은 적는 때의 PC 시각(명세 03 §4.1f)
         var entry = new Entry(time ?? DateTime.Now, module, text, level);
         _entries.Enqueue(entry);
 

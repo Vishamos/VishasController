@@ -74,8 +74,8 @@ public sealed class MainForm : Form
     /// <summary>시냅스 › 프리셋에서 ⚙️를 눌렀을 때</summary>
     public event Action<PresetSetting>? PresetEditRequested;
 
-    /// <summary>시냅스 › 프리셋에서 ▶를 눌렀을 때</summary>
-    public event Action<PresetSetting>? PresetApplyRequested;
+    /// <summary>시냅스 › 프리셋이나 덱에서 프리셋 ▶를 눌렀을 때(프리셋, 누른 곳)</summary>
+    public event Action<PresetSetting, string>? PresetApplyRequested;
 
     /// <summary>시냅스 › 프리셋에서 "+ 프리셋 추가"를 눌렀을 때</summary>
     public event Action? PresetAddRequested;
@@ -175,7 +175,7 @@ public sealed class MainForm : Form
         _synapse.ToggleClicked += m => ModuleToggleRequested?.Invoke(m);
         _synapse.PresetEditClicked += p => PresetEditRequested?.Invoke(p);
         _synapse.PresetKeyEditClicked += p => PresetKeyEditRequested?.Invoke(p);
-        _synapse.PresetApplyClicked += p => PresetApplyRequested?.Invoke(p);
+        _synapse.PresetApplyClicked += p => PresetApplyRequested?.Invoke(p, "프리셋 탭");
         _synapse.PresetAddClicked += () => PresetAddRequested?.Invoke();
         _synapse.FavoriteChanged += OnFavoriteChanged;
         _vishamos.Character.FavoriteChanged += OnFavoriteChanged;
@@ -188,7 +188,7 @@ public sealed class MainForm : Form
         };
         // 덱의 버튼은 각 탭의 ▶와 같은 길로 보낸다(명세 16 §2)
         _deck.GetRequested += () => VishamosConfigGetRequested?.Invoke();
-        _deck.PresetClicked += p => PresetApplyRequested?.Invoke(p);
+        _deck.PresetClicked += p => PresetApplyRequested?.Invoke(p, "덱");
         _deck.SpaceClicked += id => VishamosSpaceChosen?.Invoke(id);
         _deck.SpacePresetClicked += (space, preset) => VishamosSpacePresetChosen?.Invoke(space, preset, false);
         _deck.SceneClicked += uuid => DeckSceneChosen?.Invoke(uuid);

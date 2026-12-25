@@ -105,7 +105,10 @@ public sealed class DetectRunner
 
     async Task SendKeyAsync(int code, bool down)
     {
-        try { await _send(code, down); }
+        try
+        {
+            if (await _send(code, down)) FileLog.Record(Module.Obs, $"감지 키 {(down ? "누름" : "뗌")}: {KeyNames.Of(code)}");
+        }
         catch (Exception) { /* 보내기 실패는 무시. 다시 연결되면 다시 누르기가 맞춘다(§6.3b) */ }
     }
 
@@ -293,6 +296,8 @@ public sealed class DetectRunner
                         failures = 0;
                         if (stalled) { stalled = false; _owner._log("화면 감지 다시 시작"); Publish(RunningText()); }
                         var changes = Judge(frame);
+                        foreach (var (a, _) in changes)
+                            FileLog.Record(Module.Obs, $"화면 감지 확정: {a.Group.Name} = {(a.Judge.Confirmed is { } c ? a.Group.Items[c].Name : "없음")}");
                         if (changes.Count > 0 || _droppedNow) Publish(RunningText());   // 보내기보다 먼저 표시를 알린다(UI로 넘기기만 함)
                         if (changes.Count > 0) await ApplyAsync(changes);
                     }

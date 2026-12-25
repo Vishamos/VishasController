@@ -1,3 +1,5 @@
+using VishasController.Mcp;
+
 namespace VishasController;
 
 static class Program
@@ -25,6 +27,24 @@ static class Program
         if (SelfUpdate.HandOver(updated)) return;
 
         ApplicationConfiguration.Initialize();
+        LogUnhandledExceptions();
+        FileLog.Write(Module.App, $"앱 켜짐 (버전 {PresetTools.ControllerVersion})");
         Application.Run(new TrayContext());
+        FileLog.Write(Module.App, "앱 종료");
+    }
+
+    /// <summary>처리되지 않은 예외를 확인용 로그에 남긴다. 오류 창·종료 동작은 바꾸지 않는다(명세 03 §4.1h)</summary>
+    static void LogUnhandledExceptions()
+    {
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => FileLog.Crash(e.ExceptionObject as Exception, "종료되는 스레드");
+        // 처리기를 달면 WinForms 기본 오류 창이 뜨지 않으므로 같은 창을 띄우고, "종료"를 누르면 기본처럼 끝낸다
+        Application.ThreadException += (_, e) =>
+        {
+            FileLog.Crash(e.Exception, "UI 스레드");
+            using var dialog = new ThreadExceptionDialog(e.Exception);
+            if (dialog.ShowDialog() != DialogResult.Abort) return;
+            Application.Exit();
+            Environment.Exit(0);
+        };
     }
 }

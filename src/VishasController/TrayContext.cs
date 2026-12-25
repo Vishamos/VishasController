@@ -56,6 +56,8 @@ public sealed class TrayContext : ApplicationContext
         _mainForm.FavoritesChanged += () => SaveQuickSettings("즐겨찾기");
         _mainForm.ObsSceneFavoriteClicked += OnObsSceneFavoriteClicked;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        // 로그 파일을 쓰지 못하면 로그 탭에 한 번만 알린다(명세 03 §4.1g)
+        FileLog.OnFailure(type => _ui.Post(_ => { if (!_exiting) _mainForm.AddLog(Module.App, $"로그 파일을 쓰지 못함 ({type})", LogLevel.Warn); }, null));
         _synapse = new SynapseControl(_mainForm, _settings, _ui, ShowBalloon, Refresh,
             () => _detect!.ResendCurrent(),   // 다시 연결되면 현재 확정 값을 한 번 보낸다(명세 08 §6.3). _detect는 아래에서 만든다
             () => _lastVishamosSend);
@@ -134,6 +136,7 @@ public sealed class TrayContext : ApplicationContext
         SetLastApplied(startPreset);
         if (startPreset != null)
         {
+            FileLog.Record(Module.Synapse, $"켤 때 프리셋 선택: {startPreset.Name} ({(lastPreset != null ? "마지막 적용" : "시작 시")})");
             _vishamos.SelectPreset(startPreset);
             ApplyPresetWatch(startPreset);   // 감지는 첫 장면 목록을 받을 때 이 연결로 시작한다
         }
@@ -240,6 +243,8 @@ public sealed class TrayContext : ApplicationContext
 
     void ApplyObsScenes(IReadOnlyList<ObsSceneInfo> scenes, string? programUuid)
     {
+        if (programUuid != null && programUuid != _obsProgramUuid)
+            FileLog.Record(Module.Obs, $"방송 장면: {scenes.FirstOrDefault(s => s.Uuid == programUuid)?.Name}");
         _obsScenes = scenes;
         _obsProgramUuid = programUuid;
         // 이름이 바뀐 장면은 저장된 표시 이름만 고친다(명세 08 §3.7)
@@ -288,8 +293,9 @@ public sealed class TrayContext : ApplicationContext
     bool CanEditKeys(PresetSetting p) => p.Character != "";
 
     /// <summary>▶: 사용자 선택 값을 프리셋 값으로 바꾸고 연결된 모듈에 보낸다(명세 10 §2.4·§2.5).</summary>
-    void ApplyPreset(PresetSetting preset)
+    void ApplyPreset(PresetSetting preset, string from)
     {
+        FileLog.Record(Module.Synapse, $"프리셋 적용: {preset.Name} ({from})");   // 보낸 항목은 보내는 곳에서 이어 적는다
         _vishamos.SelectPreset(preset);
         SetLastApplied(preset);
         UpdatePresetViews();
@@ -318,11 +324,18 @@ public sealed class TrayContext : ApplicationContext
     async Task SendObsSelectionAsync(string failText = "프리셋 장면 전환 실패")
     {
         var uuid = _vishamos.Selection?.SceneUuid;
-        if (string.IsNullOrEmpty(uuid) || !_obs.IsConnected) return;
+        if (string.IsNullOrEmpty(uuid)) return;
+        var name = _obsScenes.FirstOrDefault(s => s.Uuid == uuid)?.Name ?? _vishamos.Selection?.SceneName;
+        if (!_obs.IsConnected)
+        {
+            FileLog.Record(Module.Obs, $"OBS 연결이 없어 장면을 보내지 않음: {name}");
+            return;
+        }
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await _obs.RequestAsync("SetCurrentProgramScene", new System.Text.Json.Nodes.JsonObject { ["sceneUuid"] = uuid }, cts.Token);
+            FileLog.Record(Module.Obs, $"장면 전환 보냄: {name}");
         }
         catch (ObsRequestException e) { _mainForm.AddLog(Module.Obs, $"{failText} (요청 {e.RequestType}, 코드 {e.Code})", LogLevel.Warn); }
         catch (Exception e) { _mainForm.AddLog(Module.Obs, $"{failText} ({e.GetType().Name})", LogLevel.Warn); }
@@ -376,12 +389,14 @@ public sealed class TrayContext : ApplicationContext
             {
                 _settings.Presets.Remove(preset);
                 if (_lastAppliedPreset == preset) _lastAppliedPreset = null;
+                FileLog.Record(Module.Synapse, $"프리셋 삭제: {preset.Name}");
             }
             else if (result is DialogResult.OK or DialogResult.Retry)
             {
                 var target = preset ?? new PresetSetting();
                 form.WriteTo(target);
                 if (preset == null) _settings.Presets.Add(target);
+                FileLog.Record(Module.Synapse, $"프리셋 {(preset == null ? "추가" : "편집")}: {target.Name}");
                 if (target == _lastAppliedPreset) _vishamos.SelectPreset(target);   // 적용한 프리셋을 고치면 선택 값도 새 값으로. 바로 보내지는 않는다(명세 10 §2.4a)
                 if (target.Start)   // "시작 시"는 하나만(명세 10 §2.2)
                     foreach (var other in _settings.Presets.Where(o => o != target)) other.Start = false;
@@ -389,6 +404,7 @@ public sealed class TrayContext : ApplicationContext
                 {
                     copy = target.CopyAs($"{target.Name} 복사");
                     _settings.Presets.Add(copy);
+                    FileLog.Record(Module.Synapse, $"프리셋 추가(복사): {copy.Name}");
                 }
             }
             else return;
@@ -683,7 +699,12 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>프리셋의 키 편집 창을 연다(명세 11 §2.1·§2.2). 연결과 관계없이 열린다. 저장하면 프리셋에 넣고 settings.json에 저장한다</summary>
     void OpenKeyEdit(PresetSetting preset)
     {
-        using var form = new KeyEditForm(preset, _vishamos.Characters?.FirstOrDefault(c => c.Id == preset.Character), _vishamos.EffectiveMotion(preset), keys => SavePresetKeys(preset, keys), DetectKeyNames(preset));
+        using var form = new KeyEditForm(preset, _vishamos.Characters?.FirstOrDefault(c => c.Id == preset.Character), _vishamos.EffectiveMotion(preset), keys =>
+        {
+            if (!SavePresetKeys(preset, keys)) return false;
+            FileLog.Record(Module.Synapse, $"프리셋 키 편집: {preset.Name}");   // MCP가 고친 것은 로그 탭 줄로 남는다
+            return true;
+        }, DetectKeyNames(preset));
         _presetEditing++;
         try { form.ShowDialog(_mainForm); }
         finally { _presetEditing--; }

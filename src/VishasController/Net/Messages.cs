@@ -661,7 +661,8 @@ public static class MessageParser
     /// <summary>data의 message를 로그 탭에 넣을 글자로. 서버 로그·기기 로그·서버 에러가 함께 쓴다(명세 03 §4)</summary>
     public static string SanitizeMessage(JsonElement data) => Sanitize(GetString(data, "message"), MaxLogMessage);
 
-    static string Sanitize(string text, int maxLength)
+    /// <summary>IPv4 모양을 가리고 줄바꿈을 없앤 뒤 maxLength에서 자른다(명세 03 §4)</summary>
+    public static string Sanitize(string text, int maxLength)
     {
         text = Ipv4.Replace(text, "*.*.*.*").Replace('\r', ' ').Replace('\n', ' ');
         return text.Length > maxLength ? text[..maxLength] : text;

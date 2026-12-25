@@ -180,7 +180,7 @@ public sealed class SpaceTools(SynchronizationContext ui, VishamosControl visham
         var previous = vishamos.Config?.Space;
         var previousPreset = previous == null ? null : vishamos.Book.Current(previous)?.Id ?? "";
         var answered = vishamos.WaitAnswerAsync(VishamosAnswer.Config, ct, () => vishamos.Config?.Space == space);
-        if (!await vishamos.ChooseSpaceAsync(space, preset?.Id ?? "")) throw new McpException("Vishamos로 보내지 못했습니다(고른 것은 컨트롤러에 저장됐을 수 있음)");
+        if (!await vishamos.ChooseSpaceAsync(space, preset?.Id ?? "", record: false)) throw new McpException("Vishamos로 보내지 못했습니다(고른 것은 컨트롤러에 저장됐을 수 있음)");
         log(preset != null ? $"공간 프리셋 적용: {preset.Name}" : $"공간 원본 적용: {space}");
         return new { previous_space = previous, previous_space_preset_id = previousPreset, confirmed = await answered };
     }, ct);

@@ -178,7 +178,8 @@ public sealed class VishamosControl : IModuleControl
     /// <summary>공간 목록에서 ▶를 눌렀거나 공간 설정 팝업에서 프리셋을 골랐다: 확인 없이 space(면·위치·소품도, 명세 12 §5.4a·§5.0c)만 보내고
     /// 선택 값의 공간을 바꾼다. presetId가 있으면(""은 원본) 그 공간에서 쓰는 것을 먼저 바꾼다. 시냅스 프리셋은 고치지 않는다. 감지 상태는 다시 보내지 않는다.
     /// 위치 창이 열려 있으면 ▶를 누를 수 없고 창을 닫을 때 위치를 보내므로 여기서는 space만 보낸다(명세 12 §2.3)</summary>
-    public async Task<bool> ChooseSpaceAsync(string id, string? presetId = null, bool fromPopup = false)
+    /// <param name="record">false면 조작 기록을 남기지 않는다(MCP는 로그 탭 줄로 남긴다)</param>
+    public async Task<bool> ChooseSpaceAsync(string id, string? presetId = null, bool fromPopup = false, bool record = true)
     {
         try
         {
@@ -192,7 +193,11 @@ public sealed class VishamosControl : IModuleControl
             _markSent();
             var data = new JsonObject();
             Book.AddSpaceTo(data, id, Spaces, fromPopup);
-            if (await client.SetVishamosConfigAsync(data.ToJsonString())) return true;
+            if (await client.SetVishamosConfigAsync(data.ToJsonString()))
+            {
+                if (record) Record($"공간 변경: {id}{(Book.Current(id) is { } used ? $" › {used.Name}" : " (원본)")}");
+                return true;
+            }
             _mainForm.AddLog(Module.Vishamos, "공간 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"공간 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
@@ -273,7 +278,11 @@ public sealed class VishamosControl : IModuleControl
             if (client != null)
             {
                 _markSent();
-                if (await client.SetVishamosConfigAsync(data.ToJsonString())) return;
+                if (await client.SetVishamosConfigAsync(data.ToJsonString()))
+                {
+                    Record(uid == null ? "상호작용 해제" : $"상호작용: {uid} {action}");
+                    return;
+                }
             }
             _mainForm.AddLog(Module.Vishamos, "상호작용을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
@@ -297,8 +306,8 @@ public sealed class VishamosControl : IModuleControl
             if (mainChosen) data["weapon"] = weapon;
             data["sub_weapon"] = subWeapon;
             _markSent();
-            if (!await client.SetVishamosConfigAsync(data.ToJsonString()))
-                _mainForm.AddLog(Module.Vishamos, "무기 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
+            if (await client.SetVishamosConfigAsync(data.ToJsonString())) Record($"무기 변경: {Describe(data)}");
+            else _mainForm.AddLog(Module.Vishamos, "무기 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"무기 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
     }
@@ -316,8 +325,8 @@ public sealed class VishamosControl : IModuleControl
             _pendingSwitch = null;   // 늦게 온 전환 답의 의상이 방금 고른 의상을 덮지 않게
             PushColorView();
             _markSent();
-            if (!await client.SetVishamosConfigAsync(new JsonObject { ["outfit"] = id }.ToJsonString()))
-                _mainForm.AddLog(Module.Vishamos, "의상 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
+            if (await client.SetVishamosConfigAsync(new JsonObject { ["outfit"] = id }.ToJsonString())) Record($"의상 변경: {id}");
+            else _mainForm.AddLog(Module.Vishamos, "의상 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"의상 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
     }
@@ -338,8 +347,8 @@ public sealed class VishamosControl : IModuleControl
             var data = new JsonObject { ["outfit"] = preset.Outfit };
             preset.AddTo(data, ColorItemsOf(preset));   // 처리 순서상 outfit 다음에 색(규약 §2)
             _markSent();
-            if (!await client.SetVishamosConfigAsync(data.ToJsonString()))
-                _mainForm.AddLog(Module.Vishamos, "의상 색 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
+            if (await client.SetVishamosConfigAsync(data.ToJsonString())) Record($"의상 색 변경: {preset.Outfit}, 색 프리셋 {preset.Name}");
+            else _mainForm.AddLog(Module.Vishamos, "의상 색 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"의상 색 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
     }
@@ -370,6 +379,7 @@ public sealed class VishamosControl : IModuleControl
                 _mainForm.AddLog(Module.Vishamos, "캐릭터 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
                 return;
             }
+            Record($"캐릭터 변경: {id} ({EffectiveMotion(Selection)})");
             _resendDetect();   // Vishamos가 캐릭터를 바꾸면 감지 상태를 지우므로 다시 보낸다(명세 10 §2.7)
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"캐릭터 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
@@ -424,7 +434,11 @@ public sealed class VishamosControl : IModuleControl
         var s = Selection;
         if (s == null || (s.Character == "" && s.Space == "")) return;
         var client = _linkedClient();
-        if (client == null) return;
+        if (client == null)
+        {
+            Record("Vishamos 연결이 없어 선택 값을 보내지 않음");
+            return;
+        }
         // 캐릭터가 비면 character·game·키·outfit은 보내지 않고 공간만 보낸다(명세 10 §1.6)
         var data = s.Character != "" ? BuildCharacterData(s) : new JsonObject();
         if (s.Character != "")
@@ -445,6 +459,7 @@ public sealed class VishamosControl : IModuleControl
             _mainForm.AddLog(Module.Vishamos, "프리셋 값을 Vishamos로 보내지 못함", LogLevel.Warn);
             return;
         }
+        Record($"선택 값 보냄: {Describe(data)}");
         if (s.Character != "") _resendDetect();   // Vishamos가 캐릭터를 바꾸면 감지 상태를 지우므로 다시 보낸다(공간만 바꾸면 지우지 않음)
     }
 
@@ -611,7 +626,18 @@ public sealed class VishamosControl : IModuleControl
         if (!await send(client)) _mainForm.AddLog(Module.Vishamos, "비샤모스 설정 요청을 보내지 못함");
     }
 
+    // ── 조작 기록 (명세 03 §4.1c) ───────────────────────────
+
+    static void Record(string text) => FileLog.Record(Module.Vishamos, text);
+
+    /// <summary>보낸 config.set의 항목. 짧은 값은 함께 적고, 키 목록·색·면·소품 같은 것은 키 이름만 적는다</summary>
+    static string Describe(JsonObject data) => string.Join(", ", data.Where(kv => kv.Key != "game").Select(kv =>
+        kv.Key is "character" or "motion" or "outfit" or "weapon" or "sub_weapon" or "space" or "gesture"
+            ? $"{kv.Key}={kv.Value?.ToString() ?? "없음"}" : kv.Key));
+
     // ── 모듈 공통 ───────────────────────────────────────────
+
+    bool _wasLinked;   // 연결·끊김을 한 번씩만 기록하려는 직전 값. 서버가 끊겨 표가 비는 경우도 UpdateView에서 잡힌다
 
     /// <summary>열려 있는 비샤모스 ⚙ 창(config.get 답을 넣을 곳)</summary>
     public ModuleSettingsForm? SettingsDialog { get; set; }
@@ -653,6 +679,12 @@ public sealed class VishamosControl : IModuleControl
     public string? UpdateView()
     {
         var link = Link;
+        var linked = link is VishamosLink.Connected or VishamosLink.Delay;
+        if (linked != _wasLinked)
+        {
+            _wasLinked = linked;
+            Record(linked ? "연결됨" : "연결 끊김");
+        }
         _mainForm.SetVishamosLink(link, _synapse.DeviceCount(SynapseClient.VishamosSignature));
         // 열려 있는 비샤모스 ⚙ 창: 연결이 생기면 값을 다시 읽고, 없어지면 칸을 막는다(명세 05 §1.7)
         if (SettingsDialog != null && SettingsDialog.SetDeviceLinked(link is VishamosLink.Connected or VishamosLink.Delay))

@@ -10,6 +10,7 @@ public enum Module
     Chzzk,
     Vishamos,
     Mcp,   // 로그 탭 표시에만 쓴다(명세 15 §1.8)
+    App,   // 앱 자체의 로그에만 쓴다(명세 03 §4.1)
 }
 
 public static class ModuleExtensions
@@ -24,6 +25,7 @@ public static class ModuleExtensions
         Module.Chzzk => "치지직",
         Module.Vishamos => "비샤모스",
         Module.Mcp => "MCP",
+        Module.App => "앱",
         _ => module.ToString(),
     };
 }

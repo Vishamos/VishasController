@@ -58,7 +58,9 @@ public sealed class ObsMicControl
                 if (data.TryGetProperty("inputMuted", out var m) && m.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 {
                     _seq++;
-                    SetState(m.GetBoolean() ? MicState.Off : MicState.On);
+                    var next = m.GetBoolean() ? MicState.Off : MicState.On;
+                    if (next != _state) FileLog.Record(Module.Obs, next == MicState.Off ? "마이크 음소거" : "마이크 음소거 해제");
+                    SetState(next);
                 }
                 break;
             case "InputNameChanged":
