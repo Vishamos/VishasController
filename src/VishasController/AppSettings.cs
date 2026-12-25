@@ -72,6 +72,7 @@ public sealed class AppSettings
                 s.Presets = s.Presets?.Where(p => p != null).ToList() ?? new();
                 foreach (var p in s.Presets) p.Motion = VishamosMotion.Normalize(p.Motion);
                 foreach (var p in s.Presets) p.Keys = PresetKey.Normalize(p.Keys);   // 깨진 키 줄은 버린다(명세 10 §1.4)
+                foreach (var p in s.Presets) p.States = PresetState.Normalize(p.States);
                 s.Obs.Scenes = s.Obs.Scenes?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value) ?? new();
                 if (string.IsNullOrWhiteSpace(s.Obs.Url) || !TryParseServerUrl(s.Obs.Url, out _)) s.Obs.Url = ObsSettings.DefaultUrl;
                 s.Obs.MicInputUuid ??= "";
@@ -162,15 +163,18 @@ public sealed class PresetSetting
     /// <summary>키 표(명세 10 §1.4, 11 §2.14). 줄 순서대로 저장한다. null이면 저장된 키가 없는 것(이동 WASD, §1.4b). 옛 파일의 "Game"은 읽어도 쓰지 않는다</summary>
     public List<PresetKey>? Keys { get; set; }
     public bool Favorite { get; set; }            // 덱에 보이기(명세 16 §3.5)
+    /// <summary>상태 목록(명세 11 §2.35g). 첫 항목이 "기본". null이면 비어 있는 "기본" 하나(§2.34)</summary>
+    public List<PresetState>? States { get; set; }
 
     /// <summary>저장된 키 표. 없으면 새 프리셋과 같은 이동 WASD 네 줄(명세 10 §1.4b)</summary>
     public List<PresetKey> KeysOrDefault() => Keys ?? PresetKey.DefaultKeys();
 
-    /// <summary>키까지 깊은 복사(명세 10 §3.4d). 복사본의 키를 고쳐도 원본이 바뀌지 않는다</summary>
+    /// <summary>키와 상태까지 깊은 복사(명세 10 §3.4d). 복사본의 키를 고쳐도 원본이 바뀌지 않는다</summary>
     public PresetSetting Clone()
     {
         var copy = (PresetSetting)MemberwiseClone();
         copy.Keys = Keys?.Select(k => k.Clone()).ToList();
+        copy.States = States?.Select(s => s.Clone()).ToList();
         return copy;
     }
 

@@ -393,6 +393,7 @@ public sealed class VishamosControl : IModuleControl
             SceneUuid = p.SceneUuid, SceneName = p.SceneName, Character = p.Character, Motion = p.Motion, Outfit = p.Outfit, ColorPresetId = p.ColorPresetId, Space = p.Space, SpacePresetId = p.SpacePresetId,
             Weapon = p.Weapon, SubWeapon = p.SubWeapon, Gesture = p.Gesture,
             Keys = p.Keys?.Select(k => k.Clone()).ToList(),
+            States = p.States?.Select(s => s.Clone()).ToList(),
         };
         if (!p.KeepWeapon && p.Character != "") return next;
         next.Weapon = Selection?.Weapon;
@@ -410,16 +411,25 @@ public sealed class VishamosControl : IModuleControl
         if (s.SubWeapon != null && !WeaponCombos.SubSets(character).Any(w => w.Weapon == s.SubWeapon)) s.SubWeapon = null;
     }
 
-    /// <summary>캐릭터와 함께 보낼 config.set 내용(명세 10 §2.3a): character, motion(쓰는 움직임), game(항상 null), 키 목록(트래킹이면 set_keys만), weapon·sub_weapon(무기를 모르면 뺌, §1.3e), outfit(있을 때). 공간은 호출한 쪽이 더한다</summary>
-    JsonObject BuildCharacterData(PresetSetting s)
+    /// <summary>마지막으로 캐릭터와 함께 보낸 시작 무기(보내지 않았으면 null). 키만 다시 보낼 때 같은 states를 만든다(명세 11 §2.35c)</summary>
+    (string? Main, string? Sub)? _startWeapon;
+
+    /// <summary>적용한 프리셋의 키를 저장했을 때 보낼 config.set 내용(명세 10 §2.4c)</summary>
+    public string BuildKeysData(PresetSetting s, string motion) => KeyLists.ToJson(s.KeysOrDefault(), s.States, motion, _startWeapon);
+
+    /// <summary>캐릭터와 함께 보낼 config.set 내용(명세 10 §2.3a): character, motion(쓰는 움직임), game(항상 null), 키 목록(트래킹이면 set_keys만), weapon·sub_weapon(무기를 모르면 뺌, §1.3e), outfit(있을 때), 애니메이터면 states(명세 11 §2.35). sendWeapon이 false면 시작 무기를 보내지 않는다. 공간은 호출한 쪽이 더한다</summary>
+    JsonObject BuildCharacterData(PresetSetting s, bool sendWeapon = true)
     {
         var motion = EffectiveMotion(s);
         var data = new JsonObject { ["character"] = s.Character, ["motion"] = motion, ["game"] = null, ["gesture"] = s.Gesture };
         KeyLists.AddTo(data, s.KeysOrDefault(), motion);
-        if (!s.KeepWeapon)
+        _startWeapon = sendWeapon && !s.KeepWeapon ? (s.Weapon, s.SubWeapon) : null;
+        // 맨손·없음은 null. character·motion을 바꾸면 Vishamos가 맨손으로 되돌리므로 함께 보낸다. "기본" 상태가 무기를 맡으면 최상위에는 넣지 않는다
+        var inStates = motion == VishamosMotion.Animator && KeyLists.AddStates(data, s.States, _startWeapon);
+        if (!inStates && _startWeapon is { } start)
         {
-            data["weapon"] = s.Weapon;   // 맨손·없음은 null. character·motion을 바꾸면 Vishamos가 맨손으로 되돌리므로 함께 보낸다
-            data["sub_weapon"] = s.SubWeapon;
+            data["weapon"] = start.Main;
+            data["sub_weapon"] = start.Sub;
         }
         if (s.Outfit != "") data["outfit"] = s.Outfit;
         // 색 프리셋이 있으면 색도 함께 보낸다. Vishamos가 character·motion·outfit이 바뀔 때 색을 원래 값으로 돌리므로 처리 순서상 마지막에 다시 칠한다(명세 13 §4.1)
@@ -440,15 +450,11 @@ public sealed class VishamosControl : IModuleControl
             return;
         }
         // 캐릭터가 비면 character·game·키·outfit은 보내지 않고 공간만 보낸다(명세 10 §1.6)
-        var data = s.Character != "" ? BuildCharacterData(s) : new JsonObject();
+        var data = new JsonObject();
         if (s.Character != "")
         {
             var body = (s.Character, EffectiveMotion(s));
-            if (keepWeapon && _sentBody == body)
-            {
-                data.Remove("weapon");
-                data.Remove("sub_weapon");
-            }
+            data = BuildCharacterData(s, sendWeapon: !(keepWeapon && _sentBody == body));
             _sentBody = body;
         }
         if (s.Space != "") Book.AddSpaceTo(data, s.Space, Spaces);   // 면·위치·소품도(명세 12 §5.4a·§5.0c)

@@ -699,9 +699,9 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>프리셋의 키 편집 창을 연다(명세 11 §2.1·§2.2). 연결과 관계없이 열린다. 저장하면 프리셋에 넣고 settings.json에 저장한다</summary>
     void OpenKeyEdit(PresetSetting preset)
     {
-        using var form = new KeyEditForm(preset, _vishamos.Characters?.FirstOrDefault(c => c.Id == preset.Character), _vishamos.EffectiveMotion(preset), keys =>
+        using var form = new KeyEditForm(preset, _vishamos.Characters?.FirstOrDefault(c => c.Id == preset.Character), _vishamos.EffectiveMotion(preset), (keys, states) =>
         {
-            if (!SavePresetKeys(preset, keys)) return false;
+            if (!SavePresetKeys(preset, keys, states)) return false;
             FileLog.Record(Module.Synapse, $"프리셋 키 편집: {preset.Name}");   // MCP가 고친 것은 로그 탭 줄로 남는다
             return true;
         }, DetectKeyNames(preset));
@@ -725,25 +725,31 @@ public sealed class TrayContext : ApplicationContext
         return names;
     }
 
+    /// <summary>키만 바꿔 저장한다(MCP). 저장된 상태는 그대로 둔다</summary>
+    bool SavePresetKeys(PresetSetting preset, List<PresetKey> keys) => SavePresetKeys(preset, keys, preset.States);
+
     /// <summary>키 편집 창의 저장. 파일 저장에 실패하면 프리셋을 되돌리고 false(명세 11 §2.12). 마지막으로 적용한 프리셋이면 선택 값도 바꾸고 키를 바로 보낸다(명세 10 §2.4c)</summary>
-    bool SavePresetKeys(PresetSetting preset, List<PresetKey> keys)
+    bool SavePresetKeys(PresetSetting preset, List<PresetKey> keys, List<PresetState>? states)
     {
-        var old = preset.Keys;
+        var (old, oldStates) = (preset.Keys, preset.States);
         preset.Keys = keys;
+        preset.States = states;
         try { _settings.Save(); }
         catch (Exception ex)
         {
             preset.Keys = old;
+            preset.States = oldStates;
             _mainForm.AddLog(Module.Vishamos, $"프리셋 키를 저장하지 못함 ({ex.GetType().Name})", LogLevel.Warn);   // 경로가 섞일 수 있어 예외 종류만
             return false;
         }
         var selection = _vishamos.Selection;
         if (preset != _lastAppliedPreset || selection == null) return true;
         selection.Keys = keys.Select(k => k.Clone()).ToList();
+        selection.States = states?.Select(s => s.Clone()).ToList();
         // 선택 값의 캐릭터나 쓰는 움직임이 프리셋과 다르면(캐릭터 탭에서 전환) 보내지 않는다
         var motion = _vishamos.EffectiveMotion(preset);
         if (selection.Character == preset.Character && preset.Character != "" && _vishamos.EffectiveMotion(selection) == motion)
-            _ = _vishamos.SendAsync(c => c.SetVishamosConfigAsync(KeyLists.ToJson(selection.KeysOrDefault(), motion)));
+            _ = _vishamos.SendAsync(c => c.SetVishamosConfigAsync(_vishamos.BuildKeysData(selection, motion)));
         return true;
     }
 

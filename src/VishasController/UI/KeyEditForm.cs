@@ -5,9 +5,10 @@ namespace VishasController.UI;
 
 /// <summary>
 /// 키 편집 창(모달, 명세 11 §2): 프리셋에 저장된 키를 표 하나로 편집한다. 한 줄 = 입력 하나와 할 일 하나(이동·동작·무기).
+/// 애니메이터면 표 위의 탭으로 공통 키와 상태별 값·키를 나눠 고친다(§2.28, KeyEditForm.States.cs).
 /// 내용은 목록에서 고르기만 한다. 저장은 save 콜백(프리셋에 넣고 settings.json에 저장, 성공이면 true)에 넘기고, 성공하면 닫는다.
 /// </summary>
-public sealed class KeyEditForm : Form
+public sealed partial class KeyEditForm : Form
 {
     const int NoCode = -1;   // 아직 키를 받지 않은 줄
     static readonly int[] Widths = [131, 130, 76, 230, 110, 116];
@@ -47,9 +48,8 @@ public sealed class KeyEditForm : Form
     readonly List<CondItem> _condItems;   // "항상", "맨손", 주무기 이름들(§2.21)
     readonly List<PoseItem> _poseItems;   // "기본 포즈", "포즈 없음", 포즈 이름들(§2.24)
     readonly List<PresetKey> _stored;
-    readonly Func<List<PresetKey>, bool> _save;
+    readonly Func<List<PresetKey>, List<PresetState>?, bool> _save;
     readonly IReadOnlyDictionary<int, string> _detectNames;
-    readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
     readonly Label _message = new() { AutoSize = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(6, 3, 3, 3) };
     KeyRow? _selected;
     string _initialJson = "";
@@ -62,9 +62,9 @@ public sealed class KeyEditForm : Form
     /// <param name="preset">키를 고칠 프리셋(제목에 이름·캐릭터를 쓰고, 저장된 키를 처음 줄로 보인다)</param>
     /// <param name="info">캐릭터 목록의 그 캐릭터. 목록을 못 받았으면 null</param>
     /// <param name="motion">프리셋의 쓰는 움직임(명세 10 §1.3b). 트래킹이면 할 일은 무기만이고 저장된 동작·이동 줄은 흐리게 보인다(§2.15)</param>
-    /// <param name="save">고친 키 줄을 프리셋에 저장하고 저장했으면 true(§2.12)</param>
+    /// <param name="save">고친 공통 키 줄과 상태를 프리셋에 저장하고 저장했으면 true(§2.12)</param>
     /// <param name="detectNames">감지 키 코드 → 그 키를 쓰는 항목 이름(§2.8). 감지 키 목록에 함께 보인다</param>
-    public KeyEditForm(PresetSetting preset, VishamosCharacter? info, string motion, Func<List<PresetKey>, bool> save, IReadOnlyDictionary<int, string> detectNames)
+    public KeyEditForm(PresetSetting preset, VishamosCharacter? info, string motion, Func<List<PresetKey>, List<PresetState>?, bool> save, IReadOnlyDictionary<int, string> detectNames)
     {
         _tracking = motion == VishamosMotion.Tracking;
         _doNames = _tracking ? DoNames[2..] : DoNames;
@@ -72,7 +72,11 @@ public sealed class KeyEditForm : Form
         _hasInfo = info != null;
         _save = save;
         _detectNames = detectNames;
-        _stored = preset.KeysOrDefault();
+        var common = preset.KeysOrDefault();
+        _keptStates = preset.States;
+        var states = preset.States?.Select(s => s.Clone()).ToList() ?? [new PresetState { Name = PresetState.DefaultName }];
+        // 저장된 값(목록에 없어도 보이고 유지됨). 상태의 키 줄과 무기·포즈도 넣는다
+        _stored = [.. common, .. states.SelectMany(s => s.Keys), .. states.Where(s => s.WeaponSet || s.PoseSet).Select(StateWeaponKey)];
         _actionItems = (info?.AllActions() ?? []).Select(a => ActionItem(a.Layer, a.State)).ToList();
         _mainSets = WeaponCombos.MainSets(info);
         _subSets = WeaponCombos.SubSets(info);
@@ -87,7 +91,7 @@ public sealed class KeyEditForm : Form
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Font;
         ShowInTaskbar = false;
-        ClientSize = new Size(875, 400);
+        ClientSize = new Size(875, _tracking ? 400 : 540);
 
         var head = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = Widths.Length, Padding = new Padding(3, 3, 0, 0) };
         for (var i = 0; i < Widths.Length; i++)
@@ -99,7 +103,8 @@ public sealed class KeyEditForm : Form
         var add = new Button { Text = "+", AutoSize = true };
         add.Click += (_, _) =>
         {
-            var row = AddRow(new PresetKey { Code = NoCode, Do = _doValues[0] });   // 트래킹이면 처음 값도 "무기"
+            // 트래킹이면 처음 값도 "무기", 상태 탭이면 "동작"
+            var row = AddRow(_tab, new PresetKey { Code = NoCode, Do = _tab.Values == null ? _doValues[0] : PresetKey.DoAction });
             SelectRow(row);
             _list.ScrollControlIntoView(row);
         };
@@ -131,12 +136,14 @@ public sealed class KeyEditForm : Form
         bottom.Controls.Add(_message, 1, 0);
         bottom.Controls.Add(buttons, 2, 0);
 
-        Controls.Add(_list);
+        BuildTabs(common, states);   // 공통 탭(트래킹이면 이것만)과 상태 탭
+        Controls.Add(_host);
         Controls.Add(head);
+        Controls.Add(_values);
+        Controls.Add(_strip);
         Controls.Add(bottom);
         CancelButton = cancel;
 
-        foreach (var k in _stored) AddRow(k.Clone());
         _initialJson = Serialize();
         if (!_hasInfo) ShowMessage("Vishamos를 켜면 동작·무기 목록이 보입니다", error: false);
 
@@ -152,10 +159,10 @@ public sealed class KeyEditForm : Form
 
     // ── 줄 ──────────────────────────────────────────────────
 
-    KeyRow AddRow(PresetKey k)
+    KeyRow AddRow(Tab tab, PresetKey k)
     {
-        var row = new KeyRow(this, k);
-        _list.Controls.Add(row);
+        var row = new KeyRow(this, k, tab.Values != null);
+        tab.List.Controls.Add(row);
         Hook(row);
         return row;
     }
@@ -251,6 +258,11 @@ public sealed class KeyEditForm : Form
 
     // ── 키 받기 ─────────────────────────────────────────────
 
+    /// <summary>감지 키 목록 항목(F13∼F24와 그 키를 쓰는 감지 항목 이름, §2.8)</summary>
+    object[] DetectItems() => Enumerable.Range(PresetKey.DetectFirst, PresetKey.DetectLast - PresetKey.DetectFirst + 1).Select(c => (object)DetectText(c)).ToArray();
+
+    string DetectText(int code) => _detectNames.TryGetValue(code, out var used) ? $"{KeyName(code)} ({used})" : KeyName(code);
+
     /// <summary>키 이름. 이름이 없는 값은 숫자(§2.7)</summary>
     static string KeyName(int code) => KeyNames.Of(code);
 
@@ -284,24 +296,16 @@ public sealed class KeyEditForm : Form
 
     // ── 저장(§2.11, §2.12) ──────────────────────────────────
 
-    List<PresetKey> BuildKeys() => _list.Controls.OfType<KeyRow>().Select(r => r.ToKey()).ToList();
+    static List<PresetKey> KeysOf(Tab tab) => tab.List.Controls.OfType<KeyRow>().Select(r => r.ToKey()).ToList();
 
-    string Serialize() => JsonSerializer.Serialize(BuildKeys());
+    string Serialize() => JsonSerializer.Serialize(new { Keys = KeysOf(_tabs[0]), States = BuildStates() });
 
     void Save()
     {
         EndCapture();
         ShowMessage("", error: false);
-        var rows = _list.Controls.OfType<KeyRow>().ToList();
-        for (var i = 0; i < rows.Count; i++)
-        {
-            if (rows[i].Problem() is not { } problem) continue;
-            SelectRow(rows[i]);
-            _list.ScrollControlIntoView(rows[i]);
-            ShowMessage($"{i + 1}번 줄: {problem}", error: true);
-            return;
-        }
-        if (!_save(BuildKeys()))
+        if (!Check()) return;
+        if (!_save(KeysOf(_tabs[0]), BuildStates()))
         {
             ShowMessage("설정 파일에 저장하지 못했습니다", error: true);   // 닫지 않는다(§2.12)
             return;
@@ -333,9 +337,14 @@ public sealed class KeyEditForm : Form
         readonly List<PoseItem> _poses = [];
         PoseItem? _keptPose;   // 트래킹에서는 포즈 칸이 비활성이라 저장된 값을 여기 두었다가 그대로 저장한다(§2.24)
 
-        public KeyRow(KeyEditForm form, PresetKey k)
+        readonly string[] _doValues;   // 이 줄에서 고를 수 있는 할 일. 상태 탭의 줄은 동작·무기 기능만(§2.35e)
+        readonly bool _inState;
+
+        public KeyRow(KeyEditForm form, PresetKey k, bool inState)
         {
             _form = form;
+            _inState = inState;
+            _doValues = inState ? [PresetKey.DoAction, PresetKey.DoWeaponFunc] : form._doValues;
             AutoSize = true;
             ColumnCount = Widths.Length;
             Margin = Padding.Empty;
@@ -357,12 +366,13 @@ public sealed class KeyEditForm : Form
                 return;
             }
 
-            _input.Items.AddRange(["키", "마우스", "감지", "손동작 (트래킹 전용)"]);   // 손동작은 애니메이터에서도 고를 수 있다(§2.18)
+            _input.Items.AddRange(["키", "마우스", "감지"]);
+            if (!inState) _input.Items.Add("손동작 (트래킹 전용)");   // 손동작은 애니메이터에서도 고를 수 있다(§2.18). 상태에는 없다
             _shape.Items.AddRange(ShapeNames);
             _mouse.Items.AddRange(Enumerable.Range(1, 5).Select(n => (object)$"마우스 {n}").ToArray());
-            _detect.Items.AddRange(Enumerable.Range(PresetKey.DetectFirst, PresetKey.DetectLast - PresetKey.DetectFirst + 1).Select(c => (object)(form._detectNames.TryGetValue(c, out var used) ? $"{KeyName(c)} ({used})" : KeyName(c))).ToArray());
+            _detect.Items.AddRange(form.DetectItems());
             _detect.DropDownWidth = 260;
-            _do.Items.AddRange(form._doNames);
+            _do.Items.AddRange(_doValues.Select(v => (object)DoNames[Array.IndexOf(DoValues, v)]).ToArray());
             _how.DropDownWidth = 180;   // 포즈 이름이 칸보다 길 수 있다
 
             var slot = new Panel { Size = new Size(130, _input.Height), Margin = new Padding(2) };
@@ -389,7 +399,7 @@ public sealed class KeyEditForm : Form
             // 값 채우기. F13∼F24 키는 감지로 보인다(§2.8)
             var isDetect = k.Input == PresetKey.InputKey && k.Code is >= PresetKey.DetectFirst and <= PresetKey.DetectLast;
             _shape.SelectedIndex = Math.Max(0, Array.IndexOf(ShapeValues, k.Shape));
-            _do.SelectedIndex = Math.Max(0, Array.IndexOf(form._doValues, k.Do));
+            _do.SelectedIndex = Math.Max(0, Array.IndexOf(_doValues, k.Do));
             _input.SelectedIndex = k.Input == PresetKey.InputMouse ? 1 : k.Input == PresetKey.InputGesture ? GestureInput : isDetect ? 2 : 0;
             _code = k.Input == PresetKey.InputKey ? k.Code : NoCode;
             _mouse.SelectedIndex = k.Input == PresetKey.InputMouse && k.Code is >= 1 and <= 5 ? k.Code - 1 : 0;
@@ -407,7 +417,7 @@ public sealed class KeyEditForm : Form
             {
                 UpdateInput();
                 // 손동작은 무기 기능에만 걸 수 있어 할 일을 맞춰 준다(§2.18)
-                if (_input.SelectedIndex == GestureInput) _do.SelectedIndex = Array.IndexOf(_form._doValues, PresetKey.DoWeaponFunc);
+                if (_input.SelectedIndex == GestureInput) _do.SelectedIndex = Array.IndexOf(_doValues, PresetKey.DoWeaponFunc);
             };
             _what.SelectedIndexChanged += (_, _) => FillSub(SubWeapon, keep: false);   // 고른 주무기가 보조무기를 들 수 없으면 "보조 없음"으로
             _do.SelectedIndexChanged += (_, _) =>
@@ -435,7 +445,7 @@ public sealed class KeyEditForm : Form
         static ComboBox Combo(int width) =>
             new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = width, Margin = new Padding(2) };
 
-        string Kind => _form._doValues[_do.SelectedIndex];
+        string Kind => _doValues[_do.SelectedIndex];
 
         string? SubWeapon => (_sub.SelectedItem as WhatItem)?.A;
 
@@ -501,7 +511,7 @@ public sealed class KeyEditForm : Form
             if (isAction) _how.Items.AddRange(["한 번", "누르는 동안"]);
             else if (isPose) _how.Items.AddRange(_poses.Cast<object>().ToArray());
             _how.Enabled = isAction || isPose;
-            _cond.Enabled = isAction;
+            _cond.Enabled = isAction && !_inState;
             _how.SelectedIndex = _how.Enabled ? how : -1;
             _cond.SelectedIndex = _cond.Enabled ? cond : -1;
         }
