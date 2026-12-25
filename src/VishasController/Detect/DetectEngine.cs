@@ -5,11 +5,14 @@ namespace VishasController.Detect;
 /// <summary>점수 계산(명세 08 §5.3). 묶음 하나의 항목별 점수를 구한다.</summary>
 public static class DetectEngine
 {
-    /// <summary>감시 장면을 JPG로 받는다(명세 08 §5.2). 실패는 예외. 설정 창과 감지 실행이 함께 쓴다</summary>
-    public static async Task<byte[]> CaptureAsync(Net.ObsConnection obs, string sceneUuid, CancellationToken ct)
+    /// <summary>장면을 JPG로 받는다(명세 08 §5.2). 실패는 예외. 설정 창·감지 실행·MCP 스크린샷(명세 15 §5.1a)이 함께 쓴다.
+    /// width를 넣으면 비율을 지켜 그 가로로 받고, 없으면 원래 크기</summary>
+    public static async Task<byte[]> CaptureAsync(Net.ObsConnection obs, string sceneUuid, CancellationToken ct,
+        int quality = 90, int? width = null, TimeSpan? timeout = null)
     {
-        var req = new System.Text.Json.Nodes.JsonObject { ["sourceUuid"] = sceneUuid, ["imageFormat"] = "jpg", ["imageCompressionQuality"] = 90 };
-        var d = await obs.RequestAsync("GetSourceScreenshot", req, ct);
+        var req = new System.Text.Json.Nodes.JsonObject { ["sourceUuid"] = sceneUuid, ["imageFormat"] = "jpg", ["imageCompressionQuality"] = quality };
+        if (width is { } w) req["imageWidth"] = w;
+        var d = await obs.RequestAsync("GetSourceScreenshot", req, ct, timeout);
         var data = d.ValueKind == System.Text.Json.JsonValueKind.Object && d.TryGetProperty("imageData", out var v)
             && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
         var comma = data?.IndexOf(',') ?? -1;

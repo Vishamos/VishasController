@@ -86,8 +86,8 @@ public sealed class ObsClient : IAsyncDisposable
         return B64Sha(B64Sha(password + salt) + challenge);
     }
 
-    /// <summary>요청을 보내고 응답 데이터(responseData, 없으면 default)를 돌려준다. 실패·5초 초과는 예외.</summary>
-    public async Task<JsonElement> RequestAsync(string type, JsonObject? data, CancellationToken ct)
+    /// <summary>요청을 보내고 응답 데이터(responseData, 없으면 default)를 돌려준다. 실패·시간(timeout, 없으면 5초) 초과는 예외.</summary>
+    public async Task<JsonElement> RequestAsync(string type, JsonObject? data, CancellationToken ct, TimeSpan? timeout = null)
     {
         var id = Guid.NewGuid().ToString("N");
         var tcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -98,7 +98,7 @@ public sealed class ObsClient : IAsyncDisposable
             if (data != null) d["requestData"] = data;
             await SendAsync(new JsonObject { ["op"] = 6, ["d"] = d }, ct);
 
-            var res = await tcs.Task.WaitAsync(RequestTimeout, ct);
+            var res = await tcs.Task.WaitAsync(timeout ?? RequestTimeout, ct);
             var status = res.GetProperty("requestStatus");
             if (!status.GetProperty("result").GetBoolean())
             {

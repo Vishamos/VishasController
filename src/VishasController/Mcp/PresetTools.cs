@@ -37,7 +37,8 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
     public const string Instructions =
         "방송용 캐릭터의 게임별 키 세팅을 만드는 도구다. 순서: 게임의 기본 조작을 웹에서 찾고 → list_presets, get_preset, list_actions로 프리셋과 동작 목록을 받고 → "
         + "키 표를 채팅에 보여 사용자의 답을 받은 뒤 → create_preset으로 새 프리셋을 만든다. 사용자가 고치라고 한 프리셋만 update_preset_keys로 고친다. "
-        + "화면 감지 줄(F13∼F24)은 사용자가 마지막에 직접 넣는다. 프리셋 적용과 삭제도 사용자가 컨트롤러에서 한다.";
+        + "화면 감지 줄(F13∼F24)은 사용자가 마지막에 직접 넣는다. 프리셋 적용과 삭제도 사용자가 컨트롤러에서 한다. "
+        + "지금 방송 화면은 take_screenshot으로 본다. 파일로 남기라고 할 때만 save를 true로 한다.";
 
     static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };   // 한글을 \u로 쓰지 않게
 

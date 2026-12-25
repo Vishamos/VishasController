@@ -76,6 +76,7 @@ public sealed class AppSettings
                 if (string.IsNullOrWhiteSpace(s.Obs.Url) || !TryParseServerUrl(s.Obs.Url, out _)) s.Obs.Url = ObsSettings.DefaultUrl;
                 s.Obs.MicInputUuid ??= "";
                 s.Obs.MicInputName ??= "";
+                s.Obs.ScreenshotFolder ??= "";
                 s.Broadcast ??= new();
                 s.Broadcast.Normalize();
                 s.Widget ??= new();
@@ -355,6 +356,9 @@ public sealed class ObsSettings
 
     /// <summary>마이크 대상 입력 이름(표시용). OBS에서 바뀌면 고친다</summary>
     public string MicInputName { get; set; } = "";
+
+    /// <summary>MCP 스크린샷을 저장하는 폴더(명세 15 §5.2a). ""은 정하지 않음. 네트워크 경로도 받는다</summary>
+    public string ScreenshotFolder { get; set; } = "";
 }
 
 /// <summary>송출컴 위젯 설정(명세 14 §4.5∼§4.7). X·Y가 null이면 저장된 위치가 없는 것(주 화면 오른쪽 위)</summary>

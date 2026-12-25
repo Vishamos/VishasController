@@ -199,10 +199,12 @@ public sealed class TrayContext : ApplicationContext
 
         StartClient();
         _obs.Start(_settings.Obs.Url, () => EnvFile.Get(EnvFile.ObsPasswordKey));
+        Action<string, LogLevel> mcpLog = (text, level) => _ui.Post(_ => { if (!_exiting) _mainForm.AddLog(Module.Mcp, text, level); }, null);   // 웹 서버 스레드에서 불린다
         _mcp = new McpHost(
             new PresetTools(_ui, _settings.Presets, _vishamos, () => _lastAppliedPreset, () => _presetEditing > 0,
                 SavePresetKeys, AddPreset, text => _mainForm.AddLog(Module.Mcp, text)),
-            (text, level) => _ui.Post(_ => { if (!_exiting) _mainForm.AddLog(Module.Mcp, text, level); }, null));   // 웹 서버 스레드에서 불린다
+            new ScreenshotTools(_obs, () => _settings.Obs.ScreenshotFolder, mcpLog),
+            mcpLog);
         _mcp.Start(EnvFile.Get(EnvFile.McpTokenKey));
         Refresh();
     }
@@ -501,11 +503,12 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>OBS 탭 "⚙ 연결 설정":저장하면 끊고 바로 다시 연결한다(명세 08 §2.1·§2.4a).</summary>
     async void OpenObsSettings()
     {
-        using var dialog = new ObsSettingsForm(_settings.Obs.Url);
+        using var dialog = new ObsSettingsForm(_settings.Obs.Url, _settings.Obs.ScreenshotFolder);
         if (dialog.ShowDialog(_mainForm) != DialogResult.OK) return;
         try
         {
             _settings.Obs.Url = dialog.Url;
+            _settings.Obs.ScreenshotFolder = dialog.ScreenshotFolder;
             _settings.Save();
             await _obs.RestartAsync(dialog.Url, () => EnvFile.Get(EnvFile.ObsPasswordKey));
         }

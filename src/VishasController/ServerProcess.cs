@@ -153,6 +153,12 @@ public sealed class ServerProcess
     public static string? OpenFolder(string folder)
     {
         if (!IsUsableFolder(folder)) return "서버 폴더가 없음";
+        return OpenExplorer(folder);
+    }
+
+    /// <summary>탐색기로 폴더를 연다. 전체 경로이고 있는 폴더인지는 부르는 쪽이 먼저 본다</summary>
+    public static string? OpenExplorer(string folder)
+    {
         // 셸 실행(UseShellExecute)은 경로가 파일이면 그 파일을 실행하므로 쓰지 않는다. 탐색기를 전체 경로로 띄운다
         var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
         var info = new ProcessStartInfo { FileName = explorer, UseShellExecute = false };

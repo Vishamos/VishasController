@@ -41,10 +41,10 @@ public sealed class ObsConnection
     public bool IsConnected => _client != null;
 
     /// <summary>연결돼 있을 때 OBS 요청을 보낸다(연결 안 됐으면 InvalidOperationException).</summary>
-    public Task<JsonElement> RequestAsync(string type, JsonObject? data, CancellationToken ct)
+    public Task<JsonElement> RequestAsync(string type, JsonObject? data, CancellationToken ct, TimeSpan? timeout = null)
     {
         var c = _client ?? throw new InvalidOperationException("OBS에 연결돼 있지 않음");
-        return c.RequestAsync(type, data, ct);
+        return c.RequestAsync(type, data, ct, timeout);
     }
 
     /// <summary>장면 목록(OBS 목록 순서)과 방송 중인 장면의 sceneUuid(명세 08 §3.1). sceneUuid가 없는 장면은 뺀다.</summary>
