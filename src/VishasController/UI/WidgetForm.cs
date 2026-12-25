@@ -1,10 +1,11 @@
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using VishasController.Net;
 
 namespace VishasController.UI;
 
 /// <summary>
-/// 송출컴 위젯(명세 14 §4): 마이크 상태 띠, 플랫폼별 시청자 수, 방송 제목, 카테고리를 보여 주는 작은 항상 위 창.
+/// 송출컴 위젯(명세 14 §4): 플랫폼별 방송 여부와 시청자 수, 마이크 상태, 방송 제목, 카테고리를 보여 주는 작은 항상 위 창.
 /// 보기만 한다(§4.4). 값이 바뀔 때만 다시 그리고 타이머·폴링은 없다(§4.8). UI 스레드에서만 쓴다.
 /// </summary>
 public sealed class WidgetForm : Form
@@ -16,26 +17,31 @@ public sealed class WidgetForm : Form
 
     const int Width96 = 260;     // 폭(논리 px, §4.7)
     const int Pad = 10;
-    const int BandHeight = 52;
+    const int TileHeight = 54;
+    const int TileGap = 6;
+    const int MicHeight = 26;
+    const int MicIconSize = 22;
     const int Gap = 8;
-    const int RowHeight = 22;
 
     static readonly Color Back = Color.FromArgb(32, 32, 32);
     static readonly Color Fore = Color.White;
     static readonly Color Dim = Color.FromArgb(170, 170, 170);
     static readonly Color Green = Color.FromArgb(40, 150, 70);
-    static readonly Color Red = Color.FromArgb(200, 50, 50);
-    static readonly Color Gray = Color.FromArgb(110, 110, 110);
+    static readonly Color Gray = Color.FromArgb(85, 88, 95);
+    static readonly Color MicGreen = Color.FromArgb(79, 208, 125);   // 어두운 배경 위 글자라 칸의 초록보다 밝게
+    static readonly Color MicRed = Color.FromArgb(255, 107, 107);
 
     readonly WidgetSettings _settings;
     readonly Action _save;
     readonly Action<string, LogLevel> _log;
-    readonly Font _bandFont;
-    readonly Font _rowFont;
+    readonly Font _valueFont;
+    readonly Font _micFont;
     readonly Font _textFont;
 
     // 마지막으로 그린 값. 같으면 다시 그리지 않는다(§4.8)
     MicState _mic;
+    bool _chzzkLive;
+    bool _youtubeLive;
     string _chzzkViewers = "";
     string _youtubeViewers = "";
     string _title = "";
@@ -57,8 +63,8 @@ public sealed class WidgetForm : Form
         StartPosition = FormStartPosition.Manual;
         BackColor = Back;
         DoubleBuffered = true;
-        _bandFont = new Font(Font.FontFamily, 16f, FontStyle.Bold);
-        _rowFont = new Font(Font.FontFamily, 11f, FontStyle.Bold);
+        _valueFont = new Font(Font.FontFamily, 13f, FontStyle.Bold);
+        _micFont = new Font(Font.FontFamily, 11f, FontStyle.Bold);
         _textFont = new Font(Font.FontFamily, 9.5f);
         MouseDown += OnDragDown;
         MouseMove += OnDragMove;
@@ -100,9 +106,14 @@ public sealed class WidgetForm : Form
             title = chzzk.Title is { Length: > 0 } t ? t : "—";
             category = !chzzk.CategoryKnown ? "—" : chzzk.Category == null ? "없음" : chzzk.Category.Name ?? "";
         }
-        if (_hasState && mic == _mic && viewers == _chzzkViewers && youtubeViewers == _youtubeViewers && title == _title && category == _category) return;
+        bool chzzkLive = registered && status?.Chzzk.State == BroadcastLive.Live;
+        bool youtubeLive = registered && status?.Youtube?.State == BroadcastLive.Live;
+        if (_hasState && mic == _mic && chzzkLive == _chzzkLive && youtubeLive == _youtubeLive
+            && viewers == _chzzkViewers && youtubeViewers == _youtubeViewers && title == _title && category == _category) return;
         _hasState = true;
         _mic = mic;
+        _chzzkLive = chzzkLive;
+        _youtubeLive = youtubeLive;
         _chzzkViewers = viewers;
         _youtubeViewers = youtubeViewers;
         _title = title;
@@ -161,7 +172,7 @@ public sealed class WidgetForm : Form
         int pad = LogicalToDeviceUnits(Pad);
         int gap = LogicalToDeviceUnits(Gap);
         int line = TextRenderer.MeasureText("가", _textFont).Height;
-        int h = LogicalToDeviceUnits(BandHeight) + gap + LogicalToDeviceUnits(RowHeight) * 2 + gap
+        int h = LogicalToDeviceUnits(TileHeight) + gap + LogicalToDeviceUnits(MicHeight) + gap
             + TitleHeight(w - pad * 2) + line + pad * 2;
         ClientSize = new Size(w, h);
     }
@@ -175,22 +186,15 @@ public sealed class WidgetForm : Form
         int inner = ClientSize.Width - pad * 2;
         int y = pad;
 
-        var (bandColor, bandText) = _mic switch
-        {
-            MicState.On => (Green, "마이크 켜짐"),
-            MicState.Off => (Red, "마이크 꺼짐"),
-            _ => (Gray, "마이크 모름"),
-        };
-        var band = new Rectangle(pad, y, inner, LogicalToDeviceUnits(BandHeight));
-        using (var brush = new SolidBrush(bandColor)) g.FillRectangle(brush, band);
-        TextRenderer.DrawText(g, bandText, _bandFont, band, Fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        y = band.Bottom + gap;
+        int split = LogicalToDeviceUnits(TileGap);
+        int tileW = (inner - split) / 2;
+        int tileH = LogicalToDeviceUnits(TileHeight);
+        DrawTile(g, "치지직", _chzzkViewers, _chzzkLive, new Rectangle(pad, y, tileW, tileH));
+        DrawTile(g, "유튜브", _youtubeViewers, _youtubeLive, new Rectangle(pad + inner - tileW, y, tileW, tileH));
+        y += tileH + gap;
 
-        int row = LogicalToDeviceUnits(RowHeight);
-        DrawRow(g, "치지직", _chzzkViewers, new Rectangle(pad, y, inner, row));
-        y += row;
-        DrawRow(g, "유튜브", _youtubeViewers, new Rectangle(pad, y, inner, row));
-        y += row + gap;
+        DrawMic(g, new Rectangle(pad, y, inner, LogicalToDeviceUnits(MicHeight)));
+        y += LogicalToDeviceUnits(MicHeight) + gap;
 
         int titleH = TitleHeight(inner);
         TextRenderer.DrawText(g, _title, _textFont, new Rectangle(pad, y, inner, titleH), Fore,
@@ -200,10 +204,58 @@ public sealed class WidgetForm : Form
             TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
     }
 
-    void DrawRow(Graphics g, string name, string value, Rectangle r)
+    /// <summary>플랫폼 칸(§4.2a): 방송 중이면 초록, 그 밖은 회색. 이름 아래 시청자 수</summary>
+    void DrawTile(Graphics g, string name, string value, bool live, Rectangle r)
     {
-        TextRenderer.DrawText(g, name, _textFont, r, Dim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, value, _rowFont, r, Fore, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        const TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+        using (var brush = new SolidBrush(live ? Green : Gray)) g.FillRectangle(brush, r);
+        int inset = LogicalToDeviceUnits(4);
+        int nameH = (r.Height - inset * 2) * 2 / 5;
+        TextRenderer.DrawText(g, name, _textFont, new Rectangle(r.X, r.Y + inset, r.Width, nameH), Fore, flags);
+        TextRenderer.DrawText(g, value, _valueFont, new Rectangle(r.X, r.Y + inset + nameH, r.Width, r.Height - inset * 2 - nameH), Fore, flags);
+    }
+
+    /// <summary>마이크 줄(§4.2b): 아이콘과 글자를 가운데에. 켜짐이 아니면 아이콘에 빗금</summary>
+    void DrawMic(Graphics g, Rectangle r)
+    {
+        var (color, text) = _mic switch
+        {
+            MicState.On => (MicGreen, "켜짐"),
+            MicState.Off => (MicRed, "꺼짐"),
+            _ => (Dim, "모름"),
+        };
+        int icon = LogicalToDeviceUnits(MicIconSize);
+        int space = LogicalToDeviceUnits(6);
+        int textW = TextRenderer.MeasureText(g, text, _micFont, Size.Empty, TextFormatFlags.NoPadding).Width;
+        int x = r.X + (r.Width - icon - space - textW) / 2;
+
+        // 아이콘은 24×24 좌표로 그리고 크기만 맞춘다
+        var saved = g.Save();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TranslateTransform(x, r.Y + (r.Height - icon) / 2f);
+        g.ScaleTransform(icon / 24f, icon / 24f);
+        using (var brush = new SolidBrush(color))
+        using (var head = new GraphicsPath())
+        using (var pen = new Pen(color, 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+        {
+            head.AddArc(9, 2, 6, 6, 180, 180);
+            head.AddArc(9, 8, 6, 6, 0, 180);
+            head.CloseFigure();
+            g.FillPath(brush, head);
+            g.DrawArc(pen, 5, 4, 14, 14, 0, 180);
+            g.DrawLine(pen, 12, 18, 12, 21);
+            g.DrawLine(pen, 8, 21, 16, 21);
+            if (_mic != MicState.On)
+            {
+                using var edge = new Pen(Back, 5f);   // 빗금이 아이콘과 붙어 보이지 않게 배경색으로 먼저 띄운다
+                g.DrawLine(edge, 4, 3, 20, 21);
+                g.DrawLine(pen, 4, 3, 20, 21);
+            }
+        }
+        g.Restore(saved);
+
+        TextRenderer.DrawText(g, text, _micFont, new Rectangle(x + icon + space, r.Y, textW, r.Height), color,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
     }
 
     // ── 끌어서 옮기기 (§4.7) ────────────────────────────────
@@ -237,8 +289,8 @@ public sealed class WidgetForm : Form
     {
         if (disposing)
         {
-            _bandFont.Dispose();
-            _rowFont.Dispose();
+            _valueFont.Dispose();
+            _micFont.Dispose();
             _textFont.Dispose();
         }
         base.Dispose(disposing);
