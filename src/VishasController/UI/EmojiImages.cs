@@ -20,6 +20,7 @@ sealed class EmojiImages : IDisposable
     const int MaxRunning = 4;
     const int MaxWaiting = 100;
     const int MaxLoggedHosts = 20;
+    const int MaxFailed = 1000;
     const long MaxDiskBytes = 100L * 1024 * 1024;
     static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
@@ -35,6 +36,7 @@ sealed class EmojiImages : IDisposable
     readonly HashSet<string> _blockedHosts = new(StringComparer.OrdinalIgnoreCase);
     readonly CancellationTokenSource _cts = new();
     int _running;
+    bool _longUrlLogged;
     bool _disposed;
 
     /// <summary>그림이 준비됨(URL). UI 스레드</summary>
@@ -49,6 +51,16 @@ sealed class EmojiImages : IDisposable
     public Image? Get(string url, int height)
     {
         if (_disposed) return null;
+        // 너무 긴 URL은 보관하지 않는다. 그릴 때마다 해석하지 않도록 로그도 처음 한 번만 본다
+        if (url.Length > MessageParser.UrlMaxLength)
+        {
+            if (!_longUrlLogged)
+            {
+                _longUrlLogged = true;
+                ReportBlocked(url);
+            }
+            return null;
+        }
         if (_memory.TryGetValue(url, out var node))
         {
             _recent.Remove(node);
@@ -56,12 +68,12 @@ sealed class EmojiImages : IDisposable
             return node.Value.Image;
         }
         if (_pending.Contains(url) || _failed.Contains(url)) return null;
+        // 실패 목록이 차면 비우지 않고(다시 요청하게 됨) 새로 불러오기를 멈춘다. 앱을 다시 켜면 풀린다
+        if (_failed.Count >= MaxFailed) return null;
         if (!MessageParser.TryParseEmojiUrl(url, out var uri))
         {
             _failed.Add(url);
-            if (Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Host.Length > 0
-                && _blockedHosts.Count < MaxLoggedHosts && _blockedHosts.Add(u.Host))
-                HostBlocked?.Invoke(u.Host);
+            ReportBlocked(url);
             return null;
         }
         if (_running >= MaxRunning && _waiting.Count >= MaxWaiting) return null;   // 다음에 그릴 때 다시 건다
@@ -69,6 +81,13 @@ sealed class EmojiImages : IDisposable
         _waiting.Enqueue((url, uri, height));
         StartNext();
         return null;
+    }
+
+    void ReportBlocked(string url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Host.Length > 0
+            && _blockedHosts.Count < MaxLoggedHosts && _blockedHosts.Add(u.Host))
+            HostBlocked?.Invoke(u.Host);
     }
 
     void StartNext()

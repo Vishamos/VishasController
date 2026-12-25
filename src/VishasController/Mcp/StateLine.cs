@@ -86,8 +86,19 @@ public sealed class StateLine
     public PresetState ToState(VishamosCharacter character, PresetState? stored, int index, List<string> problems)
     {
         var s = new PresetState { Name = Name?.Trim() ?? "", LookLock = LookLock == true, MoveLock = MoveLock == true };
-        var label = s.Name == "" ? $"{index + 1}번째 상태" : $"'{s.Name}' 상태";
+        var label = s.Name == "" || s.Name.Length > PresetState.MaxName ? $"{index + 1}번째 상태" : $"'{s.Name}' 상태";
         void Add(string problem) => problems.Add($"{label}: {problem}");
+
+        // 문제 줄마다 label이 붙고 줄마다 처리하므로, 한도를 넘는 입력은 처리하기 전에 한 줄로 끝낸다
+        var over = s.Name.Length > PresetState.MaxName ? $"이름은 {PresetState.MaxName}자까지입니다"
+            : Enter?.Length > PresetState.MaxEnter ? $"들어가는 키는 {PresetState.MaxEnter}개까지입니다"
+            : Keys?.Length > PresetState.MaxLines * 2 ? $"keys는 {PresetState.MaxLines * 2}줄까지입니다"
+            : null;
+        if (over != null)
+        {
+            Add(over);
+            return s;
+        }
 
         if (s.Name.Any(char.IsControl)) Add("이름에 줄바꿈을 넣을 수 없습니다");
 

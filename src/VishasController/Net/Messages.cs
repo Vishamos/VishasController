@@ -680,7 +680,7 @@ public static class MessageParser
 
     const string AuthHost = "naver.com";
     const string YoutubeAuthHost = "accounts.google.com";
-    const int AuthUrlMaxLength = 2048;
+    public const int UrlMaxLength = 2048;
 
     /// <summary>
     /// 치지직 인증 URL 검사(명세 03 §6.3): https이고 호스트가 naver.com 또는 *.naver.com일 때만 true.
@@ -704,7 +704,7 @@ public static class MessageParser
     static bool TryParseHttpsUrl(string text, Func<string, bool> hostAllowed, out Uri uri)
     {
         // 길이 상한, 기본 포트(443)만, userinfo(user@host) 거부
-        if (text.Length <= AuthUrlMaxLength
+        if (text.Length <= UrlMaxLength
             && Uri.TryCreate(text, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
             && u.IsDefaultPort && string.IsNullOrEmpty(u.UserInfo)
             && hostAllowed(u.Host))
