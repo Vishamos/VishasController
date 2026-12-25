@@ -312,6 +312,37 @@ public sealed class SpacePresetBook
         return preset;
     }
 
+    /// <summary>만든 공간 프리셋을 맨 끝에 더해 저장한다(명세 15 §2.7). originPose가 있으면 원본 위치도 기록한다. 저장에 실패하면 되돌리고 false</summary>
+    public bool TryAdd(SpacePreset preset, SpacePoseSetting? originPose, Func<bool> save)
+    {
+        var oldOrigin = OriginPose(preset.Space);
+        _presets.Add(preset);
+        if (originPose != null) SetOriginPose(preset.Space, originPose);
+        if (!save())
+        {
+            _presets.Remove(preset);
+            if (originPose != null && oldOrigin == null) _origins.Remove(preset.Space);
+            else if (originPose != null) _origins[preset.Space] = oldOrigin!;
+            return false;
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>공간 프리셋의 이름·값을 바꿔 저장한다(명세 15 §2.8). 객체는 그대로 두고, 저장에 실패하면 되돌리고 false</summary>
+    public bool TryReplace(SpacePreset preset, SpacePreset values, Func<bool> save)
+    {
+        var old = (preset.Name, preset.Faces, preset.Pose, preset.Objects, preset.NextObjectNumber);
+        (preset.Name, preset.Faces, preset.Pose, preset.Objects, preset.NextObjectNumber) = (values.Name, values.Faces, values.Pose, values.Objects, values.NextObjectNumber);
+        if (!save())
+        {
+            (preset.Name, preset.Faces, preset.Pose, preset.Objects, preset.NextObjectNumber) = old;
+            return false;
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
     /// <summary>공간 프리셋을 지운다. 쓰던 것이면 원본으로, 그것을 가리키던 시냅스 프리셋은 그 공간의 원본으로 돌리고 바로 저장한다(§5.3e)</summary>
     public void Delete(string id)
     {

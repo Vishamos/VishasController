@@ -203,7 +203,8 @@ public sealed class TrayContext : ApplicationContext
         _mcp = new McpHost(
             new PresetTools(_ui, _settings.Presets, _vishamos, () => _lastAppliedPreset, () => _presetEditing > 0,
                 SavePresetKeys, AddPreset, text => _mainForm.AddLog(Module.Mcp, text)),
-            new ScreenshotTools(_obs, () => _settings.Obs.ScreenshotFolder, mcpLog),
+            new SpaceTools(_ui, _vishamos, _obs, () => _mainForm.SpaceDialogOpen, SaveSpacePresets, text => _mainForm.AddLog(Module.Mcp, text)),
+            new ScreenshotTools(_ui, _obs, _settings.Presets, () => _settings.Obs.ScreenshotFolder, mcpLog),
             mcpLog);
         _mcp.Start(EnvFile.Get(EnvFile.McpTokenKey));
         Refresh();
@@ -350,6 +351,17 @@ public sealed class TrayContext : ApplicationContext
         }
         UpdatePresetViews();
         return true;
+    }
+
+    /// <summary>MCP의 공간 프리셋 저장. 실패는 창을 띄우지 않고 로그에 남긴다(명세 15 §2.11)</summary>
+    bool SaveSpacePresets()
+    {
+        try { _settings.Save(); return true; }
+        catch (Exception ex)
+        {
+            _mainForm.AddLog(Module.Mcp, $"공간 프리셋을 저장하지 못함 ({ex.GetType().Name})", LogLevel.Warn);   // 경로가 섞일 수 있어 예외 종류만
+            return false;
+        }
     }
 
     void ShowPresetEdit(PresetSetting? preset)

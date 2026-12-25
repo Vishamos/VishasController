@@ -35,13 +35,18 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
 
     /// <summary>서버 전체 안내(MCP instructions)</summary>
     public const string Instructions =
-        "방송용 캐릭터의 게임별 키 세팅과 프리셋 복사(공간·의상 고르기), 방송 화면 스크린샷을 다루는 도구다. 키 세팅 순서: 게임의 기본 조작을 웹에서 찾고 → list_presets, get_preset, list_actions로 프리셋과 동작 목록을 받고 → "
+        "방송용 캐릭터의 게임별 키 세팅, 프리셋 복사(공간·의상 고르기), 공간 꾸미기(배경 면·소품), 방송 화면 스크린샷을 다루는 도구다. 키 세팅 순서: 게임의 기본 조작을 웹에서 찾고 → list_presets, get_preset, list_actions로 프리셋과 동작 목록을 받고 → "
         + "키 표를 채팅에 보여 사용자의 답을 받은 뒤 → create_preset으로 새 프리셋을 만든다. 사용자가 고치라고 한 프리셋만 update_preset_keys로 고친다. "
         + "공간·의상을 바꾼 복사는 list_spaces, list_outfits로 id를 확인하고, 바꿀 내용(원본, 공간, 의상, 키)을 채팅에 보여 사용자의 답을 받은 뒤 create_preset을 부른다. "
-        + "화면 감지 줄(F13∼F24)은 사용자가 마지막에 직접 넣는다. 프리셋 적용과 삭제도 사용자가 컨트롤러에서 한다. "
+        + "화면 감지 줄(F13∼F24)은 사용자가 마지막에 직접 넣는다. 시냅스 프리셋(키·복사)의 적용과 모든 삭제는 사용자가 컨트롤러에서 한다. "
+        + "공간 꾸미기: list_spaces, list_space_assets, get_space_preset으로 확인하고 create_space_preset, update_space_preset, apply_space_preset을 쓴다. "
+        + "새 공간 프리셋은 처음 만들 때만 내용을 보이고 답을 받는다. 그 대화에서 만든 것은 송출 중이 아니면 묻지 않고 고친다. 원래 있던 것은 사용자가 고치라고 할 때만, 바꿀 내용을 보이고 답을 받은 뒤 고친다. "
+        + "배치 순서: (1) 빈 배경을 찍고, 첫 소품을 놓아 다시 찍어 좌표의 방향과 크기를 확인한다. (2) 적용 → 찍기 → 고치기를 반복한다. (3) 마지막 그림을 사용자에게 보인 뒤에만 완성이라고 한다. "
+        + "(4) 끝나면 새 배경을 그대로 둘지 전에 쓰던 것으로 되돌릴지 묻는다. (5) 송출 중에는 새로 배치하지 않는다. 꼭 필요하면 저장만 하고 \"화면 확인 안 됨\"이라고 알린다. "
+        + "송출 중 공간 적용은 거부되며 사용자가 한다. 사용자가 지금 방송에 나가는 것을 고치라고 했을 때만 update_space_preset에 live: true를 넣는다. "
         + "지금 방송 화면은 take_screenshot으로 본다. 파일로 남기라고 할 때만 save를 true로 한다.";
 
-    static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };   // 한글을 \u로 쓰지 않게
+    internal static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };   // 한글을 \u로 쓰지 않게
 
     /// <summary>앱 버전+커밋 7자리(명세 15 §4.7a). 빌드가 넣는 InformationalVersion("1.0.0+커밋 40자리")을 자른다</summary>
     public static readonly string ControllerVersion = ShortVersion(
@@ -105,12 +110,15 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
     }, ct);
 
     [McpServerTool(Name = "list_spaces", ReadOnly = true, OpenWorld = false)]
-    [Description("create_preset에서 고를 수 있는 공간(space)과 그 공간의 공간 프리셋(space_preset_id, name). 이름은 겹칠 수 있으니 id로 고른다.")]
+    [Description("공간(space)과 그 공간의 공간 프리셋(space_preset_id, name). 이름은 겹칠 수 있으니 id로 고른다. faces는 배경 면 id(맵은 빈 배열), on_screen은 Vishamos의 지금 공간인지(모르면 null), current_space_preset_id는 그 공간에서 지금 쓰는 것(\"\"은 원본).")]
     public Task<string> ListSpaces(CancellationToken ct) => OnUi(() => new
     {
         spaces = Spaces().Select(s => new
         {
             space = s.Id,
+            faces = s.Faces ?? [],
+            on_screen = vishamos.Config?.Space is { } now ? now == s.Id : (bool?)null,
+            current_space_preset_id = vishamos.Book.Current(s.Id)?.Id ?? "",
             presets = vishamos.Book.PresetsOf(s.Id).Select(p => new { space_preset_id = p.Id, name = p.Name }).ToList(),
         }).ToList(),
     }, ct);

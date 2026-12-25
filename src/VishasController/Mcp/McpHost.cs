@@ -19,7 +19,7 @@ namespace VishasController.Mcp;
 /// 트레이 앱 안의 MCP 서버(명세 15 §1): 포트 4141, 경로 /mcp, IPv4만. .env의 MCP_TOKEN이 있을 때만 연다.
 /// 토큰·IP 주소·요청 본문은 로그와 답에 넣지 않는다. log는 아무 스레드에서나 불린다.
 /// </summary>
-public sealed class McpHost(PresetTools tools, ScreenshotTools screenshots, Action<string, LogLevel> log)
+public sealed class McpHost(PresetTools tools, SpaceTools spaces, ScreenshotTools screenshots, Action<string, LogLevel> log)
 {
     const int Port = 4141;
     const string Route = "/mcp";
@@ -84,6 +84,7 @@ public sealed class McpHost(PresetTools tools, ScreenshotTools screenshots, Acti
             })
             .WithHttpTransport(o => o.Stateless = true)
             .WithTools(tools)
+            .WithTools(spaces)
             .WithTools(screenshots);
 
         var app = builder.Build();

@@ -457,6 +457,9 @@ public sealed class MainForm : Form
         _synapse.SetSpaceText(book.Describe);   // 시냅스 프리셋 줄: Sp - room › 왕좌의 방(명세 12 §5.5c)
     }
 
+    /// <summary>비샤모스 › 공간의 위치 창이나 공간 설정 팝업이 열려 있는지(명세 15 §2.11)</summary>
+    public bool SpaceDialogOpen => _vishamos.Space.DialogOpen;
+
     /// <summary>배경 그림 목록(연결이 없어 비웠으면 null)을 공간 설정 팝업에 알린다(명세 12 §5.3f).</summary>
     public void SetSpaceImages(IReadOnlyList<string>? images) => _vishamos.Space.SetImages(images);
 

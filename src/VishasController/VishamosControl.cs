@@ -5,6 +5,9 @@ using VishasController.UI.Tabs;
 
 namespace VishasController;
 
+/// <summary>기다릴 수 있는 Vishamos의 답</summary>
+public enum VishamosAnswer { Config, Spaces, SpaceImages, SpaceObjects }
+
 /// <summary>
 /// Vishamos(11) 제어: 사용자 선택 값, 캐릭터·공간 목록, 목록에서 고른 것과 프리셋 값 보내기(명세 10·11·12).
 /// 모든 메서드는 UI 스레드에서 부른다. 비샤모스 ⚙ 창 열기와 Vishamos 실행(⏻)은 TrayContext가 맡는다.
@@ -175,12 +178,12 @@ public sealed class VishamosControl : IModuleControl
     /// <summary>공간 목록에서 ▶를 눌렀거나 공간 설정 팝업에서 프리셋을 골랐다: 확인 없이 space(면·위치·소품도, 명세 12 §5.4a·§5.0c)만 보내고
     /// 선택 값의 공간을 바꾼다. presetId가 있으면(""은 원본) 그 공간에서 쓰는 것을 먼저 바꾼다. 시냅스 프리셋은 고치지 않는다. 감지 상태는 다시 보내지 않는다.
     /// 위치 창이 열려 있으면 ▶를 누를 수 없고 창을 닫을 때 위치를 보내므로 여기서는 space만 보낸다(명세 12 §2.3)</summary>
-    public async Task ChooseSpaceAsync(string id, string? presetId = null, bool fromPopup = false)
+    public async Task<bool> ChooseSpaceAsync(string id, string? presetId = null, bool fromPopup = false)
     {
         try
         {
             var client = _linkedClient();
-            if (client == null) return;
+            if (client == null) return false;
             if (presetId != null) Book.SetCurrent(id, presetId);
             Selection ??= new PresetSetting { KeepWeapon = true };
             Selection.Space = id;
@@ -189,11 +192,75 @@ public sealed class VishamosControl : IModuleControl
             _markSent();
             var data = new JsonObject();
             Book.AddSpaceTo(data, id, Spaces, fromPopup);
-            if (!await client.SetVishamosConfigAsync(data.ToJsonString()))
-                _mainForm.AddLog(Module.Vishamos, "공간 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
+            if (await client.SetVishamosConfigAsync(data.ToJsonString())) return true;
+            _mainForm.AddLog(Module.Vishamos, "공간 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"공간 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
+        return false;
     }
+
+    /// <summary>화면에 나오는 공간 프리셋의 값을 보낸다(명세 15 §2.8a). 보냈으면 true</summary>
+    public async Task<bool> SendSpaceValuesAsync(JsonObject data)
+    {
+        try
+        {
+            if (_linkedClient() is { } client)
+            {
+                _markSent();
+                if (await client.SetVishamosConfigAsync(data.ToJsonString())) return true;
+            }
+            _mainForm.AddLog(Module.Vishamos, "공간 값을 Vishamos로 보내지 못함", LogLevel.Warn);
+        }
+        catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"공간 값 보내기 실패 ({e.GetType().Name})", LogLevel.Warn); }
+        return false;
+    }
+
+    /// <summary>답을 받을 때마다(MCP 도구가 기다린다)</summary>
+    event Action<VishamosAnswer>? Answered;
+
+    /// <summary>그 답이 올 때까지 최대 5초 기다린다. match가 있으면 맞는 답만. 부른 즉시 듣기 시작하므로 보내기 전에 부른다</summary>
+    public async Task<bool> WaitAnswerAsync(VishamosAnswer what, CancellationToken ct, Func<bool>? match = null)
+    {
+        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void On(VishamosAnswer answer)
+        {
+            if (answer == what && match?.Invoke() != false) arrived.TrySetResult();
+        }
+        Answered += On;
+        try
+        {
+            await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            return true;
+        }
+        catch (TimeoutException) { return false; }
+        finally { Answered -= On; }
+    }
+
+    /// <summary>config.get이나 목록을 요청하고 답이 오면 바로 true. 11 연결이 없거나 보내지 못하거나 5초 안에 답이 없으면 false</summary>
+    public async Task<bool> RequestAndWaitAsync(VishamosAnswer what, CancellationToken ct)
+    {
+        var client = _linkedClient();
+        if (client == null) return false;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var answered = WaitAnswerAsync(what, stop.Token);
+        _markSent();
+        var sent = await (what switch
+        {
+            VishamosAnswer.Spaces => client.RequestVishamosSpacesAsync(),
+            VishamosAnswer.SpaceImages => client.RequestVishamosSpaceImagesAsync(),
+            VishamosAnswer.SpaceObjects => client.RequestVishamosSpaceObjectsAsync(),
+            _ => client.RequestVishamosConfigAsync(),
+        });
+        if (sent) return await answered;
+        stop.Cancel();
+        return false;
+    }
+
+    /// <summary>11이 연결돼 있어 보낼 수 있는지</summary>
+    public bool IsLinked => _linkedClient() != null;
+
+    /// <summary>마지막 config.get 답. 11 연결이 없어지면 null</summary>
+    public VishamosConfig? Config => _config;
 
     /// <summary>덱의 상호작용 버튼: space_interact만 따로 보낸다. uid·action이 null이면 해제(JSON null, 명세 12 §6.6).
     /// 선택 값은 바꾸지 않고, 보내지 못하면 로그만 남긴다(명세 16 §4.10)</summary>
@@ -453,6 +520,7 @@ public sealed class VishamosControl : IModuleControl
         ObjectKinds = list;
         Book.ObjectKinds = list.Select(k => k.Id).ToList();
         _mainForm.SetSpaceObjects(list);
+        Answered?.Invoke(VishamosAnswer.SpaceObjects);
     }
 
     public void OnSpaceImages(IReadOnlyList<string> list)
@@ -460,6 +528,7 @@ public sealed class VishamosControl : IModuleControl
         _imagesAnswers++;
         SpaceImages = list;
         _mainForm.SetSpaceImages(list);
+        Answered?.Invoke(VishamosAnswer.SpaceImages);
     }
 
     /// <summary>Vishamos config.get 답(config.set 뒤의 답 포함). 비샤모스 ⚙ 창의 칸은 호출한 쪽이 맞춘다</summary>
@@ -481,6 +550,7 @@ public sealed class VishamosControl : IModuleControl
             sel.ColorPresetId = "";
             PushColorView();
         }
+        Answered?.Invoke(VishamosAnswer.Config);
         if (SettingsDialog == null) return;
         SettingsDialog.SetDeviceValue(MessageParser.ReconnectSecKey, config.ReconnectSec);
         SettingsDialog.SetDeviceValue(MessageParser.RegisterTimeoutSecKey, config.RegisterTimeoutSec);
@@ -498,6 +568,7 @@ public sealed class VishamosControl : IModuleControl
         Spaces = list;
         _mainForm.SetVishamosSpaces(list);
         Changed?.Invoke();   // 시냅스 프리셋 줄의 "매칭 안 됨"
+        Answered?.Invoke(VishamosAnswer.Spaces);
     }
 
     /// <summary>기기 연결 표가 바뀌었을 때. 11 연결이 없어지면 목록을 비우고(명세 10 §1.5c), 없다가 생겼을 때만 목록을 요청하고 선택 값·감지 상태를 보낸다(명세 08 §6.3a).

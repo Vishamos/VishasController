@@ -87,6 +87,9 @@ public sealed class VishamosSpaceTab : UserControl
 
     // ── 바깥에서 부르는 것 ──────────────────────────────────
 
+    /// <summary>위치 창이나 공간 설정 팝업이 열려 있는지(명세 15 §2.11)</summary>
+    public bool DialogOpen => _poseForm != null || _spaceForm != null;
+
     /// <summary>위치 창이 쓰고 고칠 슬라이더 범위(설정 객체)를 정한다(§2.4b)</summary>
     public void SetPoseRange(PoseRangeSettings range) => _poseRange = range;
 
