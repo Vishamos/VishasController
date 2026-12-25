@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Reflection;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using ModelContextProtocol;
@@ -40,10 +41,22 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
 
     static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };   // 한글을 \u로 쓰지 않게
 
+    /// <summary>앱 버전+커밋 7자리(명세 15 §4.7a). 빌드가 넣는 InformationalVersion("1.0.0+커밋 40자리")을 자른다</summary>
+    public static readonly string ControllerVersion = ShortVersion(
+        typeof(PresetTools).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "");
+
+    static string ShortVersion(string full)
+    {
+        var plus = full.IndexOf('+');
+        return plus < 0 || full.Length <= plus + 8 ? full : full[..(plus + 8)];
+    }
+
     [McpServerTool(Name = "list_presets", ReadOnly = true, OpenWorld = false)]
-    [Description("프리셋 목록. editable이 true인 것만 복사하거나 고칠 수 있다(애니메이터로 움직이고 캐릭터가 정해진 프리셋). last_applied는 마지막으로 적용한 프리셋. vishamos_connected가 false면 캐릭터 목록이 없어 만들거나 고칠 수 없으니 사용자에게 Vishamos를 켜 달라고 한다.")]
+    [Description("프리셋 목록. editable이 true인 것만 복사하거나 고칠 수 있다(애니메이터로 움직이고 캐릭터가 정해진 프리셋). last_applied는 마지막으로 적용한 프리셋. vishamos_connected가 false면 캐릭터 목록이 없어 만들거나 고칠 수 없으니 사용자에게 Vishamos를 켜 달라고 한다. controller_version과 vishamos_version(모르면 null)은 지금 돌고 있는 버전이다.")]
     public Task<string> ListPresets(CancellationToken ct) => OnUi(() => new
     {
+        controller_version = ControllerVersion,
+        vishamos_version = vishamos.Version,
         vishamos_connected = vishamos.Characters != null,
         presets = presets.Select(p => new
         {

@@ -79,7 +79,7 @@ public sealed class McpHost(PresetTools tools, Action<string, LogLevel> log)
         builder.Services.AddRouting();
         builder.Services.AddMcpServer(o =>
             {
-                o.ServerInfo = new() { Name = "vishas-controller", Version = "1.0" };
+                o.ServerInfo = new() { Name = "vishas-controller", Version = PresetTools.ControllerVersion };
                 o.ServerInstructions = PresetTools.Instructions;
             })
             .WithHttpTransport(o => o.Stateless = true)

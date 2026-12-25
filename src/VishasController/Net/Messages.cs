@@ -76,7 +76,8 @@ public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeou
     string? Character = null, string? Outfit = null, string? Space = null, VishamosSpacePose? SpacePose = null, string? Motion = null,
     bool WeaponPresent = false, string? Weapon = null, bool SubWeaponPresent = false, string? SubWeapon = null,
     IReadOnlyDictionary<string, SpaceFace>? SpaceFaces = null,
-    bool SpaceObjectsPresent = false);   // space_objects 키가 있었는지. 없으면 투명 공간(명세 12 §5.0b)
+    bool SpaceObjectsPresent = false,    // space_objects 키가 있었는지. 없으면 투명 공간(명세 12 §5.0b)
+    string? Version = null);             // Vishamos 버전 글자(명세 15 §4.7a). 옛 빌드는 키가 없어 null
 
 /// <summary>
 /// 바디 config.get 답(Body 규약 §6.2). 키가 없거나 형식이 틀리면 null(그 칸은 비활성, 명세 05 §6.2).
@@ -409,7 +410,8 @@ public static class MessageParser
             WeaponKey(data, "weapon", out var weapon), weapon,
             WeaponKey(data, "sub_weapon", out var subWeapon), subWeapon,
             ParseSpaceFaces(data),
-            data.TryGetProperty("space_objects", out var objects) && objects.ValueKind == JsonValueKind.Object);
+            data.TryGetProperty("space_objects", out var objects) && objects.ValueKind == JsonValueKind.Object,
+            GetString(data, "version") is { Length: > 0 } version ? version : null);
     }
 
     /// <summary>바디 설정 키(Body 규약 §6.2). 재접속 간격·등록 대기는 비샤모스와 같은 키 이름이다.</summary>

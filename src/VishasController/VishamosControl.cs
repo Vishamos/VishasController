@@ -138,6 +138,9 @@ public sealed class VishamosControl : IModuleControl
     /// <summary>Vishamos 공간 목록(명세 12 §1.1). 메모리에만 두고, 연결이 끊기면 비운다</summary>
     public IReadOnlyList<VishamosSpace>? Spaces { get; private set; }
 
+    /// <summary>config.get 답의 Vishamos 버전(명세 15 §4.7a). 옛 빌드거나 연결이 없으면 null</summary>
+    public string? Version { get; private set; }
+
     /// <summary>사용자 선택 값(명세 10 §2.1). 저장하지 않는다</summary>
     public PresetSetting? Selection { get; private set; }
 
@@ -463,6 +466,7 @@ public sealed class VishamosControl : IModuleControl
     public void OnConfig(VishamosConfig config)
     {
         _config = config;
+        Version = config.Version;
         _mainForm.ApplyVishamosConfig(config);
         // 캐릭터와 움직임이 모두 맞는 답만 받는다(같은 체형에서 움직임만 바꿀 때 전환 전 답을 거르려고). 답에 motion이 없으면 캐릭터만 본다
         if (_pendingSwitch is { } pending && config.Character == pending.Character && (config.Motion == null || config.Motion == pending.Motion) && Selection != null)
@@ -503,6 +507,7 @@ public sealed class VishamosControl : IModuleControl
         if (!linked)
         {
             _config = null;
+            Version = null;
             Characters = null;
             _mainForm.SetVishamosCharacters(null);
             Spaces = null;
@@ -523,6 +528,7 @@ public sealed class VishamosControl : IModuleControl
         // 연결되면 사용자 선택 값을 먼저 보내고 감지 상태를 다시 보낸다(명세 10 §2.3, §2.7)
         if (Selection is { Character.Length: > 0 } or { Space.Length: > 0 }) _ = SendSelectionAsync();
         if (Selection is not { Character.Length: > 0 }) _resendDetect();
+        _ = SendAsync(c => c.RequestVishamosConfigAsync());   // 버전을 받는다(명세 15 §4.7a). 보낼 값이 덮이지 않게 config.set 뒤에 보낸다
     }
 
     /// <summary>Vishamos에 config.get·config.set을 보낸다. 11 연결이 없으면 보내지 않는다(명세 07 §2.5).</summary>
