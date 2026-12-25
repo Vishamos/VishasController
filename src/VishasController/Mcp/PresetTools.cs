@@ -9,7 +9,7 @@ using VishasController.Net;
 namespace VishasController.Mcp;
 
 /// <summary>
-/// AI가 부르는 키 세팅·프리셋 복사 도구(명세 15 §4.7, §5.3). 웹 서버 스레드에서 불리므로 설정·프리셋·화면을 만지는 일은 모두 UI 스레드로 넘긴다.
+/// AI가 부르는 키 세팅·프리셋 복사·덱 즐겨찾기 도구(명세 15 §4.7, §5.3, §5.4). 웹 서버 스레드에서 불리므로 설정·프리셋·화면을 만지는 일은 모두 UI 스레드로 넘긴다.
 /// 거부는 McpException으로 알린다(글자가 AI에게 그대로 간다). OBS 장면 이름·sceneUuid는 답에 넣지 않는다.
 /// </summary>
 /// <param name="ui">UI 스레드</param>
@@ -19,11 +19,14 @@ namespace VishasController.Mcp;
 /// <param name="editing">프리셋·키 편집 창이 열려 있는지(§4.9)</param>
 /// <param name="saveKeys">키 편집 창과 같은 저장. 실패하면 되돌리고 false</param>
 /// <param name="addPreset">프리셋을 목록 끝에 더해 저장. 실패하면 되돌리고 false</param>
+/// <param name="deck">설정의 덱 즐겨찾기 객체 그대로</param>
+/// <param name="spaceDialogOpen">공간 설정 창이나 위치 창이 열려 있는지</param>
+/// <param name="saveFavorite">즐겨찾기를 저장하고 화면의 ☆를 맞춘다. 저장에 실패하면 false</param>
 /// <param name="log">로그 탭에 한 줄</param>
 [McpServerToolType]
 public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> presets, VishamosControl vishamos,
     Func<PresetSetting?> lastApplied, Func<bool> editing, Func<PresetSetting, List<PresetKey>, bool> saveKeys,
-    Func<PresetSetting, bool> addPreset, Action<string> log)
+    Func<PresetSetting, bool> addPreset, DeckSettings deck, Func<bool> spaceDialogOpen, Func<bool> saveFavorite, Action<string> log)
 {
     const int MaxKeys = 200;
     const int MaxNameLength = 100;
@@ -35,7 +38,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
 
     /// <summary>서버 전체 안내(MCP instructions)</summary>
     public const string Instructions =
-        "방송용 캐릭터의 게임별 키 세팅, 프리셋 복사(공간·의상 고르기), 공간 꾸미기(배경 면·소품), 방송 화면 스크린샷을 다루는 도구다. 키 세팅 순서: 게임의 기본 조작을 웹에서 찾고 → list_presets, get_preset, list_actions로 프리셋과 동작 목록을 받고 → "
+        "방송용 캐릭터의 게임별 키 세팅, 프리셋 복사(공간·의상 고르기), 공간 꾸미기(배경 면·소품), 방송 화면 스크린샷, 덱 즐겨찾기를 다루는 도구다. 키 세팅 순서: 게임의 기본 조작을 웹에서 찾고 → list_presets, get_preset, list_actions로 프리셋과 동작 목록을 받고 → "
         + "키 표를 채팅에 보여 사용자의 답을 받은 뒤 → create_preset으로 새 프리셋을 만든다. 사용자가 고치라고 한 프리셋만 update_preset_keys로 고친다. "
         + "공간·의상을 바꾼 복사는 list_spaces, list_outfits로 id를 확인하고, 바꿀 내용(원본, 공간, 의상, 키)을 채팅에 보여 사용자의 답을 받은 뒤 create_preset을 부른다. "
         + "화면 감지 줄(F13∼F24)은 사용자가 마지막에 직접 넣는다. 시냅스 프리셋(키·복사)의 적용과 모든 삭제는 사용자가 컨트롤러에서 한다. "
@@ -44,7 +47,8 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         + "배치 순서: (1) 빈 배경을 찍고, 첫 소품을 놓아 다시 찍어 좌표의 방향과 크기를 확인한다. (2) 적용 → 찍기 → 고치기를 반복한다. (3) 마지막 그림을 사용자에게 보인 뒤에만 완성이라고 한다. "
         + "(4) 끝나면 새 배경을 그대로 둘지 전에 쓰던 것으로 되돌릴지 묻는다. (5) 송출 중에는 새로 배치하지 않는다. 꼭 필요하면 저장만 하고 \"화면 확인 안 됨\"이라고 알린다. "
         + "송출 중 공간 적용은 거부되며 사용자가 한다. 사용자가 지금 방송에 나가는 것을 고치라고 했을 때만 update_space_preset에 live: true를 넣는다. "
-        + "지금 방송 화면은 take_screenshot으로 본다. 파일로 남기라고 할 때만 save를 true로 한다.";
+        + "지금 방송 화면은 take_screenshot으로 본다. 파일로 남기라고 할 때만 save를 true로 한다. "
+        + "덱의 ☆(즐겨찾기)는 set_favorite로 켜고 끈다. 사용자가 시킨 것은 다시 묻지 않고 바꾸고, 시키지 않은 것은 바꾸지 않는다.";
 
     internal static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };   // 한글을 \u로 쓰지 않게
 
@@ -59,7 +63,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
     }
 
     [McpServerTool(Name = "list_presets", ReadOnly = true, OpenWorld = false)]
-    [Description("프리셋 목록. copyable이 true인 것(캐릭터가 정해진 프리셋)은 create_preset으로 복사할 수 있고, 그중 editable이 true인 것(애니메이터로 움직임)만 키를 새로 넣거나 고칠 수 있다. space·outfit 등이 \"\"이면 (현재 유지) 또는 원본이다. last_applied는 마지막으로 적용한 프리셋. vishamos_connected가 false면 캐릭터 목록이 없어 만들거나 고칠 수 없으니 사용자에게 Vishamos를 켜 달라고 한다. controller_version과 vishamos_version(모르면 null)은 지금 돌고 있는 버전이다.")]
+    [Description("프리셋 목록. copyable이 true인 것(캐릭터가 정해진 프리셋)은 create_preset으로 복사할 수 있고, 그중 editable이 true인 것(애니메이터로 움직임)만 키를 새로 넣거나 고칠 수 있다. space·outfit 등이 \"\"이면 (현재 유지) 또는 원본이다. last_applied는 마지막으로 적용한 프리셋. vishamos_connected가 false면 캐릭터 목록이 없어 만들거나 고칠 수 없으니 사용자에게 Vishamos를 켜 달라고 한다. controller_version과 vishamos_version(모르면 null)은 지금 돌고 있는 버전이다. favorite은 덱의 ☆가 켜졌는지다.")]
     public Task<string> ListPresets(CancellationToken ct) => OnUi(() => new
     {
         controller_version = ControllerVersion,
@@ -77,6 +81,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
             space_preset_id = p.SpacePresetId,
             outfit = p.Outfit,
             color_preset_id = p.ColorPresetId,
+            favorite = p.Favorite,
         }).ToList(),
     }, ct);
 
@@ -96,7 +101,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
     }, ct);
 
     [McpServerTool(Name = "list_actions", ReadOnly = true, OpenWorld = false)]
-    [Description("캐릭터가 키에 걸 수 있는 동작(layer, state), 무기 조합(weapon, sub_weapon. null은 맨손·없음), 무기 줄에 걸 수 있는 포즈(poses), 무기 기능 번호. create_preset과 update_preset_keys에는 여기 있는 값만 쓸 수 있다.")]
+    [Description("캐릭터가 키에 걸 수 있는 동작(layer, state), 무기 조합(weapon, sub_weapon. null은 맨손·없음), 무기 줄에 걸 수 있는 포즈(poses), 무기 기능 번호. favorite_weapons·favorite_sub_weapons는 덱의 ☆가 켜진 무기 id(\"\"은 맨손·없음). create_preset과 update_preset_keys에는 여기 있는 값만 쓸 수 있다.")]
     public Task<string> ListActions([Description("캐릭터 id(list_presets의 character)")] string character, CancellationToken ct) => OnUi(() =>
     {
         var c = FindCharacter(character);
@@ -106,11 +111,13 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
             weapons = WeaponCombos.Build(c).Select(w => new { weapon = w.Weapon, sub_weapon = w.SubWeapon, name = w.Text }).ToList(),
             poses = c.Poses().ToList(),
             weapon_funcs = Enumerable.Range(1, PresetKey.FuncMax).ToList(),
+            favorite_weapons = WeaponIds(c, sub: false).Where(id => DeckSettings.Has(deck.Weapons, c.Id, id)).ToList(),
+            favorite_sub_weapons = WeaponIds(c, sub: true).Where(id => DeckSettings.Has(deck.SubWeapons, c.Id, id)).ToList(),
         };
     }, ct);
 
     [McpServerTool(Name = "list_spaces", ReadOnly = true, OpenWorld = false)]
-    [Description("공간(space)과 그 공간의 공간 프리셋(space_preset_id, name). 이름은 겹칠 수 있으니 id로 고른다. faces는 배경 면 id(맵은 빈 배열), on_screen은 Vishamos의 지금 공간인지(모르면 null), current_space_preset_id는 그 공간에서 지금 쓰는 것(\"\"은 원본).")]
+    [Description("공간(space)과 그 공간의 공간 프리셋(space_preset_id, name). 이름은 겹칠 수 있으니 id로 고른다. faces는 배경 면 id(맵은 빈 배열), on_screen은 Vishamos의 지금 공간인지(모르면 null), current_space_preset_id는 그 공간에서 지금 쓰는 것(\"\"은 원본). favorite·origin_favorite은 덱의 ☆가 켜졌는지(공간의 favorite은 공간 줄, origin_favorite은 원본).")]
     public Task<string> ListSpaces(CancellationToken ct) => OnUi(() => new
     {
         spaces = Spaces().Select(s => new
@@ -119,12 +126,14 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
             faces = s.Faces ?? [],
             on_screen = vishamos.Config?.Space is { } now ? now == s.Id : (bool?)null,
             current_space_preset_id = vishamos.Book.Current(s.Id)?.Id ?? "",
-            presets = vishamos.Book.PresetsOf(s.Id).Select(p => new { space_preset_id = p.Id, name = p.Name }).ToList(),
+            favorite = deck.Spaces.Contains(s.Id),
+            origin_favorite = deck.SpaceOrigins.Contains(s.Id),
+            presets = vishamos.Book.PresetsOf(s.Id).Select(p => new { space_preset_id = p.Id, name = p.Name, favorite = p.Favorite }).ToList(),
         }).ToList(),
     }, ct);
 
     [McpServerTool(Name = "list_outfits", ReadOnly = true, OpenWorld = false)]
-    [Description("create_preset에서 고를 수 있는 캐릭터의 의상(outfit)과 그 의상의 색 프리셋(color_preset_id, name). 이름은 겹칠 수 있으니 id로 고른다.")]
+    [Description("create_preset에서 고를 수 있는 캐릭터의 의상(outfit)과 그 의상의 색 프리셋(color_preset_id, name). 이름은 겹칠 수 있으니 id로 고른다. favorite은 덱의 ☆가 켜졌는지(의상의 favorite은 원본 줄).")]
     public Task<string> ListOutfits([Description("캐릭터 id(list_presets의 character)")] string character, CancellationToken ct) => OnUi(() =>
     {
         var c = FindCharacter(character);
@@ -133,8 +142,9 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
             outfits = c.Outfits.Select(outfit => new
             {
                 outfit,
+                favorite = DeckSettings.Has(deck.Outfits, c.Id, outfit),
                 color_presets = vishamos.ColorPresets.Where(p => p.Character == c.Id && p.Outfit == outfit)
-                    .Select(p => new { color_preset_id = p.Id, name = p.Name }).ToList(),
+                    .Select(p => new { color_preset_id = p.Id, name = p.Name, favorite = p.Favorite }).ToList(),
             }).ToList(),
         };
     }, ct);
@@ -192,6 +202,91 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         log($"프리셋 키를 고침: {p.Name}");
         return new { updated = p.Name, key_count = built.Count, kept_user_only = built.Count(KeyLine.IsUserOnly), last_applied = p == lastApplied() };
     }, ct);
+
+    [McpServerTool(Name = "set_favorite", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("덱의 ☆(즐겨찾기)를 켜거나 끈다. 바로 저장되고 덱에 반영되며 송출 중에도 된다. 사용자가 시킨 것은 다시 묻지 않고 바꾸고, 시키지 않은 것은 바꾸지 않는다. "
+        + "kind와 id: preset(프리셋 이름), space(공간 id, 공간 줄), space_origin(공간 id, 원본), space_preset(space_preset_id), outfit(의상 id, 원본 줄), color_preset(color_preset_id), "
+        + "weapon·sub_weapon(무기 id, \"\"은 맨손·없음). OBS 장면은 바꿀 수 없다. 지금 값은 목록 도구의 favorite으로 확인한다. changed가 false면 이미 그 값이었다.")]
+    public Task<string> SetFavorite([Description("preset, space, space_origin, space_preset, outfit, color_preset, weapon, sub_weapon")] string kind,
+        [Description("kind에 맞는 이름이나 id")] string id,
+        [Description("true면 켜고 false면 끈다")] bool on,
+        [Description("캐릭터 id. outfit·weapon·sub_weapon에만 넣고 꼭 넣는다")] string? character = null,
+        CancellationToken ct = default) => OnUi(() =>
+    {
+        var (label, current, set) = FavoriteTarget(kind, id ?? "", character ?? "");
+        var changed = current != on;
+        if (changed)
+        {
+            set(on);
+            if (!saveFavorite())
+            {
+                set(current);
+                throw new McpException("설정 파일에 저장하지 못해 바꾸지 않았습니다");
+            }
+            log($"즐겨찾기 {(on ? "켬" : "끔")}: {label}");
+        }
+        return new { kind, id = id ?? "", favorite = on, changed };
+    }, ct);
+
+    /// <summary>바꿀 ☆를 찾는다(명세 15 §5.4a·§5.4c). 로그에 쓸 종류와 이름, 지금 값, 값을 바꾸는 동작</summary>
+    (string Label, bool On, Action<bool> Set) FavoriteTarget(string kind, string id, string character)
+    {
+        if (kind is "outfit" or "weapon" or "sub_weapon")
+        {
+            if (character == "") throw new McpException($"{kind}에는 character가 필요합니다");
+        }
+        else if (kind is "preset" or "space" or "space_origin" or "space_preset" or "color_preset")
+        {
+            if (character != "") throw new McpException($"{kind}에는 character를 넣지 않습니다");
+        }
+        else throw new McpException("모르는 kind입니다");
+
+        switch (kind)
+        {
+            case "preset":
+                RejectWhileEditing();
+                var preset = Find(id);
+                return ($"프리셋 {preset.Name}", preset.Favorite, on => preset.Favorite = on);
+            case "space":
+            case "space_origin":
+                RejectWhileSpaceDialog();
+                if (!Spaces().Any(s => s.Id == id)) throw new McpException("그 공간이 Vishamos 목록에 없습니다");
+                return kind == "space" ? InList($"공간 {id}", deck.Spaces, id) : InList($"공간 원본 {id}", deck.SpaceOrigins, id);
+            case "space_preset":
+                RejectWhileSpaceDialog();
+                var space = vishamos.Book.Find(id) ?? throw new McpException("그 id의 공간 프리셋이 없습니다");
+                return ($"공간 프리셋 {space.Space} › {space.Name}", space.Favorite, on => space.Favorite = on);
+            case "color_preset":
+                if (vishamos.ColorEditorOpen) throw new McpException("컨트롤러에서 색 프리셋 편집 창이 열려 있습니다. 사용자가 창을 닫은 뒤 다시 하세요");
+                var color = vishamos.ColorPresets.FirstOrDefault(p => p.Id == id) ?? throw new McpException("그 id의 색 프리셋이 없습니다");
+                return ($"색 프리셋 {color.Name}", color.Favorite, on => color.Favorite = on);
+            case "outfit":
+                var owner = FindCharacter(character);
+                if (!owner.Outfits.Contains(id)) throw new McpException("그 의상이 캐릭터의 의상 목록에 없습니다");
+                return InMap($"의상 {id} ({owner.Id})", deck.Outfits, owner.Id, id);
+            default:
+                var c = FindCharacter(character);
+                var sub = kind == "sub_weapon";
+                if (!WeaponIds(c, sub).Contains(id)) throw new McpException("그 무기가 캐릭터의 무기 목록에 없습니다");
+                var name = id != "" ? id : sub ? "없음" : "맨손";
+                return InMap($"{(sub ? "보조무기" : "주무기")} {name} ({c.Id})", sub ? deck.SubWeapons : deck.Weapons, c.Id, id);
+        }
+
+        static (string, bool, Action<bool>) InList(string label, List<string> list, string id) =>
+            (label, list.Contains(id), on => { if (on != list.Contains(id)) DeckSettings.Toggle(list, id); });
+
+        static (string, bool, Action<bool>) InMap(string label, Dictionary<string, List<string>> map, string key, string id) =>
+            (label, DeckSettings.Has(map, key, id), on => { if (on != DeckSettings.Has(map, key, id)) DeckSettings.Toggle(map, key, id); });
+    }
+
+    /// <summary>☆를 둘 수 있는 무기 id. 캐릭터 탭의 줄과 같고 ""은 맨손·없음</summary>
+    static IEnumerable<string> WeaponIds(VishamosCharacter c, bool sub) =>
+        (sub ? WeaponCombos.SubSets(c) : WeaponCombos.MainSets(c)).Select(s => s.Weapon).OfType<string>().Prepend("").Distinct();
+
+    void RejectWhileSpaceDialog()
+    {
+        if (spaceDialogOpen()) throw new McpException("컨트롤러에서 공간 설정 창이나 위치 창이 열려 있습니다. 사용자가 창을 닫은 뒤 다시 하세요");
+    }
 
     /// <summary>키를 새로 넣거나 고칠 수 있는 프리셋:캐릭터가 있고 쓰는 움직임이 애니메이터(명세 15 §4.2)</summary>
     bool IsTarget(PresetSetting p) => !string.IsNullOrEmpty(p.Character) && vishamos.EffectiveMotion(p) == VishamosMotion.Animator;

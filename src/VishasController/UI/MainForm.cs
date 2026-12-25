@@ -223,6 +223,15 @@ public sealed class MainForm : Form
         _deck.SetDeck(deck);
     }
 
+    /// <summary>탭 밖(MCP)에서 즐겨찾기를 바꿨을 때 각 탭과 덱의 ☆를 맞춘다(명세 15 §5.4). 프리셋 줄은 SetPresets가 맞춘다</summary>
+    public void RefreshFavorites()
+    {
+        _vishamos.Character.RefreshStars();
+        _vishamos.Outfit.RefreshStars();
+        _vishamos.Space.RefreshStars();
+        _deck.Redraw();
+    }
+
     void OnFavoriteChanged()
     {
         FavoritesChanged?.Invoke();

@@ -205,7 +205,7 @@ public sealed class TrayContext : ApplicationContext
         Action<string, LogLevel> mcpLog = (text, level) => _ui.Post(_ => { if (!_exiting) _mainForm.AddLog(Module.Mcp, text, level); }, null);   // 웹 서버 스레드에서 불린다
         _mcp = new McpHost(
             new PresetTools(_ui, _settings.Presets, _vishamos, () => _lastAppliedPreset, () => _presetEditing > 0,
-                SavePresetKeys, AddPreset, text => _mainForm.AddLog(Module.Mcp, text)),
+                SavePresetKeys, AddPreset, _settings.Deck, () => _mainForm.SpaceDialogOpen, SaveFavorite, text => _mainForm.AddLog(Module.Mcp, text)),
             new SpaceTools(_ui, _vishamos, _obs, () => _mainForm.SpaceDialogOpen, SaveSpacePresets, text => _mainForm.AddLog(Module.Mcp, text)),
             new ScreenshotTools(_ui, _obs, _settings.Presets, () => _settings.Obs.ScreenshotFolder, mcpLog),
             mcpLog);
@@ -363,6 +363,20 @@ public sealed class TrayContext : ApplicationContext
             return false;
         }
         UpdatePresetViews();
+        return true;
+    }
+
+    /// <summary>MCP로 바꾼 즐겨찾기를 저장하고 덱과 탭의 ☆를 맞춘다. 실패는 창을 띄우지 않고 로그에 남긴다(명세 15 §5.4)</summary>
+    bool SaveFavorite()
+    {
+        try { _settings.Save(); }
+        catch (Exception ex)
+        {
+            _mainForm.AddLog(Module.Mcp, $"즐겨찾기를 저장하지 못함 ({ex.GetType().Name})", LogLevel.Warn);   // 경로가 섞일 수 있어 예외 종류만
+            return false;
+        }
+        UpdatePresetViews();
+        _mainForm.RefreshFavorites();
         return true;
     }
 

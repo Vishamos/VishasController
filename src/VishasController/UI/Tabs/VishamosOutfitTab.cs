@@ -74,6 +74,13 @@ public sealed class VishamosOutfitTab : UserControl
     /// <summary>☆가 고칠 즐겨찾기(설정 객체)를 정한다(명세 16 §3.5)</summary>
     public void SetDeck(DeckSettings deck) => _deck = deck;
 
+    /// <summary>탭 밖(MCP)에서 즐겨찾기를 바꿨을 때. 목록 요약에는 ☆가 없어 요약을 버리고 다시 그린다</summary>
+    public void RefreshStars()
+    {
+        _listKey = null;
+        UpdateView();
+    }
+
     /// <summary>서버가 알려 준 11의 연결 상태. 연결이 없다가 생기면 보이는 동안 다시 읽고, 없어지면 받은 답을 잊는다</summary>
     public void SetLink(VishamosLink link)
     {

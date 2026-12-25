@@ -100,11 +100,17 @@ public sealed class VishamosControl : IModuleControl
         var eyes = Characters?.FirstOrDefault(c => c.Id == work.Character)?.Eyes ?? [];
         _colorSendFailLogged = false;
         using var form = new ColorPresetEditForm(work, isNew, eyes, ColorItemsOf(work), live ? p => _ = SendColorsAsync(p) : null);
-        var result = form.ShowDialog(_mainForm);
+        DialogResult result;
+        ColorEditorOpen = true;
+        try { result = form.ShowDialog(_mainForm); }
+        finally { ColorEditorOpen = false; }
         if (result == DialogResult.OK && form.Result is { } saved) SaveColorPreset(saved);
         else if (result == DialogResult.Abort) DeleteColorPreset(work.Id);
         else if (result == DialogResult.Cancel && live && form.PreviewSent) _ = SendColorsAsync(original);   // §2.2 취소
     }
+
+    /// <summary>색 프리셋 편집 창이 열려 있는지(명세 15 §5.4c)</summary>
+    public bool ColorEditorOpen { get; private set; }
 
     static ColorPreset CloneColorPreset(ColorPreset p) => new()
     {

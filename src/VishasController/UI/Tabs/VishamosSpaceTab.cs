@@ -96,6 +96,13 @@ public sealed class VishamosSpaceTab : UserControl
     /// <summary>☆가 고칠 즐겨찾기(설정 객체)를 정한다(명세 16 §3.5)</summary>
     public void SetDeck(DeckSettings deck) => _deck = deck;
 
+    /// <summary>탭 밖(MCP)에서 즐겨찾기를 바꿨을 때. 목록 요약에는 ☆가 없어 요약을 버리고 다시 그린다</summary>
+    public void RefreshStars()
+    {
+        _listKey = null;
+        UpdateView();
+    }
+
     /// <summary>공간 프리셋 목록(§5). 줄에 지금 쓰는 프리셋 이름을 붙이고 공간 설정 팝업이 쓴다</summary>
     public void SetBook(SpacePresetBook book) => _book = book;
 
