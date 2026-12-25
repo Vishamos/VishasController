@@ -739,10 +739,7 @@ public sealed class TrayContext : ApplicationContext
         return names;
     }
 
-    /// <summary>키만 바꿔 저장한다(MCP). 저장된 상태는 그대로 둔다</summary>
-    bool SavePresetKeys(PresetSetting preset, List<PresetKey> keys) => SavePresetKeys(preset, keys, preset.States);
-
-    /// <summary>키 편집 창의 저장. 파일 저장에 실패하면 프리셋을 되돌리고 false(명세 11 §2.12). 마지막으로 적용한 프리셋이면 선택 값도 바꾸고 키를 바로 보낸다(명세 10 §2.4c)</summary>
+    /// <summary>키 편집 창과 MCP의 저장. 파일 저장에 실패하면 프리셋을 되돌리고 false(명세 11 §2.12). 마지막으로 적용한 프리셋이면 선택 값도 바꾸고 키를 바로 보낸다(명세 10 §2.4c)</summary>
     bool SavePresetKeys(PresetSetting preset, List<PresetKey> keys, List<PresetState>? states)
     {
         var (old, oldStates) = (preset.Keys, preset.States);

@@ -17,7 +17,7 @@ namespace VishasController.Mcp;
 /// <param name="vishamos">캐릭터 목록과 쓰는 움직임</param>
 /// <param name="lastApplied">마지막으로 적용한 프리셋</param>
 /// <param name="editing">프리셋·키 편집 창이 열려 있는지(§4.9)</param>
-/// <param name="saveKeys">키 편집 창과 같은 저장. 실패하면 되돌리고 false</param>
+/// <param name="saveKeys">키 편집 창과 같은 저장(공통 키와 상태). 실패하면 되돌리고 false</param>
 /// <param name="addPreset">프리셋을 목록 끝에 더해 저장. 실패하면 되돌리고 false</param>
 /// <param name="deck">설정의 덱 즐겨찾기 객체 그대로</param>
 /// <param name="spaceDialogOpen">공간 설정 창이나 위치 창이 열려 있는지</param>
@@ -25,7 +25,7 @@ namespace VishasController.Mcp;
 /// <param name="log">로그 탭에 한 줄</param>
 [McpServerToolType]
 public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> presets, VishamosControl vishamos,
-    Func<PresetSetting?> lastApplied, Func<bool> editing, Func<PresetSetting, List<PresetKey>, bool> saveKeys,
+    Func<PresetSetting?> lastApplied, Func<bool> editing, Func<PresetSetting, List<PresetKey>, List<PresetState>?, bool> saveKeys,
     Func<PresetSetting, bool> addPreset, DeckSettings deck, Func<bool> spaceDialogOpen, Func<bool> saveFavorite, Action<string> log)
 {
     const int MaxKeys = 200;
@@ -35,6 +35,9 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
     const string KeysRule = "keys에는 이동을 포함한 전체 표를 넣는다. 화면 감지(F13∼F24)·손동작 줄(user_only)은 넣지 않는다. 사용자가 직접 넣는 줄이고, 저장된 것은 그대로 남는다. 한 줄이라도 틀리면 아무것도 저장하지 않고 줄 번호와 이유를 답한다. "
         + "동작 줄의 weapon_only는 무기를 모드로 써서 모드마다 같은 버튼에 다른 동작을 걸 때 쓴다. 같은 입력이면 줄 순서와 관계없이 조건 있는 줄이 항상 줄을 이긴다. "
         + "무기 줄의 pose(list_actions의 poses)는 그 무기를 든 동안의 팔 포즈다. 생략하면 주무기의 기본 포즈, no_pose: true면 포즈 없음이다. 고칠 때는 get_preset이 준 pose·no_pose를 그대로 넣어야 남는다. ";
+    const string StatesRule = "states는 상태(게임 중 바뀌는 모드: 키를 누르면 무기·포즈·잠금·키가 바뀜) 목록이고 애니메이터 프리셋에만 넣는다. 생략하면 지금 상태를 그대로 두고, 넣으면 목록 전체가 바뀐다(빈 목록이면 모두 없앰). "
+        + "고칠 때는 get_preset이 준 states 전체를 바탕으로 하고 user_only 줄만 뺀다. 첫 항목의 이름은 \"기본\"이고, 상태를 쓰면 \"기본\"을 포함한 모든 상태에 들어가는 키(enter)가 있어야 하며 상태끼리 겹칠 수 없다. "
+        + "화면 감지로 들어가는 키(enter_detect)와 감지 줄은 이름이 같은 상태에 저장된 것이 그대로 남는다. 감지 키·줄이 있는 상태를 빼거나 이름을 바꾸면 거부되니 사용자에게 편집 창에서 하라고 한다. ";
 
     /// <summary>서버 전체 안내(MCP instructions)</summary>
     public const string Instructions =
@@ -48,6 +51,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         + "(4) 끝나면 새 배경을 그대로 둘지 전에 쓰던 것으로 되돌릴지 묻는다. (5) 송출 중에는 새로 배치하지 않는다. 꼭 필요하면 저장만 하고 \"화면 확인 안 됨\"이라고 알린다. "
         + "송출 중 공간 적용은 거부되며 사용자가 한다. 사용자가 지금 방송에 나가는 것을 고치라고 했을 때만 update_space_preset에 live: true를 넣는다. "
         + "지금 방송 화면은 take_screenshot으로 본다. 파일로 남기라고 할 때만 save를 true로 한다. "
+        + "상태(기본, 자세마다 다른 키·무기·잠금)가 필요한 게임은 create_preset·update_preset_keys의 states로 넣고, 키 표를 보일 때 상태도 함께 보인다. "
         + "덱의 ☆(즐겨찾기)는 set_favorite로 켜고 끈다. 사용자가 시킨 것은 다시 묻지 않고 바꾸고, 시키지 않은 것은 바꾸지 않는다.";
 
     internal static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };   // 한글을 \u로 쓰지 않게
@@ -86,7 +90,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
     }, ct);
 
     [McpServerTool(Name = "get_preset", ReadOnly = true, OpenWorld = false)]
-    [Description("프리셋 하나의 키 표 전체. user_only가 true인 줄(화면 감지·손동작)은 사용자만 고친다. not_in_list가 true인 줄은 지금 캐릭터 목록에 없는 동작·무기·포즈라 그대로 다시 저장할 수 없다.")]
+    [Description("프리셋 하나의 키 표 전체(keys는 모든 상태에 공통인 표)와 상태 목록(states. 없으면 빈 목록, 첫 항목이 \"기본\"). weapon이 없고 bare_hands도 없는 상태는 무기를 바꾸지 않고, pose·no_pose가 없으면 포즈를 정하지 않은 것이다. enter_detect(화면 감지로 들어가는 키)는 읽기 전용이다. user_only가 true인 줄(화면 감지·손동작)은 사용자만 고친다. not_in_list가 true인 줄은 지금 캐릭터 목록에 없는 동작·무기·포즈라 그대로 다시 저장할 수 없다.")]
     public Task<string> GetPreset([Description("프리셋 이름(list_presets의 name)")] string name, CancellationToken ct) => OnUi(() =>
     {
         var p = Find(name);
@@ -97,6 +101,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
             character = p.Character,
             motion = vishamos.EffectiveMotion(p),
             keys = p.KeysOrDefault().Select(k => KeyLine.ToJson(k, character)).ToList(),
+            states = (p.States ?? []).Select(s => StateLine.ToJson(s, character)).ToList(),
         };
     }, ct);
 
@@ -151,8 +156,8 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
 
     [McpServerTool(Name = "create_preset", Destructive = false, OpenWorld = false)]
     [Description("있는 프리셋(source)을 복사해 새 프리셋을 만든다. 키 표를 새로 넣거나(keys) 그대로 두고, 공간과 의상을 고를 수 있다. 사용자가 특정 프리셋을 고치라고 하지 않았으면 항상 이 도구로 새로 만든다. "
-        + "부르기 전에 반드시 바꿀 내용(원본, 새 이름, 공간, 의상, 키)을 채팅에 보여 주고 사용자의 답을 받는다. keys를 넣을 때는 키 표 전체를 보여 준다. "
-        + KeysRule + "keys는 애니메이터 프리셋에만 넣을 수 있고, 생략하면 원본의 키 표를 그대로 복사한다(트래킹 프리셋은 생략해야 함). "
+        + "부르기 전에 반드시 바꿀 내용(원본, 새 이름, 공간, 의상, 키)을 채팅에 보여 주고 사용자의 답을 받는다. keys를 넣을 때는 키 표 전체를, states를 넣을 때는 상태 목록을 보여 준다. "
+        + KeysRule + StatesRule + "keys는 애니메이터 프리셋에만 넣을 수 있고, 생략하면 원본의 키 표를 그대로 복사한다(트래킹 프리셋은 생략해야 함). "
         + "캐릭터·무기·장면은 원본 그대로고, 공간·의상도 생략하면 원본 그대로다. 만들어도 적용되지 않으며, 적용은 사용자가 컨트롤러의 프리셋 탭에서 한다.")]
     public Task<string> CreatePreset([Description("복사할 원본 프리셋 이름(copyable이 true인 것)")] string source,
         [Description("새 프리셋 이름. 이미 있는 이름은 쓸 수 없다")] string name,
@@ -161,6 +166,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         [Description("공간 프리셋 id(list_spaces). space와 함께만 넣는다. space만 넣으면 그 공간의 원본")] string? space_preset_id = null,
         [Description("의상 id(list_outfits의 outfit). 생략하면 원본 그대로, \"\"이면 (현재 유지: 적용해도 의상을 바꾸지 않음)")] string? outfit = null,
         [Description("색 프리셋 id(list_outfits). outfit과 함께만 넣는다. outfit만 넣으면 그 의상의 원래 색")] string? color_preset_id = null,
+        [Description("상태 목록 전체. 생략하면 원본 그대로")] StateLine?[]? states = null,
         CancellationToken ct = default) => OnUi(() =>
     {
         RejectWhileEditing();
@@ -173,6 +179,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         var character = FindCharacter(from.Character);
         var copy = from.CopyAs(newName);
         if (keys != null) copy.Keys = BuildKeys(from, keys);
+        if (states != null) copy.States = BuildStates(from, states);
         ChooseSpace(copy, space, space_preset_id ?? "");
         ChooseOutfit(copy, character, outfit, color_preset_id ?? "");
         if (!addPreset(copy)) throw new McpException("설정 파일에 저장하지 못해 만들지 않았습니다");
@@ -190,15 +197,18 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
     }, ct);
 
     [McpServerTool(Name = "update_preset_keys", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("있는 프리셋의 키 표를 바꾼다. 사용자가 그 프리셋을 고치라고 분명히 말했을 때만 쓴다. 아니면 create_preset으로 새로 만든다. "
-        + ConfirmRule + KeysRule + "마지막으로 적용한 프리셋(last_applied)이면 키가 바로 방송 캐릭터에 반영된다.")]
+    [Description("있는 프리셋의 키 표와 상태를 바꾼다. 사용자가 그 프리셋을 고치라고 분명히 말했을 때만 쓴다. 아니면 create_preset으로 새로 만든다. "
+        + ConfirmRule + KeysRule + StatesRule + "states를 넣을 때만 keys를 생략할 수 있다(공통 표 유지). 마지막으로 적용한 프리셋(last_applied)이면 키가 바로 방송 캐릭터에 반영된다.")]
     public Task<string> UpdatePresetKeys([Description("고칠 프리셋 이름(editable이 true인 것)")] string name,
-        [Description("새 키 표 전체. 넣지 않은 줄은 지워진다")] KeyLine[] keys, CancellationToken ct) => OnUi(() =>
+        [Description("새 공통 키 표 전체. 넣지 않은 줄은 지워진다. states를 넣을 때만 생략할 수 있다(지금 표 유지)")] KeyLine[]? keys = null,
+        [Description("새 상태 목록 전체. 생략하면 지금 상태 그대로")] StateLine?[]? states = null,
+        CancellationToken ct = default) => OnUi(() =>
     {
         RejectWhileEditing();
         var p = Find(name);
-        var built = BuildKeys(p, keys);
-        if (!saveKeys(p, built)) throw new McpException("설정 파일에 저장하지 못해 바꾸지 않았습니다");
+        var built = keys == null && states != null ? p.KeysOrDefault() : BuildKeys(p, keys);
+        var builtStates = states == null ? p.States : BuildStates(p, states);
+        if (!saveKeys(p, built, builtStates)) throw new McpException("설정 파일에 저장하지 못해 바꾸지 않았습니다");
         log($"프리셋 키를 고침: {p.Name}");
         return new { updated = p.Name, key_count = built.Count, kept_user_only = built.Count(KeyLine.IsUserOnly), last_applied = p == lastApplied() };
     }, ct);
@@ -365,6 +375,35 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         if (problems.Count > 0) throw new McpException("저장하지 않았습니다.\n" + string.Join("\n", problems));
         result.AddRange(preset.KeysOrDefault().Where(KeyLine.IsUserOnly).Select(k => k.Clone()));
         return result;
+    }
+
+    /// <summary>받은 상태 목록을 검사해 저장할 값을 만든다(명세 15 §4.13∼§4.15). 이름이 같은 상태의 감지 키·감지 줄은 남긴다</summary>
+    List<PresetState>? BuildStates(PresetSetting preset, StateLine?[] lines)
+    {
+        if (string.IsNullOrEmpty(preset.Character)) throw new McpException("캐릭터가 정해지지 않은 프리셋은 쓸 수 없습니다");
+        var character = FindCharacter(preset.Character);
+        if (!IsTarget(preset)) throw new McpException("states는 애니메이터로 움직이는 프리셋에만 쓸 수 있습니다(이 프리셋은 트래킹)");
+        if (lines.Length > PresetState.MaxStates) throw new McpException($"상태는 \"기본\"을 포함해 {PresetState.MaxStates}개까지입니다");
+
+        var old = preset.States ?? [];
+        var result = new List<PresetState>();
+        var problems = new List<string>();
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (lines[i] is not { } line) { problems.Add($"{i + 1}번째 상태: 빈 항목입니다"); continue; }
+            var stored = old.FirstOrDefault(o => o.Name == line.Name?.Trim());
+            result.Add(line.ToState(character, stored, i, problems));
+        }
+        if (lines.Length > 0 && lines[0]?.Name?.Trim() != PresetState.DefaultName) problems.Add($"첫 상태의 이름은 \"{PresetState.DefaultName}\"이어야 합니다");
+        foreach (var o in old)
+            if ((o.Enter.Any(e => e.Input == PresetKey.InputKey && e.Code is >= PresetKey.DetectFirst and <= PresetKey.DetectLast) || o.Keys.Any(KeyLine.IsUserOnly))
+                && !result.Any(s => s.Name == o.Name))
+                problems.Add($"'{o.Name}' 상태: 화면 감지 키나 감지 줄이 있어 빼거나 이름을 바꿀 수 없습니다. 사용자가 컨트롤러의 편집 창에서 하세요");
+        if (problems.Count == 0)
+            for (var i = 0; i < result.Count; i++)
+                if (PresetState.Problem(result, i) is { } problem) problems.Add(problem);
+        if (problems.Count > 0) throw new McpException("저장하지 않았습니다.\n" + string.Join("\n", problems));
+        return PresetState.ToStored(result);
     }
 
     /// <summary>UI 스레드에서 실행하고 결과를 JSON 글자로 돌려준다. 기다리는 동안 요청이 취소되면 실행하지 않는다</summary>

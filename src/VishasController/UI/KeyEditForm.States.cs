@@ -21,8 +21,7 @@ public sealed partial class KeyEditForm
     List<PresetState>? _keptStates;   // 트래킹에서는 탭이 없어 저장된 상태를 그대로 둔다(§2.35h)
 
     /// <summary>상태의 무기·포즈를 키 줄 모양으로. 무기·포즈 목록 만들기에 같이 쓴다</summary>
-    static PresetKey StateWeaponKey(PresetState s) =>
-        new() { Do = PresetKey.DoWeapon, Weapon = s.Weapon, SubWeapon = s.SubWeapon, PoseSet = s.PoseSet, Pose = s.Pose };
+    static PresetKey StateWeaponKey(PresetState s) => s.WeaponKey();
 
     void BuildTabs(List<PresetKey> common, List<PresetState> states)
     {
@@ -103,7 +102,7 @@ public sealed partial class KeyEditForm
     {
         if (_tracking) return _keptStates;
         var states = _tabs.Skip(1).Select(t => t.Values!.ToState(KeysOf(t))).ToList();
-        return states is [{ HasValues: false, Enter.Count: 0 }] ? null : states;
+        return PresetState.ToStored(states);
     }
 
     /// <summary>저장 전 검사(§2.11, §2.35f). 문제가 있으면 그 탭을 열고 알린 뒤 false</summary>
@@ -113,7 +112,7 @@ public sealed partial class KeyEditForm
         for (var t = 0; t < _tabs.Count; t++)
         {
             var tab = _tabs[t];
-            if (tab.Values != null && StateProblem(states, t - 1) is { } stateProblem)
+            if (tab.Values != null && PresetState.Problem(states, t - 1) is { } stateProblem)
             {
                 ShowTab(tab);
                 ShowMessage(stateProblem, error: true);
@@ -131,22 +130,6 @@ public sealed partial class KeyEditForm
             }
         }
         return true;
-    }
-
-    string? StateProblem(List<PresetState> states, int i)
-    {
-        var s = states[i];
-        var before = states.Take(i).ToList();
-        if (s.Name == "") return $"{i + 1}번째 상태: 이름을 넣으세요";
-        if (s.Name.Length > PresetState.MaxName) return $"{s.Name[..20]}…: 이름은 {PresetState.MaxName}자까지입니다";
-        if (s.Name == PresetState.CommonName || before.Any(o => o.Name == s.Name)) return $"{s.Name}: 이름이 다른 상태와 겹칩니다";
-        if (PresetState.InUse(states) && s.Enter.Count == 0) return i == 0 ? "기본으로 돌아올 키를 넣으세요" : $"{s.Name}: 들어가는 키를 넣으세요";
-        if (s.Enter.Count > PresetState.MaxEnter) return $"{s.Name}: 들어가는 키는 {PresetState.MaxEnter}개까지입니다";
-        if (before.FirstOrDefault(o => o.Enter.Any(a => s.Enter.Any(a.Same))) is { } other) return $"{s.Name}: '{other.Name}' 상태와 들어가는 키가 겹칩니다";
-        if (i >= PresetState.MaxStates) return $"{s.Name}: 상태는 \"기본\"을 포함해 {PresetState.MaxStates}개까지입니다";
-        if (s.Keys.Count(k => k.Do == PresetKey.DoAction) > PresetState.MaxLines) return $"{s.Name}: 동작 줄은 {PresetState.MaxLines}개까지입니다";
-        if (s.Keys.Count(k => k.Do == PresetKey.DoWeaponFunc) > PresetState.MaxLines) return $"{s.Name}: 무기 기능 줄은 {PresetState.MaxLines}개까지입니다";
-        return null;
     }
 
     /// <summary>상태 탭의 값 칸(§2.35d): 이름, 들어가는 키, 주무기·보조무기, 포즈, 잠금</summary>

@@ -120,7 +120,8 @@ public sealed class KeyLine
         return problem == "" ? k : null;
     }
 
-    string? ReadInput(PresetKey k)
+    /// <summary>input 검사. 상태의 들어가는 키(StateLine)도 같이 쓴다</summary>
+    internal string? ReadInput(PresetKey k)
     {
         var name = Input?.Trim() ?? "";
         if (name == "") return "input이 비었습니다";

@@ -36,6 +36,31 @@ public sealed class PresetState
     /// <summary>상태를 쓰는 프리셋인지. 아니면("기본"만 있고 비어 있음) 빈 states를 보낸다(§2.35a)</summary>
     public static bool InUse(IReadOnlyList<PresetState>? states) => states is { Count: > 0 } && (states.Count > 1 || states[0].HasValues);
 
+    /// <summary>상태의 무기·포즈를 키 줄 모양으로. 편집 창의 목록 만들기에 쓴다</summary>
+    public PresetKey WeaponKey() =>
+        new() { Do = PresetKey.DoWeapon, Weapon = Weapon, SubWeapon = SubWeapon, PoseSet = PoseSet, Pose = Pose };
+
+    /// <summary>저장 전 검사(명세 11 §2.35a, §2.35f): states의 i번째에 문제가 있으면 안내, 없으면 null. 편집 창과 MCP가 같이 쓴다</summary>
+    public static string? Problem(IReadOnlyList<PresetState> states, int i)
+    {
+        var s = states[i];
+        var before = states.Take(i).ToList();
+        if (s.Name == "") return $"{i + 1}번째 상태: 이름을 넣으세요";
+        if (s.Name.Length > MaxName) return $"{s.Name[..20]}…: 이름은 {MaxName}자까지입니다";
+        if (s.Name == CommonName || before.Any(o => o.Name == s.Name)) return $"{s.Name}: 이름이 다른 상태와 겹칩니다";
+        if (InUse(states) && s.Enter.Count == 0) return i == 0 ? "기본으로 돌아올 키를 넣으세요" : $"{s.Name}: 들어가는 키를 넣으세요";
+        if (s.Enter.Count > MaxEnter) return $"{s.Name}: 들어가는 키는 {MaxEnter}개까지입니다";
+        if (before.FirstOrDefault(o => o.Enter.Any(a => s.Enter.Any(a.Same))) is { } other) return $"{s.Name}: '{other.Name}' 상태와 들어가는 키가 겹칩니다";
+        if (i >= MaxStates) return $"{s.Name}: 상태는 \"기본\"을 포함해 {MaxStates}개까지입니다";
+        if (s.Keys.Count(k => k.Do == PresetKey.DoAction) > MaxLines) return $"{s.Name}: 동작 줄은 {MaxLines}개까지입니다";
+        if (s.Keys.Count(k => k.Do == PresetKey.DoWeaponFunc) > MaxLines) return $"{s.Name}: 무기 기능 줄은 {MaxLines}개까지입니다";
+        return null;
+    }
+
+    /// <summary>저장할 값: 비어 있는 "기본" 하나뿐이면(또는 목록이 비었으면) null</summary>
+    public static List<PresetState>? ToStored(List<PresetState> states) =>
+        states is [] or [{ HasValues: false, Enter.Count: 0 }] ? null : states;
+
     public PresetState Clone()
     {
         var copy = (PresetState)MemberwiseClone();
