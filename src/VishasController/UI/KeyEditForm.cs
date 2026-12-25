@@ -11,8 +11,8 @@ namespace VishasController.UI;
 public sealed partial class KeyEditForm : Form
 {
     const int NoCode = -1;   // 아직 키를 받지 않은 줄
-    static readonly int[] Widths = [131, 130, 76, 230, 110, 116];
-    static readonly string[] Heads = ["입력", "키", "할 일", "내용", "방식 / 포즈", "무기 조건"];
+    static readonly int[] Widths = [20, 131, 130, 76, 230, 110, 116];
+    static readonly string[] Heads = ["", "입력", "키", "할 일", "내용", "방식 / 포즈", "무기 조건"];
     static readonly string[] DoNames = ["이동", "동작", "무기", "무기 기능"];
     static readonly string[] DoValues = [PresetKey.DoMove, PresetKey.DoAction, PresetKey.DoWeapon, PresetKey.DoWeaponFunc];
     static readonly string[] ShapeNames = ["주먹", "손 펴기", "검지 펴기"];
@@ -91,7 +91,7 @@ public sealed partial class KeyEditForm : Form
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Font;
         ShowInTaskbar = false;
-        ClientSize = new Size(875, _tracking ? 400 : 540);
+        ClientSize = new Size(899, _tracking ? 400 : 540);
 
         var head = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = Widths.Length, Padding = new Padding(3, 3, 0, 0) };
         for (var i = 0; i < Widths.Length; i++)
@@ -109,14 +109,7 @@ public sealed partial class KeyEditForm : Form
             _list.ScrollControlIntoView(row);
         };
         var remove = new Button { Text = "−", AutoSize = true };
-        remove.Click += (_, _) =>
-        {
-            if (_selected == null) return;
-            var row = _selected;
-            _selected = null;
-            _list.Controls.Remove(row);
-            row.Dispose();
-        };
+        remove.Click += (_, _) => RemoveSelected();
         // WrapContents를 끄지 않으면 AutoSize 열에서 버튼이 두 줄로 나뉜다
         var tools = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
         tools.Controls.Add(add);
@@ -143,6 +136,7 @@ public sealed partial class KeyEditForm : Form
         Controls.Add(_strip);
         Controls.Add(bottom);
         CancelButton = cancel;
+        InitDrag();
 
         _initialJson = Serialize();
         if (!_hasInfo) ShowMessage("Vishamos를 켜면 동작·무기 목록이 보입니다", error: false);
@@ -150,6 +144,7 @@ public sealed partial class KeyEditForm : Form
         Hook(this);   // 다른 곳(머리줄·빈 곳 포함)을 누르면 키 받기를 취소한다(§2.7)
         FormClosing += (_, e) =>
         {
+            CancelDrag();
             EndCapture();
             if (_saved || Serialize() == _initialJson) return;
             if (MessageBox.Show(this, "저장하지 않고 닫을까요?", "키 편집", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
@@ -284,7 +279,21 @@ public sealed partial class KeyEditForm : Form
     /// <summary>받기 상태에서는 Tab·Enter·Esc·Shift도 창 단축키로 쓰지 않고 키로 받는다(§2.7)</summary>
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (_onKey is not { } onKey) return base.ProcessCmdKey(ref msg, keyData);
+        if (_onKey is not { } onKey)
+        {
+            // 끄는 중 Esc는 끌기만 취소한다. Delete는 핸들로 골라 핸들에 포커스가 있을 때만(§2.4a)
+            if (_dragging && keyData is Keys.Escape or Keys.Delete)
+            {
+                if (keyData == Keys.Escape) CancelDrag();
+                return true;
+            }
+            if (keyData == Keys.Delete && _selected is { Grip.Focused: true })
+            {
+                RemoveSelected();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
         var code = (int)(keyData & Keys.KeyCode);
         var end = _onEnd;
         _onKey = null;
@@ -316,7 +325,7 @@ public sealed partial class KeyEditForm : Form
 
     // ── 표의 한 줄 ──────────────────────────────────────────
 
-    /// <summary>한 줄: 입력(키·마우스·감지), 키 칸, 할 일, 내용, 방식. 입력 종류에 따라 키 받기 칸·마우스 목록·감지 키 목록 중 하나만 보인다(§2.7)</summary>
+    /// <summary>한 줄: 핸들(§2.4a), 입력(키·마우스·감지), 키 칸, 할 일, 내용, 방식. 입력 종류에 따라 키 받기 칸·마우스 목록·감지 키 목록 중 하나만 보인다(§2.7)</summary>
     sealed class KeyRow : TableLayoutPanel
     {
         readonly KeyEditForm _form;
@@ -340,6 +349,8 @@ public sealed partial class KeyEditForm : Form
         readonly string[] _doValues;   // 이 줄에서 고를 수 있는 할 일. 상태 탭의 줄은 동작·무기 기능만(§2.35e)
         readonly bool _inState;
 
+        public RowGrip Grip { get; }
+
         public KeyRow(KeyEditForm form, PresetKey k, bool inState)
         {
             _form = form;
@@ -350,6 +361,8 @@ public sealed partial class KeyEditForm : Form
             Margin = Padding.Empty;
             Padding = new Padding(1);
             for (var i = 0; i < Widths.Length; i++) ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Widths[i] + 4));
+            Grip = new RowGrip(form, this) { Size = new Size(Widths[0], _input.Height), Margin = new Padding(2) };
+            Controls.Add(Grip);
 
             // 트래킹에서 쓰지 않는 동작·이동 줄은 흐리게(§2.15)
             if (form._tracking && k.Do is not (PresetKey.DoWeapon or PresetKey.DoWeaponFunc))
@@ -361,7 +374,7 @@ public sealed partial class KeyEditForm : Form
                     Dock = DockStyle.Fill, Height = _input.Height + 4, Margin = new Padding(2), TextAlign = ContentAlignment.MiddleLeft,
                 };
                 label.MouseDown += (_, _) => _form.SelectRow(this);   // 삭제하려고 고를 수는 있다
-                SetColumnSpan(label, Widths.Length);
+                SetColumnSpan(label, Widths.Length - 1);
                 Controls.Add(label);
                 return;
             }
