@@ -16,12 +16,31 @@ static class FileLog
     const string Prefix = "controller_";
     const string DateFormat = "yyyy-MM-dd";
 
-    public static readonly string Dir = Path.Combine(AppSettings.DirPath, "logs");
+    static readonly string SettingsLogs = Path.Combine(AppSettings.DirPath, "logs");   // exe 옆에 쓸 수 없을 때, 그리고 예전 위치
+
+    /// <summary>실행한 exe 옆의 logs. 거기에 쓸 수 없으면 설정 폴더의 logs(명세 03 §4.1e). 앱을 켤 때 한 번 정한다</summary>
+    public static readonly string Dir = ChooseDir();
+
+    /// <summary>exe 옆에 쓸 수 없어 설정 폴더에 적고 있는지</summary>
+    public static bool UsesSettingsDir => Dir == SettingsLogs;
 
     static readonly object Gate = new();
     static DateTime _day;               // 마지막으로 적은 날. 바뀌면 오래된 파일을 지운다
     static string? _failure;            // 처음 쓰지 못했을 때의 예외 종류
     static Action<string>? _onFailure;
+
+    static string ChooseDir()
+    {
+        var beside = Path.Combine(AppContext.BaseDirectory, "logs");
+        try
+        {
+            Directory.CreateDirectory(beside);
+            // 폴더가 있어도 쓰기 권한이 없을 수 있어 실제로 써 본다
+            using var probe = new FileStream(Path.Combine(beside, $"probe_{Environment.ProcessId}.tmp"), FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            return beside;
+        }
+        catch (Exception) { return SettingsLogs; }   // 이유와 관계없이 원래 위치에 적는다. 알리는 것은 부르는 쪽(UsesSettingsDir)
+    }
 
     /// <summary>한 줄을 바로 파일에 쓴다. 쓰지 못해도 예외를 던지지 않는다</summary>
     public static void Write(Module module, string text, LogLevel level = LogLevel.Info)
@@ -87,9 +106,11 @@ static class FileLog
     }
 
     // 이름의 날짜가 KeepDays일보다 오래된 controller_yyyy-MM-dd.log만 지운다(같은 폴더의 다른 파일은 두기)
+    // 예전 위치(설정 폴더)에 남은 것도 같은 규칙으로 지운다
     static void DeleteOld(DateTime today)
     {
-        foreach (var path in Directory.GetFiles(Dir, Prefix + "*.log"))
+        var dirs = new[] { Dir, SettingsLogs }.Distinct().Where(Directory.Exists);
+        foreach (var path in dirs.SelectMany(d => Directory.GetFiles(d, Prefix + "*.log")))
         {
             var name = Path.GetFileNameWithoutExtension(path);
             if (!DateTime.TryParseExact(name[Prefix.Length..], DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)

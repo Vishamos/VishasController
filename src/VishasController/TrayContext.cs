@@ -60,6 +60,7 @@ public sealed class TrayContext : ApplicationContext
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         // 로그 파일을 쓰지 못하면 로그 탭에 한 번만 알린다(명세 03 §4.1g)
         FileLog.OnFailure(type => _ui.Post(_ => { if (!_exiting) _mainForm.AddLog(Module.App, $"로그 파일을 쓰지 못함 ({type})", LogLevel.Warn); }, null));
+        if (FileLog.UsesSettingsDir) _mainForm.AddLog(Module.App, "앱 폴더에 로그를 쓸 수 없어 설정 폴더에 적음", LogLevel.Warn);
         _timeline = new TimelineControl(_obs, (text, level) => _mainForm.AddLog(Module.Obs, text, level));
         _timeline.Changed += () => _mainForm.SetTimeline(_timeline.Broadcasting, _timeline.LastMarkerText);
         _mainForm.TimelineMarkerRequested += _timeline.Mark;
