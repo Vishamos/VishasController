@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using VishasController.Net;
 
 namespace VishasController.UI.Tabs;
@@ -20,7 +21,10 @@ public sealed class VishamosSpaceTab : UserControl
     VishamosLink _link = VishamosLink.NotLinked;
     VishamosConfig? _config;   // 지금 연결에서 받은 마지막 config.get 답. 연결이 없어지면 null(§2.7)
     IReadOnlyList<VishamosSpace>? _spaces;
-    string? _listKey;   // 지금 그려진 목록의 내용 요약. 같으면 다시 그리지 않는다(§2.2a)
+    string? _listKey;   // 지금 그려진 줄의 내용 요약. 같으면 줄을 다시 만들지 않는다(§2.2a)
+    ListState? _state;   // 지금 보이는 강조·활성
+    readonly List<Action<ListState>> _marks = [];   // 줄마다 강조와 버튼을 맞추는 일
+    readonly ListTimer _timer = new("공간");
     SpacePoseForm? _poseForm;   // 열려 있는 위치 창(모달). 투명 공간
     SpaceSettingsForm? _spaceForm;   // 열려 있는 공간 설정 팝업(모달). 투명 공간이 아닌 공간(명세 12 §5.0·§5.2)
     SpaceRelinkForm? _relinkForm;   // 열려 있는 다시 연결 창(모달)
@@ -143,6 +147,7 @@ public sealed class VishamosSpaceTab : UserControl
     /// <summary>Vishamos의 config.get 답(config.set 뒤의 답 포함). 목록 강조와 열려 있는 위치 창의 칸을 맞춘다(§2.6)</summary>
     public void ApplyConfig(VishamosConfig config)
     {
+        _timer.Answered();
         _config = config;
         UpdateView();
         _poseForm?.ApplyConfig(config);
@@ -163,38 +168,54 @@ public sealed class VishamosSpaceTab : UserControl
     void Reload()
     {
         if (!IsConnected) return;
+        _timer.Asked();
         GetRequested?.Invoke();
     }
 
     /// <summary>§2.2 공간 목록. 줄마다 ▶ 전환 버튼, 지금 Vishamos 공간 줄은 배경을 바꾸고 ⚙ 위치 버튼을 둔다.
-    /// enabled가 false면 ▶ 모두 비활성(§2.7). 보이는 것이 전과 같으면 다시 그리지 않는다(§2.2a)</summary>
+    /// enabled가 false면 ▶ 모두 비활성(§2.7). 줄이 전과 같으면 다시 만들지 않고 강조와 버튼만 맞춘다(§2.2a)</summary>
     void UpdateList(VishamosConfig? config, bool enabled)
     {
+        var start = Stopwatch.GetTimestamp();
         var ids = _spaces?.Select(s => s.Id).ToList();
-        bool poseEnabled = config?.SpacePose != null;
+        var state = new ListState(enabled, config?.Space, config?.SpacePose != null);
         // 접속해 있고 목록을 받았을 때만 매칭 안 된 공간을 가린다(§7.3)
         var unmatched = IsConnected && ids != null && _book != null
             ? _book.StoredSpaces(_deck).Where(i => Matching.Unmatched(ids, i)).Select(i => (Id: i, Presets: _book.PresetsOf(i).Count())).ToList()
             : [];
         // 지금 쓰는 공간 프리셋 이름이 줄에 붙으므로 키에도 넣는다(§5.2b)
-        var key = $"{enabled}|{poseEnabled}|{config?.Space}|{(ids == null ? "-" : string.Join("\n", ids.Select(i => $"{i}:{_book?.Current(i)?.Name}")))}"
+        var key = (ids == null ? $"-{config?.Space}:{(config?.Space is { } s ? _book?.Current(s)?.Name : null)}" : string.Join("\n", ids.Select(i => $"{i}:{_book?.Current(i)?.Name}")))
             + $"|{string.Join("\n", unmatched.Select(u => $"{u.Id}:{u.Presets}"))}";
-        if (key == _listKey) return;
+        if (key == _listKey)
+        {
+            if (state == _state) return;
+            _state = state;
+            foreach (var mark in _marks) mark(state);
+            _timer.Drew("강조", _marks.Count, start);
+            return;
+        }
         _listKey = key;
+        _state = state;
 
         _list.SuspendLayout();
         // Dispose가 컬렉션에서 빼므로 foreach로 돌면 하나씩 건너뛴다(#14)
         while (_list.Controls.Count > 0) _list.Controls[0].Dispose();
         _list.RowStyles.Clear();
+        _marks.Clear();
         if (ids != null)
         {
-            foreach (var id in ids) AddRow(id, id, config, enabled);
+            foreach (var id in ids) AddRow(id, id);
         }
-        else if (config?.Space is { } only) AddRow(only, only, config, enabled);
-        else AddRow(null, "공간 목록을 받지 못했습니다", config, enabled);
+        else if (config?.Space is { } only) AddRow(only, only);
+        else AddRow(null, "공간 목록을 받지 못했습니다");
         foreach (var (id, presets) in unmatched) AddUnmatchedRow(id, presets, ids!.Count > 0);   // 맨 아래(§7.5)
+        foreach (var mark in _marks) mark(state);
         _list.ResumeLayout();
+        _timer.Drew("새로", _marks.Count, start);
     }
+
+    /// <summary>줄의 강조와 버튼을 정하는 값. HasPose는 답에 위치 값이 있는지(⚙를 보일지)</summary>
+    sealed record ListState(bool Enabled, string? Space, bool HasPose);
 
     /// <summary>§7.5 매칭 안 된 공간 한 줄: ☆·▶·⚙ 없이 흐린 글자와 [다시 연결]. canRelink는 고를 공간이 있는지(§7.6)</summary>
     void AddUnmatchedRow(string id, int presets, bool canRelink)
@@ -230,14 +251,9 @@ public sealed class VishamosSpaceTab : UserControl
         _book.Relink(from, to, _deck);
     }
 
-    void AddRow(string? id, string text, VishamosConfig? config, bool enabled)
+    void AddRow(string? id, string text)
     {
-        bool current = id != null && id == config?.Space;
-        var row = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 1,
-            BackColor = current ? CurrentBack : Color.Transparent,
-        };
+        var row = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 1 };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));   // ☆
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -249,10 +265,12 @@ public sealed class VishamosSpaceTab : UserControl
                 FavoriteChanged?.Invoke();
                 return on;
             }), 0, 0);
-        var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize), Enabled = enabled && id != null && !current };
+        var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize) };
         go.Click += (_, _) =>   // 줄 자체를 누르는 것은 아무것도 보내지 않는다(§2.3)
         {
-            if (id != null) SpaceChosen?.Invoke(id);
+            if (id == null) return;
+            _timer.Asked();
+            SpaceChosen?.Invoke(id);
         };
         row.Controls.Add(go, 1, 0);
         if (id != null && _book?.Current(id) is { } used)
@@ -264,14 +282,18 @@ public sealed class VishamosSpaceTab : UserControl
             row.Controls.Add(name, 2, 0);
         }
         else row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 2, 0);
-        if (current && config?.SpacePose != null)
+        // 지금 공간 줄에만 보이는 ⚙ 위치 창(§2.4a). 프리셋 탭 ⚙ 버튼과 같은 글자·크기
+        var pose = new Button { Text = "⚙️", Size = new Size(SquareSize, SquareSize), Visible = false };
+        _tip.SetToolTip(pose, "공간 설정");
+        pose.Click += (_, _) => OpenPoseForm(id!);
+        row.Controls.Add(pose, 3, 0);
+        _marks.Add(s =>
         {
-            // 지금 공간 줄에만 ⚙ 위치 창(§2.4a). 프리셋 탭 ⚙ 버튼과 같은 글자·크기
-            var pose = new Button { Text = "⚙️", Size = new Size(SquareSize, SquareSize) };
-            _tip.SetToolTip(pose, "공간 설정");
-            pose.Click += (_, _) => OpenPoseForm(id!);
-            row.Controls.Add(pose, 3, 0);
-        }
+            bool current = id != null && id == s.Space;
+            row.BackColor = current ? CurrentBack : Color.Transparent;
+            go.Enabled = s.Enabled && id != null && !current;
+            pose.Visible = current && s.HasPose;
+        });
         _list.Controls.Add(row);
     }
 

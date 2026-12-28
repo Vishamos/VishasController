@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using VishasController.Net;
 
 namespace VishasController.UI.Tabs;
@@ -18,7 +19,10 @@ public sealed class VishamosCharacterTab : UserControl
     VishamosLink _link = VishamosLink.NotLinked;
     VishamosConfig? _config;   // 지금 연결에서 받은 마지막 config.get 답. 연결이 없어지면 null(§1.5)
     IReadOnlyList<VishamosCharacter>? _characters;
-    string? _listKey;   // 지금 그려진 목록의 내용 요약. 같으면 다시 그리지 않는다(§1.4a)
+    string? _listKey;   // 지금 그려진 줄의 내용 요약. 같으면 줄을 다시 만들지 않는다(§1.4a)
+    string? _stateKey;   // 지금 보이는 강조·활성의 요약
+    readonly List<Action<ListState>> _marks = [];   // 줄마다 강조와 ▶ 활성을 맞추는 일
+    readonly ListTimer _timer = new("캐릭터");
     DeckSettings _deck = new();   // 즐겨찾기. 설정의 객체를 그대로 받아 ☆가 고친다
 
     /// <summary>무기 줄의 ☆를 눌러 즐겨찾기를 바꿨을 때(명세 16 §3)</summary>
@@ -88,6 +92,7 @@ public sealed class VishamosCharacterTab : UserControl
     /// <summary>Vishamos의 config.get 답(config.set 뒤의 답 포함). 고른 줄을 맞춘다(§1.7)</summary>
     public void ApplyConfig(VishamosConfig config)
     {
+        _timer.Answered();
         _config = config;
         UpdateView();
     }
@@ -105,75 +110,96 @@ public sealed class VishamosCharacterTab : UserControl
 
     void Reload()
     {
-        if (IsConnected) GetRequested?.Invoke();
+        if (!IsConnected) return;
+        _timer.Asked();
+        GetRequested?.Invoke();
     }
 
     /// <summary>§1.2a 캐릭터 목록, §1.4 무기 목록(의상 목록은 의상 하위 탭으로 옮겼다, §1.4e). 줄마다 ▶ 버튼(프리셋 탭 ▶와 같은 모양), 지금 Vishamos 값의 줄은 배경을 바꾼다. enabled가 false면 버튼 모두 비활성(§1.5).
-    /// 보이는 것이 전과 같으면 다시 그리지 않는다(§1.4a)</summary>
+    /// 줄이 전과 같으면 다시 만들지 않고 강조와 버튼 활성만 맞춘다(§1.4a). 줄이 받은 값(_config)을 만들 때 담아 두면 낡으므로 그때그때 읽는다</summary>
     void UpdateList(VishamosConfig? config, bool enabled)
     {
+        var start = Stopwatch.GetTimestamp();
         var currentChar = _characters?.FirstOrDefault(c => c.Id == config?.Character);
         var mains = WeaponCombos.MainSets(currentChar).Where(s => s.Weapon != null).ToList();   // 맨손은 맨 위에 따로 둔다
         var subs = WeaponCombos.SubSets(currentChar);
-        var key = string.Join("|", enabled, config?.Character, config?.Motion, config?.WeaponPresent, config?.Weapon, config?.SubWeaponPresent, config?.SubWeapon,
-            _characters == null ? "-" : string.Join("\n", _characters.Select(c => $"{c.Id}:{string.Join(",", c.Motions)}")),
-            currentChar == null ? "-" : string.Join("\n", mains.Select(s => $"{s.Name}:{s.Weapon}:{s.AllowSub}")),
-            currentChar == null ? "-" : string.Join("\n", subs.Select(s => $"{s.Name}:{s.Weapon}")));
-        if (key == _listKey) return;
+        // 강조된 주무기가 보조무기를 들 수 없으면 보조무기 ▶는 모두 비활성(§1.4b). 맨손이거나 목록에 없으면 들 수 있다고 본다
+        bool subAllowed = config?.Weapon == null || (mains.FirstOrDefault(s => s.Weapon == config.Weapon)?.AllowSub ?? true);
+        var state = new ListState(config, enabled, enabled && subAllowed);
+
+        var key = string.Join("|", currentChar?.Id,
+            _characters == null ? $"-{config?.Character}:{config?.Motion}" : string.Join("\n", _characters.Select(c => $"{c.Id}:{string.Join(",", c.Motions)}")),
+            string.Join("\n", mains.Select(s => $"{s.Name}:{s.Weapon}:{s.AllowSub}")),
+            string.Join("\n", subs.Select(s => $"{s.Name}:{s.Weapon}")));
+        var stateKey = string.Join("|", enabled, config?.Character, config?.Motion, config?.WeaponPresent, config?.Weapon, config?.SubWeaponPresent, config?.SubWeapon);
+        if (key == _listKey)
+        {
+            if (stateKey == _stateKey) return;
+            _stateKey = stateKey;
+            foreach (var mark in _marks) mark(state);
+            _timer.Drew("강조", _marks.Count, start);
+            return;
+        }
         _listKey = key;
+        _stateKey = stateKey;
 
         _list.SuspendLayout();
         // Dispose가 컬렉션에서 빼므로 foreach로 돌면 하나씩 건너뛴다(#14)
         while (_list.Controls.Count > 0) _list.Controls[0].Dispose();
         _list.RowStyles.Clear();
+        _marks.Clear();
         if (_characters is { } characters)
         {
             // (체형, 움직임) 쌍마다 한 줄. motions가 빈 캐릭터(규약 위반)는 트래킹 한 줄로 보인다
             foreach (var c in characters)
                 foreach (var motion in c.Motions.Count > 0 ? c.Motions : [VishamosMotion.Tracking])
-                    AddRow(c.Id, motion, $"{c.Id,-16} {VishamosMotion.Label(motion)}", config, enabled);
+                    AddRow(c.Id, motion, $"{c.Id,-16} {VishamosMotion.Label(motion)}");
         }
-        else if (config?.Character is { } only) AddRow(only, config.Motion, $"{only,-16} {(config.Motion == null ? "" : VishamosMotion.Label(config.Motion))}".TrimEnd(), config, enabled);
-        else AddRow(null, null, "캐릭터 목록을 받지 못했습니다", config, enabled);
+        else if (config?.Character is { } only) AddRow(only, config.Motion, $"{only,-16} {(config.Motion == null ? "" : VishamosMotion.Label(config.Motion))}".TrimEnd());
+        else AddRow(null, null, "캐릭터 목록을 받지 못했습니다");
 
         if (currentChar == null)
         {
-            AddItemRow("무기 목록을 받지 못했습니다", false, false, null);
+            AddItemRow("무기 목록을 받지 못했습니다", _ => false, _ => false, null);
         }
         else
         {
-            var curMain = config?.Weapon;
-            var curSub = config?.SubWeapon;
-            // 강조된 주무기가 보조무기를 들 수 없으면 보조무기 ▶는 모두 비활성(§1.4b). 맨손이거나 목록에 없으면 들 수 있다고 본다
-            bool subAllowed = curMain == null || (mains.FirstOrDefault(s => s.Weapon == curMain)?.AllowSub ?? true);
-
             AddHeader("주무기");
             var character = currentChar.Id;
-            AddItemRow("맨손", config?.WeaponPresent == true && curMain == null, enabled, () => WeaponChosen?.Invoke(null, curSub, true), WeaponStar(_deck.Weapons, character, ""));
+            AddItemRow("맨손", s => s.Config is { WeaponPresent: true, Weapon: null }, s => s.Enabled,
+                () => WeaponChosen?.Invoke(null, _config?.SubWeapon, true), WeaponStar(_deck.Weapons, character, ""));
             foreach (var m in mains)
             {
                 var weapon = m.Weapon;
-                AddItemRow(m.Name, config?.WeaponPresent == true && curMain == weapon, enabled, () => WeaponChosen?.Invoke(weapon, m.AllowSub ? curSub : null, true), WeaponStar(_deck.Weapons, character, weapon ?? ""));
+                AddItemRow(m.Name, s => s.Config?.WeaponPresent == true && s.Config.Weapon == weapon, s => s.Enabled,
+                    () => WeaponChosen?.Invoke(weapon, m.AllowSub ? _config?.SubWeapon : null, true), WeaponStar(_deck.Weapons, character, weapon ?? ""));
             }
 
             AddHeader("보조무기");
-            AddItemRow("없음", config?.SubWeaponPresent == true && curSub == null, enabled && subAllowed, () => WeaponChosen?.Invoke(curMain, null, false), WeaponStar(_deck.SubWeapons, character, ""));
-            foreach (var s in subs)
+            AddItemRow("없음", s => s.Config is { SubWeaponPresent: true, SubWeapon: null }, s => s.SubEnabled,
+                () => WeaponChosen?.Invoke(_config?.Weapon, null, false), WeaponStar(_deck.SubWeapons, character, ""));
+            foreach (var sub in subs)
             {
-                var weapon = s.Weapon;
-                AddItemRow(s.Name, config?.SubWeaponPresent == true && curSub == weapon, enabled && subAllowed, () => WeaponChosen?.Invoke(curMain, weapon, false), WeaponStar(_deck.SubWeapons, character, weapon ?? ""));
+                var weapon = sub.Weapon;
+                AddItemRow(sub.Name, s => s.Config?.SubWeaponPresent == true && s.Config.SubWeapon == weapon, s => s.SubEnabled,
+                    () => WeaponChosen?.Invoke(_config?.Weapon, weapon, false), WeaponStar(_deck.SubWeapons, character, weapon ?? ""));
             }
         }
+        foreach (var mark in _marks) mark(state);
         _list.ResumeLayout();
+        _timer.Drew("새로", _marks.Count, start);
     }
+
+    /// <summary>줄의 강조와 ▶ 활성을 정하는 값. SubEnabled는 보조무기 ▶용(§1.4b)</summary>
+    sealed record ListState(VishamosConfig? Config, bool Enabled, bool SubEnabled);
 
     void AddHeader(string text) =>
         _list.Controls.Add(new Label { Text = text, AutoSize = true, Margin = new Padding(3, 8, 3, 3) });
 
-    void AddRow(string? id, string? motion, string text, VishamosConfig? config, bool enabled)
+    void AddRow(string? id, string? motion, string text)
     {
-        bool current = id != null && id == config?.Character && motion == config.Motion;   // 캐릭터와 움직임이 모두 같은 줄(§1.2a)
-        AddItemRow(text, current, enabled && id != null && motion != null && !current,
+        bool IsCurrent(ListState s) => id != null && id == s.Config?.Character && motion == s.Config.Motion;   // 캐릭터와 움직임이 모두 같은 줄(§1.2a)
+        AddItemRow(text, IsCurrent, s => s.Enabled && id != null && motion != null && !IsCurrent(s),
             () => { if (id != null && motion != null) CharacterChosen?.Invoke(id, motion); });   // 줄 자체를 누르는 것은 아무것도 보내지 않는다(§1.2b)
     }
 
@@ -185,20 +211,25 @@ public sealed class VishamosCharacterTab : UserControl
             return on;
         });
 
-    /// <summary>목록 한 줄: ☆(없으면 같은 폭을 비움), ▶ 버튼과 글자. current면 배경을 바꾼다</summary>
-    void AddItemRow(string text, bool current, bool buttonEnabled, Action? click, Button? star = null)
+    /// <summary>목록 한 줄: ☆(없으면 같은 폭을 비움), ▶ 버튼과 글자. current인 줄은 배경을 바꾼다. 강조와 활성은 _marks가 맞춘다</summary>
+    void AddItemRow(string text, Func<ListState, bool> current, Func<ListState, bool> buttonEnabled, Action? click, Button? star = null)
     {
-        var row = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1,
-            BackColor = current ? CurrentBack : Color.Transparent,
-        };
+        var row = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1 };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         if (star != null) row.Controls.Add(star, 0, 0);
-        var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize), Enabled = buttonEnabled };
-        go.Click += (_, _) => click?.Invoke();
+        var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize) };
+        go.Click += (_, _) =>
+        {
+            _timer.Asked();
+            click?.Invoke();
+        };
+        _marks.Add(s =>
+        {
+            row.BackColor = current(s) ? CurrentBack : Color.Transparent;
+            go.Enabled = buttonEnabled(s);
+        });
         row.Controls.Add(go, 1, 0);
         row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 2, 0);
         _list.Controls.Add(row);

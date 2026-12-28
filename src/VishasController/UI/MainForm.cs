@@ -152,6 +152,7 @@ public sealed class MainForm : Form
             Padding = new Point(16, 4),
         };
         _tabs.DrawItem += DrawTab;
+        ListTimer.Watch(_tabs);
 
         AddPage("덱", _deck, dot: null);   // 맨 앞이라 처음에 골라져 있다(명세 16 §1.1)
         _synapsePage = AddPage("시냅스", _synapse, dot: TrayIcons.ColorOf(Health.Warning));

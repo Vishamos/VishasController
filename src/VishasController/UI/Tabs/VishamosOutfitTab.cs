@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using VishasController.Net;
 
@@ -24,7 +25,10 @@ public sealed class VishamosOutfitTab : UserControl
     IReadOnlyList<VishamosCharacter>? _characters;
     IReadOnlyList<ColorPreset> _presets = [];
     string _selectedPresetId = "";   // 사용자 선택 값의 색 프리셋 id
-    string? _listKey;   // 지금 그려진 목록의 내용 요약. 같으면 다시 그리지 않는다
+    string? _listKey;   // 지금 그려진 줄의 내용 요약. 같으면 줄을 다시 만들지 않는다
+    ListState? _state;   // 지금 보이는 강조·활성
+    readonly List<Action<ListState>> _marks = [];   // 줄마다 강조와 ▶ 활성을 맞추는 일
+    readonly ListTimer _timer = new("의상");
     DeckSettings _deck = new();   // 즐겨찾기. 설정의 객체를 그대로 받아 ☆가 고친다
 
     /// <summary>줄의 ☆를 눌러 즐겨찾기를 바꿨을 때(명세 16 §3)</summary>
@@ -95,6 +99,7 @@ public sealed class VishamosOutfitTab : UserControl
     /// <summary>Vishamos의 config.get 답(config.set 뒤의 답 포함). 지금 줄을 맞춘다(§3.4)</summary>
     public void ApplyConfig(VishamosConfig config)
     {
+        _timer.Answered();
         _config = config;
         UpdateView();
     }
@@ -120,28 +125,41 @@ public sealed class VishamosOutfitTab : UserControl
 
     void Reload()
     {
-        if (IsConnected) GetRequested?.Invoke();
+        if (!IsConnected) return;
+        _timer.Asked();
+        GetRequested?.Invoke();
     }
 
-    /// <summary>§3.1 의상 목록. 지금 줄(§3.4)은 배경을 바꾸고 ▶를 끈다. enabled가 false면 ▶ 모두 비활성(§3.5). 보이는 것이 전과 같으면 다시 그리지 않는다</summary>
+    /// <summary>§3.1 의상 목록. 지금 줄(§3.4)은 배경을 바꾸고 ▶를 끈다. enabled가 false면 ▶ 모두 비활성(§3.5). 줄이 전과 같으면 다시 만들지 않고 강조와 ▶ 활성만 맞춘다</summary>
     void UpdateList(VishamosConfig? config, bool enabled)
     {
+        var start = Stopwatch.GetTimestamp();
         var character = config?.Character ?? "";
         var outfits = _characters?.FirstOrDefault(c => c.Id == character)?.Outfits ?? [];
         var shown = _presets.Where(p => p.Character == character).ToList();
         // 선택 값의 색 프리셋이 지금 의상의 것이면 그 줄, 아니면 답의 의상 원본 줄이 지금 줄(§3.4)
         var currentPreset = shown.FirstOrDefault(p => p.Id == _selectedPresetId && p.Outfit == config?.Outfit);
-        var key = string.Join("|", enabled, character, config?.Outfit, currentPreset?.Id,
+        var state = new ListState(enabled, config?.Outfit, currentPreset?.Id);
+        var key = string.Join("|", character,
             string.Join(",", outfits),
             string.Join("\n", shown.Select(p => $"{p.Id}:{p.Outfit}:{p.Name}:{string.Join(",", PreviewColors(p))}")));
-        if (key == _listKey) return;
+        if (key == _listKey)
+        {
+            if (state == _state) return;
+            _state = state;
+            foreach (var mark in _marks) mark(state);
+            _timer.Drew("강조", _marks.Count, start);
+            return;
+        }
         _listKey = key;
+        _state = state;
 
         _title.Text = character == "" ? "의상" : $"{character}의 의상";
         _list.SuspendLayout();
         // Dispose가 컬렉션에서 빼므로 foreach로 돌면 하나씩 건너뛴다(#14)
         while (_list.Controls.Count > 0) _list.Controls[0].Dispose();
         _list.RowStyles.Clear();
+        _marks.Clear();
         if (outfits.Count == 0)
         {
             _list.Controls.Add(new Label { Text = "의상이 없는 캐릭터입니다", AutoSize = true, Margin = new Padding(3, 8, 3, 3) });   // §3.1a
@@ -150,13 +168,8 @@ public sealed class VishamosOutfitTab : UserControl
         {
             foreach (var outfit in outfits)
             {
-                bool originalCurrent = currentPreset == null && config?.Outfit == outfit;
-                AddOriginalRow(character, outfit, originalCurrent, enabled && !originalCurrent);
-                foreach (var p in shown.Where(p => p.Outfit == outfit))
-                {
-                    bool current = p == currentPreset;
-                    AddPresetRow(p, current, enabled && !current);
-                }
+                AddOriginalRow(character, outfit);
+                foreach (var p in shown.Where(p => p.Outfit == outfit)) AddPresetRow(p);
                 // 의상마다 그 색 프리셋 줄 끝에 "+ 색 프리셋 추가"(그 의상용, §3.1). 연결과 관계없이 열 수 있다(§3.5)
                 var addOutfit = outfit;
                 var add = new Button { Text = "+ 색 프리셋 추가", AutoSize = true, Margin = new Padding(Indent + (SquareSize + 6) * 2, 3, 3, 6) };
@@ -165,20 +178,25 @@ public sealed class VishamosOutfitTab : UserControl
                 _list.Controls.Add(add);
             }
         }
+        foreach (var mark in _marks) mark(state);
         _list.ResumeLayout();
+        _timer.Drew("새로", _marks.Count, start);
     }
 
+    /// <summary>줄의 강조와 ▶ 활성을 정하는 값. PresetId는 지금 줄인 색 프리셋(없으면 원본 줄, §3.4)</summary>
+    sealed record ListState(bool Enabled, string? Outfit, string? PresetId);
+
     /// <summary>원본 줄: ☆, ▶, 의상 id, 흐린 글자 "원본"</summary>
-    void AddOriginalRow(string character, string outfit, bool current, bool buttonEnabled)
+    void AddOriginalRow(string character, string outfit)
     {
-        var row = NewRow(current, 0);
+        var row = NewRow(0);
         row.Controls.Add(FavoriteButton.Create(DeckSettings.Has(_deck.Outfits, character, outfit), () =>
         {
             var on = DeckSettings.Toggle(_deck.Outfits, character, outfit);
             FavoriteChanged?.Invoke();
             return on;
         }), 0, 0);
-        row.Controls.Add(NewGo(buttonEnabled, () => OutfitChosen?.Invoke(outfit)), 1, 0);
+        row.Controls.Add(NewGo(row, s => s.PresetId == null && s.Outfit == outfit, () => OutfitChosen?.Invoke(outfit)), 1, 0);
         var text = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         text.Controls.Add(new Label { Text = outfit, Font = _rowFont, UseMnemonic = false, AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         text.Controls.Add(new Label { Text = "원본", ForeColor = SystemColors.GrayText, AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
@@ -187,9 +205,9 @@ public sealed class VishamosOutfitTab : UserControl
     }
 
     /// <summary>색 프리셋 줄(▶부터 들여 씀, ☆는 다른 줄과 세로로 맞춤): ☆, ▶, 몸 색 1·2 견본, 이름, ⚙️(편집 창, 연결과 관계없이 열림)</summary>
-    void AddPresetRow(ColorPreset p, bool current, bool buttonEnabled)
+    void AddPresetRow(ColorPreset p)
     {
-        var row = NewRow(current, Indent);
+        var row = NewRow(Indent);
         var id = p.Id;
         row.Controls.Add(FavoriteButton.Create(p.Favorite, () =>
         {
@@ -199,7 +217,7 @@ public sealed class VishamosOutfitTab : UserControl
             FavoriteChanged?.Invoke();
             return target.Favorite;
         }), 0, 0);
-        var go = NewGo(buttonEnabled, () => ColorPresetChosen?.Invoke(id));
+        var go = NewGo(row, s => s.PresetId == id, () => ColorPresetChosen?.Invoke(id));
         go.Margin = new Padding(Indent + 3, 3, 3, 3);
         row.Controls.Add(go, 1, 0);
         var text = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
@@ -217,13 +235,9 @@ public sealed class VishamosOutfitTab : UserControl
     IEnumerable<string?> PreviewColors(ColorPreset p) =>
         (_characters?.FirstOrDefault(c => c.Id == p.Character)?.ColorItemsOf(p.Outfit) ?? []).Take(2).Select(n => p.Colors.GetValueOrDefault(n));
 
-    TableLayoutPanel NewRow(bool current, int indent)
+    static TableLayoutPanel NewRow(int indent)
     {
-        var row = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 1,
-            BackColor = current ? CurrentBack : Color.Transparent,
-        };
+        var row = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 1 };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));   // ☆(들여 쓰지 않음)
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6 + indent));   // ▶
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -231,10 +245,20 @@ public sealed class VishamosOutfitTab : UserControl
         return row;
     }
 
-    static Button NewGo(bool enabled, Action click)
+    /// <summary>줄의 ▶. 지금 줄(current)이면 배경을 바꾸고 ▶를 끄는 일도 _marks에 넣는다</summary>
+    Button NewGo(TableLayoutPanel row, Func<ListState, bool> current, Action click)
     {
-        var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize), Enabled = enabled };
-        go.Click += (_, _) => click();
+        var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize) };
+        go.Click += (_, _) =>
+        {
+            _timer.Asked();
+            click();
+        };
+        _marks.Add(s =>
+        {
+            row.BackColor = current(s) ? CurrentBack : Color.Transparent;
+            go.Enabled = s.Enabled && !current(s);
+        });
         return go;
     }
 

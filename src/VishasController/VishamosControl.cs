@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using VishasController.Net;
 using VishasController.UI;
@@ -476,10 +477,13 @@ public sealed class VishamosControl : IModuleControl
         if (s.Character != "") _resendDetect();   // Vishamos가 캐릭터를 바꾸면 감지 상태를 지우므로 다시 보낸다(공간만 바꾸면 지우지 않음)
     }
 
+    long _charactersAsked;   // characters.get을 보낸 때(명세 03 §4.1k)
+
     /// <summary>characters.get을 보내고, 일정 시간 안에 답이 없으면 로그 탭에 남긴다(명세 10 §1.5c).</summary>
     async Task RequestCharactersAsync()
     {
         var id = ++_charactersRequestId;
+        _charactersAsked = Stopwatch.GetTimestamp();
         _markSent();
         var client = _linkedClient();
         if (client == null || !await client.RequestVishamosCharactersAsync())
@@ -586,6 +590,7 @@ public sealed class VishamosControl : IModuleControl
 
     public void OnCharacters(IReadOnlyList<VishamosCharacter> list)
     {
+        Record($"[시간] 캐릭터 목록 답 {ListTimer.Ms(_charactersAsked)}");
         // 동작 이름은 애니메이터를 지원하는 캐릭터만 따로 받는다(명세 10 §1.5d-1)
         list = list.Select(c => c.Supports(VishamosMotion.Animator) && c.Sets is { Count: > 0 } ? c with { ActionsPending = true } : c).ToList();
         Characters = list;
@@ -602,6 +607,7 @@ public sealed class VishamosControl : IModuleControl
     async Task LoadActionsAsync(IReadOnlyList<VishamosCharacter> list)
     {
         var run = ++_actionsRun;
+        var start = Stopwatch.GetTimestamp();
         var missed = 0;
         var loaded = new List<VishamosCharacter>();
         foreach (var c in list)
@@ -622,6 +628,7 @@ public sealed class VishamosControl : IModuleControl
             loaded.Add(c with { Sets = sets, ActionsPending = false });
         }
         Characters = loaded;
+        Record($"[시간] 동작 목록 받기 {list.Where(c => c.ActionsPending).Sum(c => c.Sets!.Count)}번 {ListTimer.Ms(start)}");
         if (missed > 0) _mainForm.AddLog(Module.Vishamos, $"동작 목록을 {missed}개 받지 못함", LogLevel.Warn);
     }
 

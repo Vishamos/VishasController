@@ -44,6 +44,7 @@ public sealed class VishamosTab : UserControl
     public VishamosTab()
     {
         var sub = _sub;
+        ListTimer.Watch(sub);
 
         var characters = new TabPage("캐릭터") { UseVisualStyleBackColor = true };
         characters.Controls.Add(Character);
