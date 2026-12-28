@@ -10,6 +10,9 @@ sealed class ListTimer(string name)
 {
     long? _asked;   // 답을 기다리는 요청을 보낸 때
 
+    /// <summary>WPF 목록을 띄운 뒤에 넣는다. WPF는 자기 Dispatcher에서 그리므로 "화면까지"를 그 뒤까지 잰다(명세 11 §1.9g)</summary>
+    public static Action<Action>? AfterWpfRender { get; set; }
+
     public static string Ms(long start) => $"{Stopwatch.GetElapsedTime(start).TotalMilliseconds:0}ms";
 
     /// <summary>답을 기다리는 요청(다시 읽기, ▶)을 보내기 직전</summary>
@@ -37,8 +40,21 @@ sealed class ListTimer(string name)
         tabs.Selected += (_, e) =>
         {
             var (from, title) = (start, e.TabPage?.Text);
-            OnPainted(() => Record($"{title} 탭 열기 {Ms(from)}"));
+            OnPainted(() => Record($"{title} 탭 열기 {Ms(from)}, {Usage()}"));
         };
+    }
+
+    /// <summary>WPF를 처음 띄우기 직전. 메모리·CPU를 적는다(명세 11 §1.9g)</summary>
+    public static void BeforeWpf() => Record($"WPF 띄우기 직전 {Usage()}");
+
+    /// <summary>WPF를 처음 띄우고 화면에 나온 뒤</summary>
+    public static void AfterWpf() => OnPainted(() => Record($"WPF 띄운 직후 {Usage()}"));
+
+    // 개인 메모리와 앱이 지금까지 쓴 CPU 시간
+    static string Usage()
+    {
+        using var process = Process.GetCurrentProcess();
+        return $"메모리 {process.PrivateMemorySize64 / 1048576.0:0}MB, CPU {process.TotalProcessorTime.TotalSeconds:0.00}초";
     }
 
     // Idle은 밀린 메시지(그리기 포함)를 모두 처리한 뒤에 온다. 한 번만 받고 뗀다
@@ -47,7 +63,8 @@ sealed class ListTimer(string name)
         void Handler(object? sender, EventArgs e)
         {
             Application.Idle -= Handler;
-            done();
+            if (AfterWpfRender is { } after) after(done);
+            else done();
         }
         Application.Idle += Handler;
     }

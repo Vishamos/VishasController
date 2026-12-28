@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Windows.Forms.Integration;
 using VishasController.Net;
 
 namespace VishasController.UI.Tabs;
@@ -9,11 +11,11 @@ namespace VishasController.UI.Tabs;
 /// </summary>
 public sealed class VishamosCharacterTab : UserControl
 {
-    static readonly Color CurrentBack = Color.FromArgb(214, 232, 252);   // 지금 Vishamos 캐릭터 줄 배경(프리셋 탭 적용 줄과 같은 색)
-    const int SquareSize = 28;   // 프리셋 탭 ▶ 버튼과 같은 크기
-    // Dock이 Fill이면 탭의 남는 높이를 받아 마지막 줄이 늘어난다
-    readonly TableLayoutPanel _list = new() { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Margin = new Padding(9, 3, 9, 3) };
-    readonly Font _rowFont = new(FontFamily.GenericMonospace, Control.DefaultFont.SizeInPoints);
+    readonly TableLayoutPanel _root = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(6) };
+    // 목록은 WPF(§1.9, 시험). 처음 보일 때 만들고 그 전에는 null(§1.9f). WPF 형식을 쓰지 않는 대리자로 잡아
+    // 만들기 전에는 WPF 어셈블리를 읽지 않게 한다
+    Action<IReadOnlyList<CharacterListRow>>? _show;
+    readonly List<CharacterListRow> _rows = [];   // 만드는 중인 줄(머리글 포함)
     readonly Button _refresh;
 
     VishamosLink _link = VishamosLink.NotLinked;
@@ -54,15 +56,19 @@ public sealed class VishamosCharacterTab : UserControl
         top.Controls.Add(new Label { Text = "캐릭터", AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 0, 0);
         top.Controls.Add(_refresh, 1, 0);
 
-        _list.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        // 탭은 스크롤하지 않고 목록이 남는 높이를 받아 그 안에서 스크롤한다(§1.9e)
+        _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _root.Controls.Add(top);
+        Controls.Add(_root);
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, AutoScroll = true, Padding = new Padding(6) };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.Controls.Add(top);
-        root.Controls.Add(_list);
-        Controls.Add(root);
-
-        VisibleChanged += (_, _) => { if (Visible) Reload(); };   // 캐릭터 하위 탭이 보이게 될 때(§1.6 ①)
+        VisibleChanged += (_, _) =>
+        {
+            if (!Visible) return;
+            if (_show == null) CreateList();
+            Reload();   // 캐릭터 하위 탭이 보이게 될 때(§1.6 ①)
+        };
         UpdateView();
     }
 
@@ -106,6 +112,25 @@ public sealed class VishamosCharacterTab : UserControl
 
     // ── 화면 ────────────────────────────────────────────────
 
+    /// <summary>WPF 목록을 만들고 그동안 받아 둔 값을 넣는다(§1.9f)</summary>
+    void CreateList()
+    {
+        ListTimer.BeforeWpf();   // WPF 어셈블리를 읽기 전에 잰다. WPF 형식은 HostList 안에서만 쓴다
+        HostList();
+        UpdateView();
+        ListTimer.AfterWpf();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    void HostList()
+    {
+        var font = Control.DefaultFont;
+        var view = new CharacterListView(font.FontFamily.Name, FontFamily.GenericMonospace.Name, font.SizeInPoints * 96 / 72);
+        _root.Controls.Add(new ElementHost { Dock = DockStyle.Fill, Margin = new Padding(9, 3, 9, 3), Child = view });
+        _show = view.SetRows;
+        ListTimer.AfterWpfRender = view.AfterRender;
+    }
+
     bool IsConnected => _link is VishamosLink.Connected or VishamosLink.Delay;
 
     void Reload()
@@ -119,6 +144,7 @@ public sealed class VishamosCharacterTab : UserControl
     /// 줄이 전과 같으면 다시 만들지 않고 강조와 버튼 활성만 맞춘다(§1.4a). 줄이 받은 값(_config)을 만들 때 담아 두면 낡으므로 그때그때 읽는다</summary>
     void UpdateList(VishamosConfig? config, bool enabled)
     {
+        if (_show == null) return;   // 아직 보인 적이 없다. 받은 값은 필드에 남아 있다(§1.9f)
         var start = Stopwatch.GetTimestamp();
         var currentChar = _characters?.FirstOrDefault(c => c.Id == config?.Character);
         var mains = WeaponCombos.MainSets(currentChar).Where(s => s.Weapon != null).ToList();   // 맨손은 맨 위에 따로 둔다
@@ -143,10 +169,7 @@ public sealed class VishamosCharacterTab : UserControl
         _listKey = key;
         _stateKey = stateKey;
 
-        _list.SuspendLayout();
-        // Dispose가 컬렉션에서 빼므로 foreach로 돌면 하나씩 건너뛴다(#14)
-        while (_list.Controls.Count > 0) _list.Controls[0].Dispose();
-        _list.RowStyles.Clear();
+        _rows.Clear();
         _marks.Clear();
         if (_characters is { } characters)
         {
@@ -186,15 +209,14 @@ public sealed class VishamosCharacterTab : UserControl
             }
         }
         foreach (var mark in _marks) mark(state);
-        _list.ResumeLayout();
+        _show([.. _rows]);
         _timer.Drew("새로", _marks.Count, start);
     }
 
     /// <summary>줄의 강조와 ▶ 활성을 정하는 값. SubEnabled는 보조무기 ▶용(§1.4b)</summary>
     sealed record ListState(VishamosConfig? Config, bool Enabled, bool SubEnabled);
 
-    void AddHeader(string text) =>
-        _list.Controls.Add(new Label { Text = text, AutoSize = true, Margin = new Padding(3, 8, 3, 3) });
+    void AddHeader(string text) => _rows.Add(new CharacterListRow { Text = text, IsHeader = true });
 
     void AddRow(string? id, string? motion, string text)
     {
@@ -203,8 +225,8 @@ public sealed class VishamosCharacterTab : UserControl
             () => { if (id != null && motion != null) CharacterChosen?.Invoke(id, motion); });   // 줄 자체를 누르는 것은 아무것도 보내지 않는다(§1.2b)
     }
 
-    Button WeaponStar(Dictionary<string, List<string>> map, string character, string weapon) =>
-        FavoriteButton.Create(DeckSettings.Has(map, character, weapon), () =>
+    (bool On, Func<bool> Toggle) WeaponStar(Dictionary<string, List<string>> map, string character, string weapon) =>
+        (DeckSettings.Has(map, character, weapon), () =>
         {
             var on = DeckSettings.Toggle(map, character, weapon);
             FavoriteChanged?.Invoke();
@@ -212,27 +234,24 @@ public sealed class VishamosCharacterTab : UserControl
         });
 
     /// <summary>목록 한 줄: ☆(없으면 같은 폭을 비움), ▶ 버튼과 글자. current인 줄은 배경을 바꾼다. 강조와 활성은 _marks가 맞춘다</summary>
-    void AddItemRow(string text, Func<ListState, bool> current, Func<ListState, bool> buttonEnabled, Action? click, Button? star = null)
+    void AddItemRow(string text, Func<ListState, bool> current, Func<ListState, bool> buttonEnabled, Action? click, (bool On, Func<bool> Toggle)? star = null)
     {
-        var row = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1 };
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SquareSize + 6));
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        if (star != null) row.Controls.Add(star, 0, 0);
-        var go = new Button { Text = "▶", Size = new Size(SquareSize, SquareSize) };
-        go.Click += (_, _) =>
+        var row = new CharacterListRow
         {
-            _timer.Asked();
-            click?.Invoke();
+            Text = text,
+            Go = () =>
+            {
+                _timer.Asked();
+                click?.Invoke();
+            },
         };
-        _marks.Add(s =>
+        if (star is { } s) row.UseStar(s.On, s.Toggle);
+        _marks.Add(state =>
         {
-            row.BackColor = current(s) ? CurrentBack : Color.Transparent;
-            go.Enabled = buttonEnabled(s);
+            row.IsCurrent = current(state);
+            row.CanGo = buttonEnabled(state);
         });
-        row.Controls.Add(go, 1, 0);
-        row.Controls.Add(new Label { Text = text, Font = _rowFont, UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft }, 2, 0);
-        _list.Controls.Add(row);
+        _rows.Add(row);
     }
 
     void UpdateView()
