@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace VishasController.Net;
@@ -78,7 +79,50 @@ public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeou
     IReadOnlyDictionary<string, SpaceFace>? SpaceFaces = null,
     bool SpaceObjectsPresent = false,    // space_objects 키가 있었는지. 없으면 투명 공간(명세 12 §5.0b)
     string? Version = null,              // Vishamos 버전 글자(명세 15 §4.7a). 옛 빌드는 키가 없어 null
-    IReadOnlyDictionary<string, string>? Transition = null);   // 전환 연출(종류 → id, 형식이 맞는 종류만). transition 객체가 없으면 null(명세 07 §1.8)
+    IReadOnlyDictionary<string, string>? Transition = null,    // 전환 연출(종류 → id, 형식이 맞는 종류만). transition 객체가 없으면 null(명세 07 §1.8)
+    IReadOnlyList<VishamosFrontObject>? FrontObjects = null);  // UI 오브젝트(uid 자연 순서). front_objects 객체가 없으면 기능이 없는 Vishamos(명세 18 §1.4)
+
+/// <summary>config.get 답의 front_objects 항목 하나(규약 §2.11, 명세 18의 "UI 오브젝트")</summary>
+public sealed record VishamosFrontObject(string Uid, string Preset, bool On = true, string? Image = null,
+    double X = 0, double Y = 0, double Rz = 0, double Size = 0.3, int Order = 0)
+{
+    public const int MaxCount = 16;
+
+    /// <summary>"<종류 id> <번호>". 번호는 목록 순서에서 같은 종류 안의 차례(명세 18 §1.3). 탭과 덱이 함께 쓴다</summary>
+    public static IReadOnlyList<string> Names(IReadOnlyList<VishamosFrontObject> list) =>
+        list.Select((o, i) => $"{o.Preset} {list.Take(i + 1).Count(x => x.Preset == o.Preset)}").ToList();
+
+    /// <summary>config.set으로 보낼 JSON. 바뀐 값만 담고, values가 null이면 지운다(명세 18 §1.5)</summary>
+    public static string SetJson(string uid, JsonObject? values) =>
+        new JsonObject { ["front_objects"] = new JsonObject { [uid] = values } }.ToJsonString();
+
+    /// <summary>uid의 자연 순서(f2 &lt; f10): 숫자가 이어진 부분은 수로 견준다</summary>
+    public static int CompareUid(string a, string b)
+    {
+        int i = 0, j = 0;
+        while (i < a.Length && j < b.Length)
+        {
+            if (char.IsAsciiDigit(a[i]) && char.IsAsciiDigit(b[j]))
+            {
+                int si = i, sj = j;
+                while (i < a.Length && char.IsAsciiDigit(a[i])) i++;
+                while (j < b.Length && char.IsAsciiDigit(b[j])) j++;
+                var na = a.AsSpan(si, i - si).TrimStart('0');
+                var nb = b.AsSpan(sj, j - sj).TrimStart('0');
+                var c = na.Length != nb.Length ? na.Length.CompareTo(nb.Length) : na.SequenceCompareTo(nb);
+                if (c != 0) return c;
+            }
+            else
+            {
+                if (a[i] != b[j]) return a[i].CompareTo(b[j]);
+                i++;
+                j++;
+            }
+        }
+        var rest = (a.Length - i).CompareTo(b.Length - j);
+        return rest != 0 ? rest : string.CompareOrdinal(a, b);
+    }
+}
 
 /// <summary>
 /// 바디 config.get 답(Body 규약 §6.2). 키가 없거나 형식이 틀리면 null(그 칸은 비활성, 명세 05 §6.2).
@@ -439,7 +483,28 @@ public static class MessageParser
             ParseSpaceFaces(data),
             data.TryGetProperty("space_objects", out var objects) && objects.ValueKind == JsonValueKind.Object,
             GetString(data, "version") is { Length: > 0 } version ? version : null,
-            ParseTransition(data));
+            ParseTransition(data),
+            ParseFrontObjects(data));
+    }
+
+    /// <summary>front_objects가 객체가 아니면 null. 객체가 아니거나 preset이 문자열이 아닌 항목은 버리고, 없거나 형식이 틀린 값은 규약 기본값(명세 18 §1.4)</summary>
+    static IReadOnlyList<VishamosFrontObject>? ParseFrontObjects(JsonElement data)
+    {
+        if (!data.TryGetProperty("front_objects", out var objects) || objects.ValueKind != JsonValueKind.Object) return null;
+        var list = new List<VishamosFrontObject>();
+        foreach (var entry in objects.EnumerateObject())
+        {
+            var v = entry.Value;
+            if (v.ValueKind != JsonValueKind.Object || !v.TryGetProperty("preset", out var preset) || preset.ValueKind != JsonValueKind.String) continue;
+            double N(string key, double fallback) => v.TryGetProperty(key, out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetDouble(out var d) ? d : fallback;
+            list.Add(new VishamosFrontObject(entry.Name, preset.GetString()!,
+                !(v.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.False),
+                v.TryGetProperty("image", out var im) && im.ValueKind == JsonValueKind.String ? im.GetString() : null,
+                N("x", 0), N("y", 0), N("rz", 0), N("size", 0.3),
+                (int)Math.Round(Math.Clamp(N("order", 0), 0, 99))));
+        }
+        list.Sort((a, b) => VishamosFrontObject.CompareUid(a.Uid, b.Uid));
+        return list;
     }
 
     static Dictionary<string, string>? ParseTransition(JsonElement data)

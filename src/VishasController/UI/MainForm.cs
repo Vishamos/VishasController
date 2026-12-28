@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Drawing.Drawing2D;
 using VishasController.Net;
 using VishasController.UI.Tabs;
@@ -174,6 +175,10 @@ public sealed class MainForm : Form
         _vishamos.Space.SpacePresetChosen += (space, preset) => VishamosSpacePresetChosen?.Invoke(space, preset, true);
         _vishamos.Space.SpaceImagesRequested += () => VishamosSpaceImagesRequested?.Invoke();
         _vishamos.Space.SpaceObjectsRequested += () => VishamosSpaceObjectsRequested?.Invoke();
+        _vishamos.Ui.GetRequested += () => VishamosConfigGetRequested?.Invoke();
+        _vishamos.Ui.SetRequested += data => VishamosConfigSetRequested?.Invoke(data);
+        _vishamos.Ui.ImagesRequested += () => VishamosSpaceImagesRequested?.Invoke();
+        _vishamos.Ui.ObjectsRequested += () => VishamosSpaceObjectsRequested?.Invoke();
         _vishamos.Settings.SettingsClicked += () => ModuleSettingsRequested?.Invoke(Module.Vishamos);
         _vishamos.Settings.RunClicked += () => VishamosRunRequested?.Invoke();
         _synapse.SettingsClicked += m => ModuleSettingsRequested?.Invoke(m);
@@ -195,6 +200,7 @@ public sealed class MainForm : Form
         // 덱의 버튼은 각 탭의 ▶와 같은 길로 보낸다(명세 16 §2)
         _deck.GetRequested += () => VishamosConfigGetRequested?.Invoke();
         _deck.PresetClicked += p => PresetApplyRequested?.Invoke(p, "덱");
+        _deck.FrontObjectToggled += (uid, on) => VishamosConfigSetRequested?.Invoke(VishamosFrontObject.SetJson(uid, new JsonObject { ["on"] = on }));
         _deck.SpaceClicked += id => VishamosSpaceChosen?.Invoke(id);
         _deck.SpacePresetClicked += (space, preset) => VishamosSpacePresetChosen?.Invoke(space, preset, false);
         _deck.SceneClicked += uuid => DeckSceneChosen?.Invoke(uuid);
@@ -264,6 +270,7 @@ public sealed class MainForm : Form
                 {
                     DeckTarget.Outfit => _vishamos.Outfit,
                     DeckTarget.Character => _vishamos.Character,
+                    DeckTarget.Ui => _vishamos.Ui,
                     _ => _vishamos.Space,
                 });
                 _tabs.SelectedTab = _vishamosPage;
@@ -458,6 +465,7 @@ public sealed class MainForm : Form
         _vishamos.Character.SetLink(link);
         _vishamos.Outfit.SetLink(link);
         _vishamos.Space.SetLink(link);
+        _vishamos.Ui.SetLink(link);
         _deck.SetLink(link);
     }
 
@@ -481,12 +489,17 @@ public sealed class MainForm : Form
     public bool SpaceDialogOpen => _vishamos.Space.DialogOpen;
 
     /// <summary>배경 그림 목록(연결이 없어 비웠으면 null)을 공간 설정 팝업에 알린다(명세 12 §5.3f).</summary>
-    public void SetSpaceImages(IReadOnlyList<string>? images) => _vishamos.Space.SetImages(images);
+    public void SetSpaceImages(IReadOnlyList<string>? images)
+    {
+        _vishamos.Space.SetImages(images);
+        _vishamos.Ui.SetImages(images);
+    }
 
     /// <summary>소품 종류 목록(연결이 없어 비웠으면 null)을 공간 설정 팝업과 덱에 알린다(명세 12 §4.10, 16 §4.9).</summary>
     public void SetSpaceObjects(IReadOnlyList<VishamosObjectKind>? kinds)
     {
         _vishamos.Space.SetObjectKinds(kinds);
+        _vishamos.Ui.SetObjectKinds(kinds);
         _deck.SetObjectKinds(kinds);
     }
 
@@ -523,6 +536,7 @@ public sealed class MainForm : Form
         _vishamos.Character.ApplyConfig(config);
         _vishamos.Outfit.ApplyConfig(config);
         _vishamos.Space.ApplyConfig(config);
+        _vishamos.Ui.ApplyConfig(config);
         _deck.ApplyConfig(config);
     }
 

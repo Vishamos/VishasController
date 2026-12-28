@@ -3,16 +3,16 @@ using VishasController.Net;
 namespace VishasController.UI.Tabs;
 
 /// <summary>덱 칸의 ⚙가 여는 곳(명세 16 §1.4)</summary>
-public enum DeckTarget { Presets, Space, Scenes, Outfit, Character }
+public enum DeckTarget { Presets, Space, Scenes, Outfit, Character, Ui }
 
 /// <summary>
-/// 덱 탭(명세 16 §1·§2·§4): 즐겨찾기한 프리셋·공간·OBS 장면·의상·무기와 지금 공간의 상호작용을 바로 실행한다. 설정은 하지 않는다.
+/// 덱 탭(명세 16 §1·§2·§4, 18 §3): 즐겨찾기한 프리셋·공간·OBS 장면·의상·무기, 지금 공간의 상호작용, UI 오브젝트를 바로 실행한다. 설정은 하지 않는다.
 /// 값은 다른 탭과 같은 것을 받아 그리고, 누른 것은 이벤트로 넘긴다(각 탭의 ▶와 같은 길).
 /// </summary>
 public sealed class DeckTab : UserControl
 {
     readonly Font _iconFont = new(ModuleRow.IconFontName.Value, Control.DefaultFont.SizeInPoints);
-    readonly DeckCell _presetCell, _spaceCell, _sceneCell, _outfitCell, _weaponCell, _interactionCell;
+    readonly DeckCell _presetCell, _spaceCell, _sceneCell, _outfitCell, _weaponCell, _interactionCell, _uiCell;
 
     VishamosLink _link = VishamosLink.NotLinked;
     VishamosConfig? _config;   // 지금 연결에서 받은 마지막 config.get 답. 연결이 없어지면 null
@@ -44,6 +44,7 @@ public sealed class DeckTab : UserControl
     public event Action<string>? ColorPresetClicked;           // 색 프리셋 id
     public event Action<string?, string?, bool>? WeaponClicked;   // 캐릭터 탭 무기 ▶와 같은 값
     public event Action<string?, string?>? InteractionClicked;    // uid, 상호작용 id. 둘 다 null이면 해제
+    public event Action<string, bool>? FrontObjectToggled;        // UI 오브젝트 uid, 바꿀 on 값
 
     public DeckTab()
     {
@@ -54,7 +55,9 @@ public sealed class DeckTab : UserControl
         _weaponCell = new DeckCell("무기", _iconFont, () => SettingsClicked?.Invoke(DeckTarget.Character));
         _interactionCell = new DeckCell("상호작용", _iconFont, () => SettingsClicked?.Invoke(DeckTarget.Space));
 
-        // 왼쪽 프리셋 | 공간·장면 / 의상·무기 | 오른쪽 상호작용. 폭 1.3 : 1 : 1 : 1, 위아래 반반(§1.5)
+        _uiCell = new DeckCell("UI", _iconFont, () => SettingsClicked?.Invoke(DeckTarget.Ui));
+
+        // 왼쪽 프리셋 | 공간·장면 / 의상·무기 | 오른쪽 상호작용 / UI. 폭 1.3 : 1 : 1 : 1, 위아래 반반(§1.5)
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2, Padding = new Padding(3) };
         foreach (var width in new[] { 1.3f, 1f, 1f, 1f }) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width / 4.3f * 100));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
@@ -66,7 +69,7 @@ public sealed class DeckTab : UserControl
         grid.Controls.Add(_outfitCell, 1, 1);
         grid.Controls.Add(_weaponCell, 2, 1);
         grid.Controls.Add(_interactionCell, 3, 0);
-        grid.SetRowSpan(_interactionCell, 2);
+        grid.Controls.Add(_uiCell, 3, 1);
         Controls.Add(grid);
 
         VisibleChanged += (_, _) => { if (Visible) Reload(); };
@@ -154,6 +157,7 @@ public sealed class DeckTab : UserControl
         DrawOutfits();
         DrawWeapons();
         DrawInteractions();
+        DrawFrontObjects();
     }
 
     // ── 화면 ────────────────────────────────────────────────
@@ -289,6 +293,19 @@ public sealed class DeckTab : UserControl
             if (fixedItems.Count == 0 && objectItems.Count == 0) items.Add(new DeckItem("상호작용할 것 없음", Dim: true));
         }
         _interactionCell.SetItems(items);
+    }
+
+    /// <summary>UI 오브젝트마다 버튼 하나. 켜져 있으면 강조하고, 강조는 받은 답으로만 바꾼다(명세 18 §3)</summary>
+    void DrawFrontObjects()
+    {
+        if (!Ready(_uiCell, true)) return;
+        if (_config!.FrontObjects is not { } objects) _uiCell.SetMessage("지원 안 함");
+        else if (objects.Count == 0) _uiCell.SetMessage("⚙에서 추가");
+        else
+        {
+            var names = VishamosFrontObject.Names(objects);
+            _uiCell.SetItems(objects.Select((o, i) => new DeckItem(names[i], o.On, () => FrontObjectToggled?.Invoke(o.Uid, !o.On))).ToList());
+        }
     }
 
     DeckItem Interaction(string name, string uid, string action) => new($"{name} · {action}", false, () => InteractionClicked?.Invoke(uid, action));

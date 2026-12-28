@@ -12,6 +12,9 @@ public sealed class SpacePoseForm : Form
     /// <summary>직접 입력 중인 값을 확정하는 숫자 칸(닫을 때 쓴다)</summary>
     internal class CommitBox : NumericUpDown
     {
+        /// <summary>직접 입력 중이라 아직 값으로 확정하지 않았는지</summary>
+        public bool Editing => UserEdit;
+
         public void Commit()
         {
             if (UserEdit) ValidateEditText();

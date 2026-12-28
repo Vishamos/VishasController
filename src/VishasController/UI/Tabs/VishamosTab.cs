@@ -1,7 +1,7 @@
 namespace VishasController.UI.Tabs;
 
 /// <summary>
-/// 비샤모스 탭: 하위 탭 "캐릭터"(명세 11), "의상"(명세 13), "공간"(명세 12), "설정"(명세 07).
+/// 비샤모스 탭: 하위 탭 "캐릭터"(명세 11), "의상"(명세 13), "공간"(명세 12), "UI"(명세 18), "설정"(명세 07).
 /// </summary>
 public sealed class VishamosTab : UserControl
 {
@@ -13,6 +13,9 @@ public sealed class VishamosTab : UserControl
 
     /// <summary>"의상" 하위 탭</summary>
     public VishamosOutfitTab Outfit { get; } = new() { Dock = DockStyle.Fill };
+
+    /// <summary>"UI" 하위 탭</summary>
+    public VishamosUiTab Ui { get; } = new() { Dock = DockStyle.Fill };
 
     /// <summary>"설정" 하위 탭</summary>
     public VishamosSettingsTab Settings { get; } = new() { Dock = DockStyle.Fill };
@@ -51,12 +54,16 @@ public sealed class VishamosTab : UserControl
         var space = new TabPage("공간") { UseVisualStyleBackColor = true };
         space.Controls.Add(Space);
 
+        var ui = new TabPage("UI") { UseVisualStyleBackColor = true };
+        ui.Controls.Add(Ui);
+
         var settings = new TabPage("설정") { UseVisualStyleBackColor = true };
         settings.Controls.Add(Settings);
 
         sub.TabPages.Add(characters);
         sub.TabPages.Add(outfit);
         sub.TabPages.Add(space);
+        sub.TabPages.Add(ui);
         sub.TabPages.Add(settings);
         Controls.Add(sub);
         Controls.Add(_notice);   // 위쪽 도킹은 나중에 넣은 것이 먼저 자리를 잡는다(하위 탭 위에 놓임)
