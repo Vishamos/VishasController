@@ -49,7 +49,10 @@ public sealed class DetectRunner
         StatusChanged?.Invoke(text);
     }
 
-    public DetectRunner(ObsConnection obs, Func<int, bool, Task<bool>> send, Action<string> log)
+    /// <summary>묶음의 확정 값이 바뀌었을 때("그룹 = 항목"). 감지 스레드에서 불린다(명세 17 §2.4)</summary>
+    public event Action<string>? Confirmed;
+
+    public DetectRunner(ObsConnection obs,Func<int, bool, Task<bool>> send, Action<string> log)
     {
         _obs = obs;
         _send = send;
@@ -297,7 +300,11 @@ public sealed class DetectRunner
                         if (stalled) { stalled = false; _owner._log("화면 감지 다시 시작"); Publish(RunningText()); }
                         var changes = Judge(frame);
                         foreach (var (a, _) in changes)
-                            FileLog.Record(Module.Obs, $"화면 감지 확정: {a.Group.Name} = {(a.Judge.Confirmed is { } c ? a.Group.Items[c].Name : "없음")}");
+                        {
+                            var confirmed = $"{a.Group.Name} = {(a.Judge.Confirmed is { } c ? a.Group.Items[c].Name : "없음")}";
+                            FileLog.Record(Module.Obs, $"화면 감지 확정: {confirmed}");
+                            _owner.Confirmed?.Invoke(confirmed);
+                        }
                         if (changes.Count > 0 || _droppedNow) Publish(RunningText());   // 보내기보다 먼저 표시를 알린다(UI로 넘기기만 함)
                         if (changes.Count > 0) await ApplyAsync(changes);
                     }

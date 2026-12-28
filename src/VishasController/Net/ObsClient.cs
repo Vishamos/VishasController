@@ -33,7 +33,8 @@ public sealed class ObsClient : IAsyncDisposable
 {
     const int EventSubScenes = 1 << 2;   // Scenes 이벤트 묶음(SceneNameChanged, CurrentProgramSceneChanged 등)
     const int EventSubInputs = 1 << 3;   // Inputs 이벤트 묶음(InputMuteStateChanged, InputNameChanged, InputRemoved 등, 명세 14 §3.4)
-    const int MaxMessageBytes = 16 * 1024 * 1024;   // 받는 메시지 한 건 한도(명세 08 §8)
+    const int EventSubOutputs = 1 << 6;  // Outputs 이벤트 묶음(StreamStateChanged, RecordStateChanged 등, 명세 17 §3.2)
+    const int MaxMessageBytes =16 * 1024 * 1024;   // 받는 메시지 한 건 한도(명세 08 §8)
     static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
 
     readonly ClientWebSocket _ws = new();
@@ -58,7 +59,7 @@ public sealed class ObsClient : IAsyncDisposable
 
             var hello = await c.ReceiveJsonAsync(ct);
             var d = hello.GetProperty("d");
-            var identify = new JsonObject { ["rpcVersion"] = 1, ["eventSubscriptions"] = EventSubScenes | EventSubInputs };
+            var identify = new JsonObject { ["rpcVersion"] = 1, ["eventSubscriptions"] = EventSubScenes | EventSubInputs | EventSubOutputs };
             if (d.TryGetProperty("authentication", out var auth))
             {
                 if (string.IsNullOrEmpty(password)) throw new ObsAuthException(missing: true);

@@ -62,6 +62,12 @@ public sealed class MainForm : Form
     /// <summary>"마이크 음소거"를 눌렀을 때</summary>
     public event Action? ObsMicToggleRequested;
 
+    /// <summary>방송 하위 탭의 "마커"를 눌렀을 때(명세 17 §4.1)</summary>
+    public event Action? TimelineMarkerRequested;
+
+    /// <summary>"타임라인 폴더"를 눌렀을 때(명세 17 §4.3)</summary>
+    public event Action? TimelineFolderRequested;
+
     /// <summary>OBS 탭 방송 하위 탭에서 카테고리 "검색"을 눌렀을 때(검색어, 명세 14 §2.4a)</summary>
     public event Action<string>? BroadcastSearchRequested;
 
@@ -207,6 +213,8 @@ public sealed class MainForm : Form
         _broadcastTab.Broadcast.MicListRequested += () => ObsMicListRequested?.Invoke();
         _broadcastTab.Broadcast.MicChosen += (uuid, name) => ObsMicChosen?.Invoke(uuid, name);
         _broadcastTab.Broadcast.MicToggleRequested += () => ObsMicToggleRequested?.Invoke();
+        _broadcastTab.Broadcast.MarkerRequested += () => TimelineMarkerRequested?.Invoke();
+        _broadcastTab.Broadcast.TimelineFolderRequested += () => TimelineFolderRequested?.Invoke();
         _broadcastTab.Broadcast.BroadcastSearchRequested += q => BroadcastSearchRequested?.Invoke(q);
         _broadcastTab.Broadcast.BroadcastApplyRequested += (title, kind, game) => BroadcastApplyRequested?.Invoke(title, kind, game);
         _broadcastTab.Broadcast.BroadcastCategoryAssigned += (kind, c) => BroadcastCategoryAssigned?.Invoke(kind, c);
@@ -410,6 +418,9 @@ public sealed class MainForm : Form
 
     /// <summary>방송 탭 › 방송 하위 탭의 마이크 상태·대상 입력을 바꾼다(명세 14 §3).</summary>
     public void SetObsMic(MicState state, string uuid, string name) => _broadcastTab.Broadcast.SetMic(state, uuid, name);
+
+    /// <summary>방송 탭 › 방송 하위 탭의 마커 버튼과 마지막 마커 글자를 맞춘다(명세 17 §4).</summary>
+    public void SetTimeline(bool broadcasting, string lastMarker) => _broadcastTab.Broadcast.SetTimeline(broadcasting, lastMarker);
 
     /// <summary>방송 탭 › 방송 하위 탭의 마이크 입력 드롭다운 목록을 바꾼다(명세 14 §3.1).</summary>
     public void SetObsMicInputs(IReadOnlyList<ObsInputInfo> inputs) => _broadcastTab.Broadcast.SetMicInputs(inputs);

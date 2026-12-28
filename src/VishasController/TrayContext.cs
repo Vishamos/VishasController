@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Media;
 using System.Text.Json;
 using VishasController.Detect;
@@ -29,6 +30,7 @@ public sealed class TrayContext : ApplicationContext
     readonly ObsConnection _obs = new();   // OBS 직접 연결(명세 08 §2)
     readonly DetectRunner _detect;         // 화면 감지 실행(명세 08 §5·§6)
     readonly ObsMicControl _obsMic;        // OBS 마이크 입력·음소거 상태(명세 14 §3). 위젯도 이 상태를 구독한다(Mod-53)
+    readonly TimelineControl _timeline;    // 방송·녹화 상태와 타임라인 CSV(명세 17)
     readonly WidgetForm _widget;           // 송출컴 위젯(명세 14 §4). 마이크·방송 정보 상태를 구독해 보여 주기만 한다
     readonly ToolStripMenuItem _widgetItem;
     enum BalloonAuth { None, Chzzk, Youtube }
@@ -58,6 +60,10 @@ public sealed class TrayContext : ApplicationContext
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         // 로그 파일을 쓰지 못하면 로그 탭에 한 번만 알린다(명세 03 §4.1g)
         FileLog.OnFailure(type => _ui.Post(_ => { if (!_exiting) _mainForm.AddLog(Module.App, $"로그 파일을 쓰지 못함 ({type})", LogLevel.Warn); }, null));
+        _timeline = new TimelineControl(_obs, (text, level) => _mainForm.AddLog(Module.Obs, text, level));
+        _timeline.Changed += () => _mainForm.SetTimeline(_timeline.Broadcasting, _timeline.LastMarkerText);
+        _mainForm.TimelineMarkerRequested += _timeline.Mark;
+        _mainForm.TimelineFolderRequested += _timeline.OpenFolder;
         _synapse = new SynapseControl(_mainForm, _settings, _ui, ShowBalloon, Refresh,
             () => _detect!.ResendCurrent(),   // 다시 연결되면 현재 확정 값을 한 번 보낸다(명세 08 §6.3). _detect는 아래에서 만든다
             () => _lastVishamosSend);
@@ -70,6 +76,7 @@ public sealed class TrayContext : ApplicationContext
             _settings.ColorPresets, _settings.Presets, () => SaveQuickSettings("색 프리셋"),
             new SpacePresetBook(_settings.SpacePresets, _settings.SpaceOrigins, _settings.SpaceLast, _settings.FaceRange, _settings.ObjectRange, _settings.Presets, () => SaveQuickSettings("공간 프리셋")));
         _vishamos.Changed += UpdatePresetViews;
+        _vishamos.Performed += _timeline.Add;
         _broadcast = new BroadcastControl(_settings.Broadcast, () => _synapse.Registered, () => SaveQuickSettings("방송 정보"),
             (text, level) => _mainForm.AddLog(Module.Obs, text, level));
         _broadcast.Changed += () => _mainForm.SetBroadcast(_broadcast);
@@ -100,6 +107,7 @@ public sealed class TrayContext : ApplicationContext
         {
             _ui.Post(_ => _mainForm.SetObs(link), null);
             _ui.Post(_ => _obsMic.OnLink(link), null);
+            _ui.Post(_ => _timeline.OnLink(link), null);
             if (link == ObsLink.Connected)
             {
                 _ = RefreshObsScenesAsync();
@@ -118,6 +126,11 @@ public sealed class TrayContext : ApplicationContext
                 _ = RefreshObsScenesAsync();
             else if (type is "InputMuteStateChanged" or "InputNameChanged" or "InputRemoved")
                 _ui.Post(_ => _obsMic.OnEvent(type, data), null);   // 마이크 상태는 이벤트로만 바뀐다(명세 14 §3.4)
+            else if (type is "StreamStateChanged" or "RecordStateChanged")
+            {
+                var at = Stopwatch.GetTimestamp();   // 경과는 받은 때를 기준으로 센다(명세 17 §3.4)
+                _ui.Post(_ => _timeline.OnEvent(type, data, at), null);
+            }
         };
         _mainForm.PresetAddRequested += () => EditPreset(null);
         _mainForm.PresetEditRequested += EditPreset;
@@ -160,6 +173,11 @@ public sealed class TrayContext : ApplicationContext
         _obs.LogEmitted += text => _ui.Post(_ => _mainForm.AddLog(Module.Obs, text), null);
         _detect = new DetectRunner(_obs, SendDetectAsync, text => _ui.Post(_ => _mainForm.AddLog(Module.Obs, text), null));
         _detect.StatusChanged += text => _ui.Post(_ => _mainForm.SetObsDetectStatus(text), null);   // 백그라운드에서 불릴 수 있어 UI로 넘긴다
+        _detect.Confirmed += text =>
+        {
+            var at = Stopwatch.GetTimestamp();
+            _ui.Post(_ => _timeline.Add("감지", text, at), null);
+        };
         _mainForm.VishamosConfigGetRequested += () => _ = _vishamos.SendAsync(c => c.RequestVishamosConfigAsync());
         _mainForm.VishamosConfigSetRequested += data => _ = _vishamos.SendAsync(c => c.SetVishamosConfigAsync(data));
         _mainForm.PresetKeyEditRequested += OpenKeyEdit;
@@ -245,6 +263,7 @@ public sealed class TrayContext : ApplicationContext
     {
         if (programUuid != null && programUuid != _obsProgramUuid)
             FileLog.Record(Module.Obs, $"방송 장면: {scenes.FirstOrDefault(s => s.Uuid == programUuid)?.Name}");
+        if (programUuid != null) _timeline.Scene(programUuid, scenes.FirstOrDefault(s => s.Uuid == programUuid)?.Name ?? programUuid);
         _obsScenes = scenes;
         _obsProgramUuid = programUuid;
         // 이름이 바뀐 장면은 저장된 표시 이름만 고친다(명세 08 §3.7)
@@ -296,6 +315,7 @@ public sealed class TrayContext : ApplicationContext
     void ApplyPreset(PresetSetting preset, string from)
     {
         FileLog.Record(Module.Synapse, $"프리셋 적용: {preset.Name} ({from})");   // 보낸 항목은 보내는 곳에서 이어 적는다
+        _timeline.Add("프리셋", preset.Name);   // 함께 바뀌는 의상·공간은 따로 적지 않는다(명세 17 §2.2a)
         _vishamos.SelectPreset(preset);
         SetLastApplied(preset);
         UpdatePresetViews();
@@ -893,6 +913,7 @@ public sealed class TrayContext : ApplicationContext
         if (_exiting) return;
         _exiting = true;
         _aliveTimer.Dispose();
+        _timeline.Flush();
         LastAlive.Write();   // 꺼진 시각(명세 10 §2.2b)
         _mainForm.FlushWindow();   // 기다리던 창 위치·크기 저장이 있으면 지금 한다
         _chzzk.Dispose();         // 채팅 알림 타이머를 멈춘다

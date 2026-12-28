@@ -201,7 +201,8 @@ public sealed class VishamosControl : IModuleControl
             Book.AddSpaceTo(data, id, Spaces, fromPopup);
             if (await client.SetVishamosConfigAsync(data.ToJsonString()))
             {
-                if (record) Record($"공간 변경: {id}{(Book.Current(id) is { } used ? $" › {used.Name}" : " (원본)")}");
+                if (record) Record($"공간 변경: {id}{(Book.Current(id) is { } used ? $" › {used.Name}" : " (원본)")}",
+                    "공간", Book.Current(id) is { } space ? $"{id} / {space.Name}" : id);
                 return true;
             }
             _mainForm.AddLog(Module.Vishamos, "공간 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
@@ -312,7 +313,7 @@ public sealed class VishamosControl : IModuleControl
             if (mainChosen) data["weapon"] = weapon;
             data["sub_weapon"] = subWeapon;
             _markSent();
-            if (await client.SetVishamosConfigAsync(data.ToJsonString())) Record($"무기 변경: {Describe(data)}");
+            if (await client.SetVishamosConfigAsync(data.ToJsonString())) Record($"무기 변경: {Describe(data)}", "무기", WeaponText(weapon, subWeapon));
             else _mainForm.AddLog(Module.Vishamos, "무기 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"무기 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
@@ -331,7 +332,7 @@ public sealed class VishamosControl : IModuleControl
             _pendingSwitch = null;   // 늦게 온 전환 답의 의상이 방금 고른 의상을 덮지 않게
             PushColorView();
             _markSent();
-            if (await client.SetVishamosConfigAsync(new JsonObject { ["outfit"] = id }.ToJsonString())) Record($"의상 변경: {id}");
+            if (await client.SetVishamosConfigAsync(new JsonObject { ["outfit"] = id }.ToJsonString())) Record($"의상 변경: {id}", "의상", id);
             else _mainForm.AddLog(Module.Vishamos, "의상 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"의상 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
@@ -353,7 +354,7 @@ public sealed class VishamosControl : IModuleControl
             var data = new JsonObject { ["outfit"] = preset.Outfit };
             preset.AddTo(data, ColorItemsOf(preset));   // 처리 순서상 outfit 다음에 색(규약 §2)
             _markSent();
-            if (await client.SetVishamosConfigAsync(data.ToJsonString())) Record($"의상 색 변경: {preset.Outfit}, 색 프리셋 {preset.Name}");
+            if (await client.SetVishamosConfigAsync(data.ToJsonString())) Record($"의상 색 변경: {preset.Outfit}, 색 프리셋 {preset.Name}", "의상", $"{preset.Outfit} / {preset.Name}");
             else _mainForm.AddLog(Module.Vishamos, "의상 색 변경을 Vishamos로 보내지 못함", LogLevel.Warn);
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"의상 색 변경 실패 ({e.GetType().Name})", LogLevel.Warn); }
@@ -385,7 +386,7 @@ public sealed class VishamosControl : IModuleControl
                 _mainForm.AddLog(Module.Vishamos, "캐릭터 전환을 Vishamos로 보내지 못함", LogLevel.Warn);
                 return;
             }
-            Record($"캐릭터 변경: {id} ({EffectiveMotion(Selection)})");
+            Record($"캐릭터 변경: {id} ({EffectiveMotion(Selection)})", "캐릭터", id);
             _resendDetect();   // Vishamos가 캐릭터를 바꾸면 감지 상태를 지우므로 다시 보낸다(명세 10 §2.7)
         }
         catch (Exception e) { _mainForm.AddLog(Module.Vishamos, $"캐릭터 전환 실패 ({e.GetType().Name})", LogLevel.Warn); }
@@ -641,6 +642,22 @@ public sealed class VishamosControl : IModuleControl
     // ── 조작 기록 (명세 03 §4.1c) ───────────────────────────
 
     static void Record(string text) => FileLog.Record(Module.Vishamos, text);
+
+    /// <summary>바꾸기를 보냈을 때(종류, 이름). 방송 타임라인에 적는다(명세 17 §2.2)</summary>
+    public event Action<string, string>? Performed;
+
+    /// <summary>조작 기록을 남기고 같은 자리에서 타임라인에도 알린다</summary>
+    void Record(string text, string kind, string name)
+    {
+        Record(text);
+        Performed?.Invoke(kind, name);
+    }
+
+    // 조합의 표시 이름. 캐릭터 목록에 없으면 id로 적는다
+    string WeaponText(string? weapon, string? subWeapon) =>
+        WeaponCombos.Build(Characters?.FirstOrDefault(c => c.Id == Selection?.Character))
+            .FirstOrDefault(x => x.Weapon == weapon && x.SubWeapon == subWeapon)?.Text
+        ?? (subWeapon == null ? weapon ?? "맨손" : $"{weapon ?? "맨손"} + {subWeapon}");
 
     /// <summary>보낸 config.set의 항목. 짧은 값은 함께 적고, 키 목록·색·면·소품 같은 것은 키 이름만 적는다</summary>
     static string Describe(JsonObject data) => string.Join(", ", data.Where(kv => kv.Key != "game").Select(kv =>

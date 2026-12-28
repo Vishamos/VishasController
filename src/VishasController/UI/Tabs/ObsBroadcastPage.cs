@@ -53,6 +53,11 @@ public sealed class ObsBroadcastPage : UserControl
     readonly ComboBox _mic = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
     readonly CheckBox _mute = new() { Text = "마이크 음소거", Appearance = Appearance.Button, AutoSize = true, Enabled = false };
     readonly Label _state = new() { AutoSize = true, Margin = new Padding(12, 8, 3, 3) };
+
+    // 타임라인
+    readonly Button _marker = new() { Text = "마커", AutoSize = true, Enabled = false };
+    readonly Label _lastMarker = new() { AutoSize = true, Margin = new Padding(9, 8, 3, 3) };
+
     IReadOnlyList<ObsInputInfo> _inputs = [];
     string _uuid = "";
     string _name = "";
@@ -74,6 +79,12 @@ public sealed class ObsBroadcastPage : UserControl
 
     /// <summary>"마이크 음소거"를 눌렀을 때</summary>
     public event Action? MicToggleRequested;
+
+    /// <summary>"마커"를 눌렀을 때(명세 17 §4.1)</summary>
+    public event Action? MarkerRequested;
+
+    /// <summary>"타임라인 폴더"를 눌렀을 때(명세 17 §4.3)</summary>
+    public event Action? TimelineFolderRequested;
 
     /// <summary>"유튜브 연동"을 눌렀을 때</summary>
     public event Action? YoutubeAuthClicked;
@@ -165,6 +176,14 @@ public sealed class ObsBroadcastPage : UserControl
         row.Controls.Add(_mute);
         row.Controls.Add(_state);
         root.Controls.Add(row);
+
+        // ── 타임라인(명세 17 §4) ──
+        var timelineRow = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 12, 0, 0) };
+        var folder = new Button { Text = "타임라인 폴더", AutoSize = true, Margin = new Padding(12, 3, 3, 3) };
+        timelineRow.Controls.AddRange([_marker, _lastMarker, folder]);
+        _marker.Click += (_, _) => MarkerRequested?.Invoke();
+        folder.Click += (_, _) => TimelineFolderRequested?.Invoke();
+        root.Controls.Add(timelineRow);
         Controls.Add(root);
 
         _mic.DropDown += (_, _) => MicListRequested?.Invoke();
@@ -305,6 +324,15 @@ public sealed class ObsBroadcastPage : UserControl
             _results.EndUpdate();
         }
         finally { _updating = false; }
+    }
+
+    // ── 타임라인 ────────────────────────────────────────────
+
+    /// <summary>마커 버튼은 방송 중에만 켠다. 마지막 마커 글자를 옆에 보인다(명세 17 §4.1·§4.2)</summary>
+    public void SetTimeline(bool broadcasting, string lastMarker)
+    {
+        _marker.Enabled = broadcasting;
+        _lastMarker.Text = lastMarker;
     }
 
     // ── 마이크 ──────────────────────────────────────────────
