@@ -77,7 +77,7 @@ public sealed class StateLine
     static bool IsWeaponListed(PresetState s, VishamosCharacter c) =>
         WeaponCombos.Build(c).Any(w => w.Weapon == s.Weapon && w.SubWeapon == s.SubWeapon);
 
-    static bool IsPoseListed(PresetState s, VishamosCharacter c) => s.Pose == null || c.Poses().Contains(s.Pose);
+    static bool IsPoseListed(PresetState s, VishamosCharacter c) => s.Pose == null || c.ActionsPending || c.Poses().Contains(s.Pose);
 
     /// <summary>
     /// 받은 상태를 저장 형식으로 바꾼다. stored는 이름이 같은 저장된 상태이고, 그 감지로 들어가는 키와 감지 줄은 그대로 남긴다(§4.14).

@@ -32,6 +32,7 @@ public sealed class SynapseClient
     public event Action<DeviceLog>? BodyLogReceived;           // 바디 로그(from 31, 명세 05 §6.7)
     public event Action<BodyConfig>? BodyConfigReceived;       // 바디 config.get 답(from 31)
     public event Action<IReadOnlyList<VishamosCharacter>>? VishamosCharactersReceived;   // Vishamos characters.get 답(from 11)
+    public event Action<string, int, IReadOnlyList<(string Layer, string State)>>? VishamosActionsReceived;   // Vishamos actions.get 답(from 11): 캐릭터, 구성 번호, 동작
     public event Action<IReadOnlyList<VishamosSpace>>? VishamosSpacesReceived;   // Vishamos spaces.get 답(from 11)
     public event Action<IReadOnlyList<string>>? VishamosSpaceImagesReceived;   // Vishamos space_images.get 답(from 11)
     public event Action<IReadOnlyList<VishamosObjectKind>>? VishamosSpaceObjectsReceived;   // Vishamos space_objects.get 답(from 11)
@@ -217,6 +218,9 @@ public sealed class SynapseClient
     /// <summary>Vishamos에 캐릭터 목록(characters.get)을 요청한다. 답은 VishamosCharactersReceived로 온다.</summary>
     public Task<bool> RequestVishamosCharactersAsync() => SendAsync(MessageParser.CharactersGetJson(Signature, VishamosSignature));
 
+    /// <summary>Vishamos에 무기 하나의 동작 목록(actions.get)을 요청한다. 답은 VishamosActionsReceived로 온다.</summary>
+    public Task<bool> RequestVishamosActionsAsync(string character, int set) => SendAsync(MessageParser.ActionsGetJson(Signature, VishamosSignature, character, set));
+
     /// <summary>Vishamos에 공간 목록(spaces.get)을 요청한다. 답은 VishamosSpacesReceived로 온다.</summary>
     public Task<bool> RequestVishamosSpacesAsync() => SendAsync(MessageParser.SpacesGetJson(Signature, VishamosSignature));
 
@@ -396,6 +400,13 @@ public sealed class SynapseClient
                     if (root.TryGetProperty("from", out var kf) && kf.TryGetInt32(out var kfrom) && kfrom == VishamosSignature
                         && MessageParser.ParseCharacters(data) is { } characters)
                         Post(() => VishamosCharactersReceived?.Invoke(characters));
+                    break;
+
+                case "actions.get":
+                    // from 11만 받는다(Vishamos 규약 §2.3)
+                    if (root.TryGetProperty("from", out var acf) && acf.TryGetInt32(out var acfrom) && acfrom == VishamosSignature
+                        && MessageParser.ParseActions(data) is { } answer)
+                        Post(() => VishamosActionsReceived?.Invoke(answer.Character, answer.Set, answer.Actions));
                     break;
 
                 case "spaces.get":

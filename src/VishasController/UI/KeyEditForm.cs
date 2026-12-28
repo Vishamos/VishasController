@@ -42,6 +42,7 @@ public sealed partial class KeyEditForm : Form
     readonly string[] _doNames;
     readonly string[] _doValues;
     readonly bool _hasInfo;   // 캐릭터 목록을 받았는지. 아니면 동작·무기 목록에는 저장된 값만 있다(§2.6)
+    readonly bool _hasActions;   // 동작·포즈 이름까지 받았는지. 아니면 동작·포즈 목록에는 저장된 값만 있다(명세 10 §1.5d-2)
     readonly List<WhatItem> _actionItems;
     readonly IReadOnlyList<VishamosCharacterSet> _mainSets;
     readonly IReadOnlyList<VishamosCharacterSet> _subSets;
@@ -70,6 +71,7 @@ public sealed partial class KeyEditForm : Form
         _doNames = _tracking ? DoNames[2..] : DoNames;
         _doValues = _tracking ? DoValues[2..] : DoValues;
         _hasInfo = info != null;
+        _hasActions = info is { ActionsPending: false };
         _save = save;
         _detectNames = detectNames;
         var common = preset.KeysOrDefault();
@@ -210,7 +212,7 @@ public sealed partial class KeyEditForm : Form
         };
         if (kind == PresetKey.DoWeapon && !_hasInfo) items.Add(WeaponItem(null));
         var extras = new List<PresetKey>();
-        if (!_hasInfo) extras.AddRange(_stored.Where(k => k.Do == kind));
+        if (!_hasInfo || (kind == PresetKey.DoAction && !_hasActions)) extras.AddRange(_stored.Where(k => k.Do == kind));
         else if (own != null && own.Do == kind) extras.Add(own);
         foreach (var k in extras)
             if (ItemOf(k) is { } item && !items.Any(x => x.A == item.A && x.B == item.B)) items.Add(item);
@@ -245,7 +247,7 @@ public sealed partial class KeyEditForm : Form
     List<PoseItem> PoseItems(PresetKey own)
     {
         var items = new List<PoseItem>(_poseItems);
-        var extras = _hasInfo ? [own] : _stored;
+        var extras = _hasActions ? [own] : _stored;
         foreach (var k in extras.Where(k => k.Do == PresetKey.DoWeapon && k.PoseSet))
             if (!items.Any(x => x.Set && x.Pose == k.Pose)) items.Add(new PoseItem(k.Pose!, true, k.Pose));   // 포즈 없음은 항상 있어 여기서는 null이 아니다
         return items;

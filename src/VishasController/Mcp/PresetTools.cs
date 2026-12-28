@@ -110,6 +110,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
     public Task<string> ListActions([Description("캐릭터 id(list_presets의 character)")] string character, CancellationToken ct) => OnUi(() =>
     {
         var c = FindCharacter(character);
+        RequireActions(c);
         return new
         {
             actions = c.AllActions().Select(a => new { layer = a.Layer, state = a.State }).ToList(),
@@ -318,6 +319,12 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         return list.FirstOrDefault(c => c.Id == id) ?? throw new McpException("그 캐릭터가 Vishamos 목록에 없습니다");
     }
 
+    /// <summary>동작·포즈 이름이 필요한 도구는 다 받기 전에는 거절한다(명세 10 §1.5d-2)</summary>
+    static void RequireActions(VishamosCharacter c)
+    {
+        if (c.ActionsPending) throw new McpException("동작 목록을 받는 중입니다. 잠시 뒤 다시 부르세요");
+    }
+
     IReadOnlyList<VishamosSpace> Spaces() => vishamos.Spaces
         ?? throw new McpException("Vishamos의 공간 목록을 받지 못했습니다. Vishamos를 켠 뒤 다시 하세요");
 
@@ -361,6 +368,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         if (string.IsNullOrEmpty(preset.Character)) throw new McpException("캐릭터가 정해지지 않은 프리셋은 쓸 수 없습니다");
         var character = FindCharacter(preset.Character);
         if (!IsTarget(preset)) throw new McpException("keys는 애니메이터로 움직이는 프리셋에만 쓸 수 있습니다(이 프리셋은 트래킹. create_preset은 keys를 빼면 복사할 수 있음)");
+        RequireActions(character);
         if (lines is not { Length: > 0 }) throw new McpException("keys가 비었습니다");
         if (lines.Length > MaxKeys) throw new McpException($"keys는 {MaxKeys}줄까지입니다");
 
@@ -383,6 +391,7 @@ public sealed class PresetTools(SynchronizationContext ui, List<PresetSetting> p
         if (string.IsNullOrEmpty(preset.Character)) throw new McpException("캐릭터가 정해지지 않은 프리셋은 쓸 수 없습니다");
         var character = FindCharacter(preset.Character);
         if (!IsTarget(preset)) throw new McpException("states는 애니메이터로 움직이는 프리셋에만 쓸 수 있습니다(이 프리셋은 트래킹)");
+        RequireActions(character);
         if (lines.Length > PresetState.MaxStates) throw new McpException($"상태는 \"기본\"을 포함해 {PresetState.MaxStates}개까지입니다");
 
         var old = preset.States ?? [];

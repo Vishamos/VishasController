@@ -586,9 +586,62 @@ public sealed class VishamosControl : IModuleControl
 
     public void OnCharacters(IReadOnlyList<VishamosCharacter> list)
     {
+        // 동작 이름은 애니메이터를 지원하는 캐릭터만 따로 받는다(명세 10 §1.5d-1)
+        list = list.Select(c => c.Supports(VishamosMotion.Animator) && c.Sets is { Count: > 0 } ? c with { ActionsPending = true } : c).ToList();
         Characters = list;
         _mainForm.SetVishamosCharacters(list);
         Changed?.Invoke();
+        _ = LoadActionsAsync(list);
+    }
+
+    int _actionsRun;   // 새 characters.get 답이나 연결 끊김마다 올려, 하던 받기를 그만둔다
+    (string Character, int Set, TaskCompletionSource<IReadOnlyList<(string Layer, string State)>> Answer)? _actionsWait;
+
+    /// <summary>무기마다 actions.get을 하나씩 보내 모두 끝나면 Characters를 한 번에 바꾼다(명세 10 §1.5d-1·§1.5d-2).
+    /// 화면의 목록은 동작 이름을 쓰지 않으므로 다시 채우지 않는다(고른 상태를 되돌리지 않게). 키 편집 창과 MCP는 열 때·부를 때 Characters를 읽는다</summary>
+    async Task LoadActionsAsync(IReadOnlyList<VishamosCharacter> list)
+    {
+        var run = ++_actionsRun;
+        var missed = 0;
+        var loaded = new List<VishamosCharacter>();
+        foreach (var c in list)
+        {
+            if (!c.ActionsPending)
+            {
+                loaded.Add(c);
+                continue;
+            }
+            var sets = new List<VishamosCharacterSet>();
+            foreach (var s in c.Sets!)
+            {
+                var actions = await RequestActionsAsync(c.Id, s.Set);
+                if (run != _actionsRun) return;
+                if (actions == null) missed++;
+                sets.Add(s with { Actions = actions ?? [] });
+            }
+            loaded.Add(c with { Sets = sets, ActionsPending = false });
+        }
+        Characters = loaded;
+        if (missed > 0) _mainForm.AddLog(Module.Vishamos, $"동작 목록을 {missed}개 받지 못함", LogLevel.Warn);
+    }
+
+    /// <summary>actions.get 하나를 보내고 답을 기다린다. 보내지 못했거나 5초 안에 답이 없으면 null</summary>
+    async Task<IReadOnlyList<(string Layer, string State)>?> RequestActionsAsync(string character, int set)
+    {
+        var client = _linkedClient();
+        if (client == null) return null;
+        var answer = new TaskCompletionSource<IReadOnlyList<(string Layer, string State)>>();
+        _actionsWait = (character, set, answer);
+        _markSent();
+        var timeout = Task.Delay(TimeSpan.FromSeconds(5));
+        if (!await client.RequestVishamosActionsAsync(character, set)) return null;
+        return await Task.WhenAny(answer.Task, timeout) == answer.Task ? answer.Task.Result : null;
+    }
+
+    /// <summary>기다리는 요청과 character·set이 맞지 않는 답은 버린다</summary>
+    public void OnActions(string character, int set, IReadOnlyList<(string Layer, string State)> actions)
+    {
+        if (_actionsWait is { } wait && wait.Character == character && wait.Set == set) wait.Answer.TrySetResult(actions);
     }
 
     public void OnSpaces(IReadOnlyList<VishamosSpace> list)
@@ -607,6 +660,7 @@ public sealed class VishamosControl : IModuleControl
         {
             _config = null;
             Version = null;
+            _actionsRun++;
             Characters = null;
             _mainForm.SetVishamosCharacters(null);
             Spaces = null;
@@ -687,6 +741,7 @@ public sealed class VishamosControl : IModuleControl
         client.VishamosLogReceived += _mainForm.AddVishamosLog;
         client.VishamosConfigReceived += OnConfig;
         client.VishamosCharactersReceived += OnCharacters;
+        client.VishamosActionsReceived += OnActions;
         client.VishamosSpacesReceived += OnSpaces;
         client.VishamosSpaceImagesReceived += OnSpaceImages;
         client.VishamosSpaceObjectsReceived += OnSpaceObjects;
@@ -697,6 +752,7 @@ public sealed class VishamosControl : IModuleControl
         client.VishamosLogReceived -= _mainForm.AddVishamosLog;
         client.VishamosConfigReceived -= OnConfig;
         client.VishamosCharactersReceived -= OnCharacters;
+        client.VishamosActionsReceived -= OnActions;
         client.VishamosSpacesReceived -= OnSpaces;
         client.VishamosSpaceImagesReceived -= OnSpaceImages;
         client.VishamosSpaceObjectsReceived -= OnSpaceObjects;

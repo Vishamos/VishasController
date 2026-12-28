@@ -54,13 +54,13 @@ public sealed class KeyLine
 
     static bool IsListed(PresetKey k, VishamosCharacter c) => k.Do switch
     {
-        PresetKey.DoAction => c.AllActions().Contains((k.Layer, k.State)) && IsConditionListed(k, c),
+        PresetKey.DoAction => (c.ActionsPending || c.AllActions().Contains((k.Layer, k.State))) && IsConditionListed(k, c),
         PresetKey.DoWeapon => WeaponCombos.Build(c).Any(w => w.Weapon == k.Weapon && w.SubWeapon == k.SubWeapon) && IsPoseListed(k, c),
         _ => true,
     };
 
     /// <summary>기본 포즈(PoseSet 아님)와 포즈 없음(null)은 항상 된다</summary>
-    static bool IsPoseListed(PresetKey k, VishamosCharacter c) => !k.PoseSet || k.Pose == null || c.Poses().Contains(k.Pose);
+    static bool IsPoseListed(PresetKey k, VishamosCharacter c) => !k.PoseSet || k.Pose == null || c.ActionsPending || c.Poses().Contains(k.Pose);
 
     /// <summary>동작의 조건 무기는 조합이 아니라 주무기 목록에서 본다. 맨손(null)은 항상 된다</summary>
     static bool IsConditionListed(PresetKey k, VishamosCharacter c) =>

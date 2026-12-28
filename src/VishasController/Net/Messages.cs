@@ -102,7 +102,7 @@ public sealed record VishamosInteractable(string Uid, IReadOnlyList<string> Trig
 public sealed record VishamosObjectKind(string Id, bool Image, IReadOnlyList<string>? Triggers = null);
 
 /// <summary>
-/// characters.get 답의 구성(무기) 하나(규약 §2.3). Actions는 그 구성에서 action_keys에 쓸 수 있는 (레이어, 상태).
+/// characters.get 답의 구성(무기) 하나(규약 §2.3). Actions는 그 구성에서 action_keys에 쓸 수 있는 (레이어, 상태)이고 actions.get으로 따로 받는다(받기 전에는 빈 목록).
 /// Weapon은 weapon 키에 넣을 값(null은 맨손), Slot은 main·sub·both(그 밖은 ""), AllowSub는 주무기로 들 때 보조무기를 함께 들 수 있는지.
 /// </summary>
 public sealed record VishamosCharacterSet(int Set, string Name, IReadOnlyList<(string Layer, string State)> Actions,
@@ -111,6 +111,9 @@ public sealed record VishamosCharacterSet(int Set, string Name, IReadOnlyList<(s
 /// <summary>Vishamos characters.get 답의 캐릭터 하나(규약 §2.3). 이 컨트롤러는 id·motions·outfits·sets·eyes를 쓴다. Eyes는 캐릭터마다 하나이고 모든 의상이 같이 쓰는 눈 텍스처 id(없으면 빈 목록). Motions는 지원하는 움직임(트래킹 먼저). 비었으면 모르는 것으로 보고 둘 다 지원한다고 본다.</summary>
 public sealed record VishamosCharacter(string Id, IReadOnlyList<string> Motions, IReadOnlyList<string> Outfits, IReadOnlyList<VishamosCharacterSet>? Sets = null, IReadOnlyList<string>? Eyes = null, IReadOnlyDictionary<string, IReadOnlyList<string>>? ColorItems = null)
 {
+    /// <summary>동작 이름(actions.get)을 아직 다 받지 않았다. 이때 동작·포즈는 "목록에 없음"으로 판정하지 않는다(명세 10 §1.5d-2)</summary>
+    public bool ActionsPending { get; init; }
+
     public bool Supports(string motion) => Motions.Count == 0 || Motions.Contains(motion);
 
     const string PoseLayer = "UpperPose";   // 팔 포즈 레이어. 동작으로는 재생되지 않는다(명세 11 §2.26)
@@ -224,6 +227,26 @@ public static class MessageParser
     /// <summary>Vishamos에 캐릭터 목록 요청(Vishamos 규약 §2.3, 41 → 기기).</summary>
     public static string CharactersGetJson(int signature, int to) =>
         $$"""{"to":{{to}},"from":{{signature}},"type":"characters.get","data":""}""";
+
+    /// <summary>Vishamos에 무기 하나의 동작 목록 요청(Vishamos 규약 §2.3, 41 → 기기).</summary>
+    public static string ActionsGetJson(int signature, int to, string character, int set)
+    {
+        var data = new System.Text.Json.Nodes.JsonObject { ["character"] = character, ["set"] = set };
+        var msg = new System.Text.Json.Nodes.JsonObject { ["to"] = to, ["from"] = signature, ["type"] = "actions.get", ["data"] = data };
+        return msg.ToJsonString();
+    }
+
+    /// <summary>actions.get 답. character·set은 요청과 짝을 맞추는 값이고, 레이어·상태가 문자열이 아닌 항목은 뺀다. 형식이 다르면 null.</summary>
+    public static (string Character, int Set, IReadOnlyList<(string Layer, string State)> Actions)? ParseActions(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object || GetString(data, "character") is not { Length: > 0 } character
+            || !data.TryGetProperty("set", out var no) || no.ValueKind != JsonValueKind.Number || !no.TryGetInt32(out var set)
+            || !data.TryGetProperty("actions", out var arr) || arr.ValueKind != JsonValueKind.Array) return null;
+        var actions = new List<(string, string)>();
+        foreach (var a in arr.EnumerateArray())
+            if (GetString(a, "layer") is { Length: > 0 } layer && GetString(a, "state") is { Length: > 0 } state) actions.Add((layer, state));
+        return (character, set, actions);
+    }
 
     /// <summary>Vishamos에 공간 목록 요청(Vishamos 규약 §2.4, 41 → 기기).</summary>
     public static string SpacesGetJson(int signature, int to) =>
@@ -352,7 +375,7 @@ public static class MessageParser
         return list;
     }
 
-    /// <summary>캐릭터의 sets. set이 0 이상 정수가 아닌 항목은 버리고, actions에서 레이어·상태가 문자열이 아닌 항목은 뺀다.</summary>
+    /// <summary>캐릭터의 sets. set이 0 이상 정수가 아닌 항목은 버린다. 동작 이름은 여기 없다(actions.get).</summary>
     static List<VishamosCharacterSet> ParseSets(JsonElement character)
     {
         var sets = new List<VishamosCharacterSet>();
@@ -361,13 +384,9 @@ public static class MessageParser
         {
             if (s.ValueKind != JsonValueKind.Object || !s.TryGetProperty("set", out var no) || no.ValueKind != JsonValueKind.Number
                 || !no.TryGetInt32(out var setNo) || setNo < 0) continue;
-            var actions = new List<(string, string)>();
-            if (s.TryGetProperty("actions", out var acts) && acts.ValueKind == JsonValueKind.Array)
-                foreach (var a in acts.EnumerateArray())
-                    if (GetString(a, "layer") is { Length: > 0 } layer && GetString(a, "state") is { Length: > 0 } state) actions.Add((layer, state));
             var weapon = s.TryGetProperty("weapon", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() : null;
             var allowSub = !(s.TryGetProperty("allow_sub", out var allow) && allow.ValueKind == JsonValueKind.False);
-            sets.Add(new VishamosCharacterSet(setNo, GetString(s, "name"), actions, weapon, GetString(s, "slot"), allowSub));
+            sets.Add(new VishamosCharacterSet(setNo, GetString(s, "name"), [], weapon, GetString(s, "slot"), allowSub));
         }
         return sets;
     }
