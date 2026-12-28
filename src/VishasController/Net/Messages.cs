@@ -77,7 +77,8 @@ public sealed record VishamosConfig(double? ReconnectSec, double? RegisterTimeou
     bool WeaponPresent = false, string? Weapon = null, bool SubWeaponPresent = false, string? SubWeapon = null,
     IReadOnlyDictionary<string, SpaceFace>? SpaceFaces = null,
     bool SpaceObjectsPresent = false,    // space_objects 키가 있었는지. 없으면 투명 공간(명세 12 §5.0b)
-    string? Version = null);             // Vishamos 버전 글자(명세 15 §4.7a). 옛 빌드는 키가 없어 null
+    string? Version = null,              // Vishamos 버전 글자(명세 15 §4.7a). 옛 빌드는 키가 없어 null
+    IReadOnlyDictionary<string, string>? Transition = null);   // 전환 연출(종류 → id, 형식이 맞는 종류만). transition 객체가 없으면 null(명세 07 §1.8)
 
 /// <summary>
 /// 바디 config.get 답(Body 규약 §6.2). 키가 없거나 형식이 틀리면 null(그 칸은 비활성, 명세 05 §6.2).
@@ -406,6 +407,13 @@ public static class MessageParser
     /// <summary>프레임 통계 로그 줄의 머리(명세 07 §3.2a). 이 줄은 로그 탭에 넣지 않는다.</summary>
     public const string FrameStatsPrefix = "[프레임 통계]";
 
+    /// <summary>전환 연출 키와 종류(Vishamos 규약 §2.12).</summary>
+    public const string TransitionKey = "transition";
+    public const string TransitionSpace = "space";
+    public const string TransitionCharacter = "character";
+    public const string TransitionObject = "object";
+    public const string TransitionWeapon = "weapon";
+
     /// <summary>Vishamos의 config.get 답(from 11). 키가 없거나 형식이 틀리면 null(그 칸은 비활성).</summary>
     public static VishamosConfig ParseVishamosConfig(JsonElement data)
     {
@@ -430,7 +438,17 @@ public static class MessageParser
             WeaponKey(data, "sub_weapon", out var subWeapon), subWeapon,
             ParseSpaceFaces(data),
             data.TryGetProperty("space_objects", out var objects) && objects.ValueKind == JsonValueKind.Object,
-            GetString(data, "version") is { Length: > 0 } version ? version : null);
+            GetString(data, "version") is { Length: > 0 } version ? version : null,
+            ParseTransition(data));
+    }
+
+    static Dictionary<string, string>? ParseTransition(JsonElement data)
+    {
+        if (!data.TryGetProperty(TransitionKey, out var t) || t.ValueKind != JsonValueKind.Object) return null;
+        var result = new Dictionary<string, string>();
+        foreach (var kind in new[] { TransitionSpace, TransitionCharacter, TransitionObject, TransitionWeapon })
+            if (GetString(t, kind) is { Length: > 0 } id) result[kind] = id;
+        return result;
     }
 
     /// <summary>바디 설정 키(Body 규약 §6.2). 재접속 간격·등록 대기는 비샤모스와 같은 키 이름이다.</summary>
