@@ -227,7 +227,7 @@ public sealed class VishamosSettingsTab : UserControl
 
     Control TransitionPicker(string kind, string name, (string Id, string Name)[] choices)
     {
-        var box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 };
+        var box = new NoWheelComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 };
         foreach (var (id, text) in choices) box.Items.Add(new Choice(id, text));
         // SelectionChangeCommitted는 사용자가 고를 때만 온다. 받은 값으로 맞출 때는 보내지 않는다(명세 07 §1.4a)
         box.SelectionChangeCommitted += (_, _) =>
@@ -341,6 +341,17 @@ public sealed class VishamosSettingsTab : UserControl
                     item.MaximumSize = new Size(Math.Max(1, group.ClientSize.Width - group.Padding.Horizontal - item.Margin.Horizontal), 0);
             };
         return group;
+    }
+
+    /// <summary>마우스 휠로 값이 바뀌지 않는 콤보(명세 07 §1.4a). 펼친 목록의 휠 스크롤은 그대로 둔다</summary>
+    sealed class NoWheelComboBox : ComboBox
+    {
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            // Handled면 콤보의 기본 처리(값 바꾸기)를 하지 않는다
+            if (!DroppedDown && e is HandledMouseEventArgs handled) handled.Handled = true;
+            else base.OnMouseWheel(e);
+        }
     }
 
     static FlowLayoutPanel Column(params Control[] controls)
