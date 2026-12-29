@@ -647,7 +647,7 @@ public sealed class DetectSettingsForm : Form
 
     TextBox NameBox(string text, Action<string> set, int width)
     {
-        var box = new TextBox { Text = text, Width = width, MaxLength = 32 };
+        var box = new HalfWidthTextBox { Text = text, Width = width, MaxLength = 32 };
         box.TextChanged += (_, _) => { set(box.Text); Touch(); };
         return box;
     }

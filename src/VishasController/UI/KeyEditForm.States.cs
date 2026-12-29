@@ -136,7 +136,7 @@ public sealed partial class KeyEditForm
     sealed class StateValues : FlowLayoutPanel
     {
         readonly KeyEditForm _form;
-        readonly TextBox _name = new() { Width = 180 };
+        readonly HalfWidthTextBox _name = new() { Width = 180 };
         readonly List<StateEnter> _enter;
         readonly FlowLayoutPanel _chips = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MaximumSize = new Size(470, 0), Margin = Padding.Empty };
         readonly ComboBox _kind = Choice(70);

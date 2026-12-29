@@ -115,7 +115,7 @@ public sealed class ModuleSettingsForm : Form
 
         layout.Controls.Add(new Label { Text = _isFolder ? "서버 폴더" : "실행 경로", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         layout.SetColumnSpan(layout.Controls[^1], 2);
-        _path = new TextBox { Text = current.Path, Dock = DockStyle.Fill };
+        _path = new HalfWidthTextBox { Text = current.Path, Dock = DockStyle.Fill };
         var browse = new Button { Text = "찾아보기…", AutoSize = true };
         browse.Click += (_, _) => Browse();
         layout.Controls.Add(_path);
@@ -151,7 +151,7 @@ public sealed class ModuleSettingsForm : Form
             var label = new Label { Text = "서버 주소 (예: ws://<서버 PC IP>:4000)", AutoSize = true, Margin = new Padding(3, 12, 3, 3) };
             layout.Controls.Add(label);
             layout.SetColumnSpan(label, 2);
-            _url = new TextBox { Text = serverUrl, Dock = DockStyle.Fill };
+            _url = new HalfWidthTextBox { Text = serverUrl, Dock = DockStyle.Fill };
             layout.Controls.Add(_url);
             layout.SetColumnSpan(_url, 2);
         }

@@ -31,14 +31,14 @@ public sealed class ObsBroadcastPage : UserControl
     readonly Label _nowYoutubeTitle = new() { AutoSize = true, MaximumSize = new Size(560, 0), Margin = new Padding(3, 0, 3, 0) };
     readonly Label _nowTitle = new() { AutoSize = true, MaximumSize = new Size(560, 0), Margin = new Padding(3, 3, 3, 0) };
     readonly Label _nowCategory = new() { AutoSize = true, MaximumSize = new Size(560, 0), Margin = new Padding(3, 0, 3, 3) };
-    readonly TextBox _title = new() { Width = 420, PlaceholderText = "제목(비우면 바꾸지 않음)" };
+    readonly HalfWidthTextBox _title = new() { Width = 420, PlaceholderText = "제목(비우면 바꾸지 않음)" };
     readonly CheckBox _talk = new() { Text = "대화", Appearance = Appearance.Button, AutoSize = true };
     readonly CheckBox _art = new() { Text = "그림", Appearance = Appearance.Button, AutoSize = true };
     readonly CheckBox _game = new() { Text = "게임", Appearance = Appearance.Button, AutoSize = true };
     readonly Label _hint = new() { AutoSize = true, MaximumSize = new Size(560, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(3, 0, 3, 3),
         Text = "대화·그림은 카테고리를 지정해야 켜집니다. 게임을 눌러 검색한 뒤 결과를 오른쪽 클릭하세요." };
     readonly FlowLayoutPanel _gameRow = new() { AutoSize = true, Visible = false };
-    readonly TextBox _query = new() { Width = 300, PlaceholderText = "게임 이름" };
+    readonly HalfWidthTextBox _query = new() { Width = 300, PlaceholderText = "게임 이름" };
     readonly Button _search = new() { Text = "검색", AutoSize = true, Enabled = false };
     readonly ListView _results = new()
     {

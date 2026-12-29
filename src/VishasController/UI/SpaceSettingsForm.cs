@@ -43,7 +43,7 @@ public sealed class SpaceSettingsForm : Form
     IReadOnlyList<VishamosObjectKind>? _kinds;
 
     readonly ListBox _list = new() { Width = 150, Height = 320, IntegralHeight = false };
-    readonly TextBox _name = new() { Width = 200 };
+    readonly HalfWidthTextBox _name = new() { Width = 200 };
     readonly Button _delete = new() { Text = "삭제", AutoSize = true };
     readonly GroupBox _bg = new() { Text = "배경", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
     readonly GroupBox _poseGroup = new() { Text = "캐릭터 위치", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };

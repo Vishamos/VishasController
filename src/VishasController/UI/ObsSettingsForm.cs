@@ -35,7 +35,7 @@ public sealed class ObsSettingsForm : Form
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 320));
 
         layout.Controls.Add(new Label { Text = "OBS WebSocket 주소 (예: ws://127.0.0.1:4455)", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
-        _url = new TextBox { Text = url, Dock = DockStyle.Fill };
+        _url = new HalfWidthTextBox { Text = url, Dock = DockStyle.Fill };
         layout.Controls.Add(_url);
 
         // 환경 변수를 풀지 않고 글자 그대로 표시한다(방송 화면에 사용자 이름이 나오지 않게)
@@ -54,7 +54,7 @@ public sealed class ObsSettingsForm : Form
         layout.Controls.Add(openFolder);
 
         layout.Controls.Add(new Label { Text = "스크린샷 폴더 (비우면 저장하지 않음)", AutoSize = true, Margin = new Padding(3, 12, 3, 3) });
-        _screenshotFolder = new TextBox { Text = screenshotFolder, Dock = DockStyle.Fill };
+        _screenshotFolder = new HalfWidthTextBox { Text = screenshotFolder, Dock = DockStyle.Fill };
         layout.Controls.Add(_screenshotFolder);
         var browse = new Button { Text = "찾아보기", AutoSize = true };
         browse.Click += (_, _) =>

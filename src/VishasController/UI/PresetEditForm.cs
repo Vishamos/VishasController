@@ -32,7 +32,7 @@ public sealed class PresetEditForm : Form
         public override string ToString() => Text;
     }
 
-    readonly TextBox _name = new() { Dock = DockStyle.Fill };
+    readonly HalfWidthTextBox _name = new() { Dock = DockStyle.Fill };
     readonly ComboBox _scene = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly ComboBox _body = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly RadioButton _tracking = new() { Text = "트래킹", AutoSize = true };

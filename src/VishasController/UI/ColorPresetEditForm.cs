@@ -27,7 +27,7 @@ public sealed class ColorPresetEditForm : Form
     bool _updating;   // 코드가 칸을 맞추는 동안 변경 이벤트를 무시한다
     bool _dirty;      // 아직 못 보낸 슬라이더 값이 있다
 
-    readonly TextBox _name = new() { Dock = DockStyle.Fill };
+    readonly HalfWidthTextBox _name = new() { Dock = DockStyle.Fill };
     readonly ComboBox _eyeBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly ListBox _list = new() { Dock = DockStyle.Fill, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 24, IntegralHeight = false };
     readonly Panel _swatch = new() { Size = new Size(140, 56), BorderStyle = BorderStyle.FixedSingle };
@@ -36,7 +36,7 @@ public sealed class ColorPresetEditForm : Form
     readonly TrackBar[] _bars = new TrackBar[4];
     readonly Label[] _barLabels = new Label[4];
     readonly Label[] _barValues = new Label[4];
-    readonly TextBox _hex = new() { Width = 120, CharacterCasing = CharacterCasing.Upper, MaxLength = 9 };
+    readonly HalfWidthTextBox _hex = new() { Width = 120, CharacterCasing = CharacterCasing.Upper, MaxLength = 9 };
     readonly Label _hexError = new() { AutoSize = true, ForeColor = Color.Firebrick };
     readonly Button _save = new() { Text = "저장", DialogResult = DialogResult.OK };
     readonly System.Windows.Forms.Timer _timer = new() { Interval = PreviewIntervalMs };
