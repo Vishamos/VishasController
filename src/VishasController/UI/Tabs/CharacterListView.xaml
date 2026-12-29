@@ -1,4 +1,4 @@
-<!-- 비샤모스 › 캐릭터의 목록(명세 11 §1.9, 시험). ElementHost로 WinForms 탭 안에 넣는다.
+<!-- 비샤모스 › 캐릭터의 목록(명세 11 §1.9). ElementHost로 WinForms 탭 안에 넣는다.
      가상화: 목록 안의 ScrollViewer가 CanContentScroll이어야 켜진다. 바깥에 ScrollViewer를 두지 않는다(§1.9e) -->
 <UserControl x:Class="VishasController.UI.Tabs.CharacterListView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"

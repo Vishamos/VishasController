@@ -3,7 +3,7 @@ using Wpf = System.Windows;
 
 namespace VishasController.UI.Tabs;
 
-/// <summary>캐릭터 하위 탭의 WPF 목록(명세 11 §1.9, 시험). 줄 내용과 누를 때 할 일은 VishamosCharacterTab이 정한다.</summary>
+/// <summary>캐릭터 하위 탭의 WPF 목록(명세 11 §1.9). 줄 내용과 누를 때 할 일은 VishamosCharacterTab이 정한다.</summary>
 public partial class CharacterListView
 {
     /// <param name="fontSize">WPF 단위(1/96인치)</param>

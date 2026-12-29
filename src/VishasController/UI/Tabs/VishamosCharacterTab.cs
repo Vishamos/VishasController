@@ -12,7 +12,7 @@ namespace VishasController.UI.Tabs;
 public sealed class VishamosCharacterTab : UserControl
 {
     readonly TableLayoutPanel _root = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(6) };
-    // 목록은 WPF(§1.9, 시험). 처음 보일 때 만들고 그 전에는 null(§1.9f). WPF 형식을 쓰지 않는 대리자로 잡아
+    // 목록은 WPF(§1.9). 처음 보일 때 만들고 그 전에는 null(§1.9f). WPF 형식을 쓰지 않는 대리자로 잡아
     // 만들기 전에는 WPF 어셈블리를 읽지 않게 한다
     Action<IReadOnlyList<CharacterListRow>>? _show;
     readonly List<CharacterListRow> _rows = [];   // 만드는 중인 줄(머리글 포함)
