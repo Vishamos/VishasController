@@ -544,6 +544,7 @@ public sealed class MainForm : Form
     /// <summary>
     /// Vishamos 로그(명세 07 §3). Body 통계·프레임 통계 줄은 설정 탭의 각 한 줄에만 덮어쓰고 로그 탭에는 넣지 않는다.
     /// 그 밖의 줄은 로그 탭에 넣고, 경고·에러는 설정 탭 "최근 알림"에도 보인다.
+    /// Face 기록 경고가 오면 체크를 실제 상태에 맞추려고 config.get을 다시 보낸다(§1.6b).
     /// </summary>
     public void AddVishamosLog(DeviceLog log)
     {
@@ -560,6 +561,9 @@ public sealed class MainForm : Form
         }
         AddLog(Module.Vishamos, log.Text, log.Level, time);
         if (log.Level >= LogLevel.Warn) _vishamos.Settings.SetLastAlert(time, log.Text);
+        // 11 연결이 없으면 받는 쪽이 보내지 않는다(§2.5)
+        if (log.Level == LogLevel.Warn && log.Message.StartsWith(MessageParser.FaceRecordPrefix, StringComparison.Ordinal))
+            VishamosConfigGetRequested?.Invoke();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)

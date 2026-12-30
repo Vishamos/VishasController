@@ -14,7 +14,7 @@ public enum VishamosLink
 }
 
 /// <summary>
-/// 비샤모스 › 설정 하위 탭(명세 07): 모듈 줄(⟳ ⏻ ⚙), 보정, 전환 연출, 진단(Body 수신 통계·프레임 통계), 최근 알림.
+/// 비샤모스 › 설정 하위 탭(명세 07): 모듈 줄(⟳ ⏻ ⚙), 보정, 전환 연출, 진단(Body 수신 통계·프레임 통계·Face 기록), 최근 알림.
 /// 연결 상태는 서버가 알려 주는 기기 연결 표로 정한다(§2.3). 보내는 일은 이벤트로 넘기고 TrayContext가 한다.
 /// 재접속 간격·등록 대기 같은 기기 설정 칸은 ⚙ 창에 있다(명세 05 §1.7).
 /// </summary>
@@ -48,6 +48,7 @@ public sealed class VishamosSettingsTab : UserControl
     readonly Label _statsLine;
     readonly CheckBox _frameStats;
     readonly Label _frameLine;
+    readonly CheckBox _faceRecord;
     readonly Label _alertLine;
     readonly Dictionary<string, ComboBox> _transitionBoxes = [];
     readonly Button _transitionToggle;
@@ -59,6 +60,7 @@ public sealed class VishamosSettingsTab : UserControl
     bool _rootLockedValid;
     bool _bodyStatsValid;
     bool _frameStatsValid;
+    bool _faceRecordValid;
     IReadOnlyDictionary<string, string>? _transition;           // 마지막으로 받은 전환 연출. 답에 없으면 null
     IReadOnlyDictionary<string, string>? _transitionBeforeOff;  // "모두 끄기" 전 값. 메모리에만 둔다(명세 07 §1.4c)
 
@@ -118,7 +120,9 @@ public sealed class VishamosSettingsTab : UserControl
             if (!_frameStats.Checked) _frameLine.Text = "";
             Send(MessageParser.FrameStatsKey, _frameStats.Checked);
         };
-        var diagGroup = Group("진단", Column(_bodyStats, _statsLine, _frameStats, _frameLine), _statsLine, _frameLine);
+        _faceRecord = new CheckBox { Text = "Face 기록", AutoSize = true };
+        _faceRecord.CheckedChanged += (_, _) => { if (!_applying) Send(MessageParser.FaceRecordKey, _faceRecord.Checked); };
+        var diagGroup = Group("진단", Column(_bodyStats, _statsLine, _frameStats, _frameLine, _faceRecord), _statsLine, _frameLine);
 
         _alertLine = WrapLabel();
         var alertGroup = Group("최근 알림", _alertLine, _alertLine);
@@ -187,6 +191,9 @@ public sealed class VishamosSettingsTab : UserControl
                 _frameStats.Checked = frame;
                 if (!frame) _frameLine.Text = "";
             }
+
+            _faceRecordValid = config.FaceRecord != null;
+            if (config.FaceRecord is bool face) _faceRecord.Checked = face;
         }
         finally { _applying = false; }
         ApplyTransition(config.Transition);
@@ -300,6 +307,7 @@ public sealed class VishamosSettingsTab : UserControl
         _rootLocked.Enabled = hasCharacter && _rootLockedValid;
         _bodyStats.Enabled = linked && _bodyStatsValid;
         _frameStats.Enabled = linked && _frameStatsValid;
+        _faceRecord.Enabled = linked && _faceRecordValid;
         foreach (var (kind, box) in _transitionBoxes)
             box.Enabled = linked && _transition?.ContainsKey(kind) == true;
         _transitionToggle.Enabled = linked && _transition is { Count: > 0 };
