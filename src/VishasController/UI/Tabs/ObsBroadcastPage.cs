@@ -58,7 +58,8 @@ public sealed class ObsBroadcastPage : UserControl
     readonly Button _marker = new() { Text = "마커", AutoSize = true, Enabled = false };
     readonly Label _lastMarker = new() { AutoSize = true, Margin = new Padding(9, 8, 3, 3) };
 
-    IReadOnlyList<ObsInputInfo> _inputs = [];
+    IReadOnlyList<ObsInputInfo>? _inputs;   // null = 아직 받지 않음(드롭다운을 열 때 받는다)
+    bool _micUnknown = true;
     string _uuid = "";
     string _name = "";
     bool _muted;
@@ -344,7 +345,9 @@ public sealed class ObsBroadcastPage : UserControl
         _mute.Checked = _muted;
         _mute.Enabled = state != MicState.Unknown;
         _state.Text = state switch { MicState.On => "켜짐", MicState.Off => "꺼짐 (음소거)", _ => "모름" };
-        if (uuid == _uuid && name == _name) return;
+        var unknown = state == MicState.Unknown;
+        if (uuid == _uuid && name == _name && unknown == _micUnknown) return;
+        _micUnknown = unknown;
         _uuid = uuid;
         _name = name;
         Rebuild();
@@ -364,12 +367,16 @@ public sealed class ObsBroadcastPage : UserControl
         {
             _mic.Items.Clear();
             _mic.Items.Add(new Choice("", "", "(고르지 않음)"));
-            foreach (var i in _inputs) _mic.Items.Add(new Choice(i.Uuid, i.Name, i.Name));
+            foreach (var i in _inputs ?? []) _mic.Items.Add(new Choice(i.Uuid, i.Name, i.Name));
             var index = 0;
             for (var n = 1; n < _mic.Items.Count; n++)
                 if (((Choice)_mic.Items[n]!).Uuid == _uuid) index = n;
             if (_uuid != "" && index == 0)
-                index = _mic.Items.Add(new Choice(_uuid, _name, $"{_name} (찾을 수 없음)"));   // 저장된 대상이 목록에 없을 때도 보이게
+            {
+                // 저장된 대상이 목록에 없을 때도 보이게. 목록을 아직 안 받았거나 상태가 읽히면 없는 것이 아니다
+                var missing = _inputs != null && _micUnknown;
+                index = _mic.Items.Add(new Choice(_uuid, _name, missing ? $"{_name} (찾을 수 없음)" : _name));
+            }
             _mic.SelectedIndex = index;
         }
         finally { _updating = false; }
