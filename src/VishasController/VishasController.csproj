@@ -5,7 +5,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
-    <!-- 캐릭터 목록만 WPF(명세 11 §1.9) -->
+    <!-- 캐릭터·의상 목록만 WPF(명세 11 §1.9, 명세 13 §3.1b) -->
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>

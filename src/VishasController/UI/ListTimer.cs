@@ -44,10 +44,10 @@ sealed class ListTimer(string name)
         };
     }
 
-    /// <summary>WPF를 처음 띄우기 직전. 메모리·CPU를 적는다(명세 11 §1.9g)</summary>
+    /// <summary>탭의 WPF 목록을 처음 띄우기 직전(탭마다 한 번). 메모리·CPU를 적는다(명세 11 §1.9g)</summary>
     public static void BeforeWpf() => Record($"WPF 띄우기 직전 {Usage()}");
 
-    /// <summary>WPF를 처음 띄우고 화면에 나온 뒤</summary>
+    /// <summary>탭의 WPF 목록을 처음 띄우고 화면에 나온 뒤</summary>
     public static void AfterWpf() => OnPainted(() => Record($"WPF 띄운 직후 {Usage()}"));
 
     // 개인 메모리와 앱이 지금까지 쓴 CPU 시간

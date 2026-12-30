@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Windows.Forms.Integration;
 using VishasController.Net;
 
 namespace VishasController.UI.Tabs;
@@ -14,8 +12,8 @@ public sealed class VishamosCharacterTab : UserControl
     readonly TableLayoutPanel _root = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(6) };
     // 목록은 WPF(§1.9). 처음 보일 때 만들고 그 전에는 null(§1.9f). WPF 형식을 쓰지 않는 대리자로 잡아
     // 만들기 전에는 WPF 어셈블리를 읽지 않게 한다
-    Action<IReadOnlyList<CharacterListRow>>? _show;
-    readonly List<CharacterListRow> _rows = [];   // 만드는 중인 줄(머리글 포함)
+    Action<IReadOnlyList<VishamosListRow>>? _show;
+    readonly List<VishamosListRow> _rows = [];   // 만드는 중인 줄(머리글 포함)
     readonly Button _refresh;
 
     VishamosLink _link = VishamosLink.NotLinked;
@@ -115,20 +113,8 @@ public sealed class VishamosCharacterTab : UserControl
     /// <summary>WPF 목록을 만들고 그동안 받아 둔 값을 넣는다(§1.9f)</summary>
     void CreateList()
     {
-        ListTimer.BeforeWpf();   // WPF 어셈블리를 읽기 전에 잰다. WPF 형식은 HostList 안에서만 쓴다
-        HostList();
+        _show = VishamosListHost.Add(_root);
         UpdateView();
-        ListTimer.AfterWpf();
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    void HostList()
-    {
-        var font = Control.DefaultFont;
-        var view = new CharacterListView(font.FontFamily.Name, FontFamily.GenericMonospace.Name, font.SizeInPoints * 96 / 72);
-        _root.Controls.Add(new ElementHost { Dock = DockStyle.Fill, Margin = new Padding(9, 3, 9, 3), Child = view });
-        _show = view.SetRows;
-        ListTimer.AfterWpfRender = view.AfterRender;
     }
 
     bool IsConnected => _link is VishamosLink.Connected or VishamosLink.Delay;
@@ -216,7 +202,7 @@ public sealed class VishamosCharacterTab : UserControl
     /// <summary>줄의 강조와 ▶ 활성을 정하는 값. SubEnabled는 보조무기 ▶용(§1.4b)</summary>
     sealed record ListState(VishamosConfig? Config, bool Enabled, bool SubEnabled);
 
-    void AddHeader(string text) => _rows.Add(new CharacterListRow { Text = text, IsHeader = true });
+    void AddHeader(string text) => _rows.Add(new VishamosListRow { Text = text, IsHeader = true });
 
     void AddRow(string? id, string? motion, string text)
     {
@@ -236,7 +222,7 @@ public sealed class VishamosCharacterTab : UserControl
     /// <summary>목록 한 줄: ☆(없으면 같은 폭을 비움), ▶ 버튼과 글자. current인 줄은 배경을 바꾼다. 강조와 활성은 _marks가 맞춘다</summary>
     void AddItemRow(string text, Func<ListState, bool> current, Func<ListState, bool> buttonEnabled, Action? click, (bool On, Func<bool> Toggle)? star = null)
     {
-        var row = new CharacterListRow
+        var row = new VishamosListRow
         {
             Text = text,
             Go = () =>
