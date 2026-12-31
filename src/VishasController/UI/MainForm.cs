@@ -219,12 +219,12 @@ public sealed class MainForm : Form
         _broadcastTab.SceneWatchChosen += (uuid, watch) => ObsSceneWatchChosen?.Invoke(uuid, watch);
         _broadcastTab.Broadcast.MicListRequested += () => ObsMicListRequested?.Invoke();
         _broadcastTab.Broadcast.MicChosen += (uuid, name) => ObsMicChosen?.Invoke(uuid, name);
-        _broadcastTab.Broadcast.MicToggleRequested += () => ObsMicToggleRequested?.Invoke();
+        _deck.Broadcast.MicToggleRequested += () => ObsMicToggleRequested?.Invoke();
         _broadcastTab.Broadcast.MarkerRequested += () => TimelineMarkerRequested?.Invoke();
         _broadcastTab.Broadcast.TimelineFolderRequested += () => TimelineFolderRequested?.Invoke();
-        _broadcastTab.Broadcast.BroadcastSearchRequested += q => BroadcastSearchRequested?.Invoke(q);
-        _broadcastTab.Broadcast.BroadcastApplyRequested += (title, kind, game) => BroadcastApplyRequested?.Invoke(title, kind, game);
-        _broadcastTab.Broadcast.BroadcastCategoryAssigned += (kind, c) => BroadcastCategoryAssigned?.Invoke(kind, c);
+        _deck.Broadcast.SearchRequested += q => BroadcastSearchRequested?.Invoke(q);
+        _deck.Broadcast.ApplyRequested += (title, kind, game) => BroadcastApplyRequested?.Invoke(title, kind, game);
+        _deck.Broadcast.CategoryAssigned += (kind, c) => BroadcastCategoryAssigned?.Invoke(kind, c);
 
         Controls.Add(_tabs);
     }
@@ -424,8 +424,12 @@ public sealed class MainForm : Form
     /// <summary>방송 탭 › 장면 하위 탭 목록의 감지 상태 글자를 바꾼다(명세 08 §3.1a).</summary>
     public void SetObsDetectStatus(string text) => _broadcastTab.SetDetectStatus(text);
 
-    /// <summary>방송 탭 › 방송 하위 탭의 마이크 상태·대상 입력을 바꾼다(명세 14 §3).</summary>
-    public void SetObsMic(MicState state, string uuid, string name) => _broadcastTab.Broadcast.SetMic(state, uuid, name);
+    /// <summary>방송 탭의 마이크 상태·대상 입력과 덱의 음소거 버튼을 바꾼다(명세 14 §3, 16 §6).</summary>
+    public void SetObsMic(MicState state, string uuid, string name)
+    {
+        _broadcastTab.Broadcast.SetMic(state, uuid, name);
+        _deck.Broadcast.SetMic(state);
+    }
 
     /// <summary>방송 탭 › 방송 하위 탭의 마커 버튼과 마지막 마커 글자를 맞춘다(명세 17 §4).</summary>
     public void SetTimeline(bool broadcasting, string lastMarker) => _broadcastTab.Broadcast.SetTimeline(broadcasting, lastMarker);
@@ -433,8 +437,12 @@ public sealed class MainForm : Form
     /// <summary>방송 탭 › 방송 하위 탭의 마이크 입력 드롭다운 목록을 바꾼다(명세 14 §3.1).</summary>
     public void SetObsMicInputs(IReadOnlyList<ObsInputInfo> inputs) => _broadcastTab.Broadcast.SetMicInputs(inputs);
 
-    /// <summary>방송 탭 › 방송 하위 탭의 방송 정보를 BroadcastControl의 지금 값으로 맞춘다(명세 14 §2).</summary>
-    public void SetBroadcast(BroadcastControl info) => _broadcastTab.Broadcast.SetBroadcast(info);
+    /// <summary>방송 탭의 방송 정보와 덱의 방송 줄을 BroadcastControl의 지금 값으로 맞춘다(명세 14 §2, 16 §6).</summary>
+    public void SetBroadcast(BroadcastControl info)
+    {
+        _broadcastTab.Broadcast.SetBroadcast(info);
+        _deck.Broadcast.SetBroadcast(info);
+    }
 
     /// <summary>유튜브 줄의 "연동 필요" 글자와 "유튜브 연동" 버튼(인증 URL이 있을 때만 켬)을 맞춘다(명세 14 §6.3·§6.4).</summary>
     public void SetYoutubeAuth(bool required, bool available) => _broadcastTab.Broadcast.SetYoutubeAuth(required, available);

@@ -6,13 +6,16 @@ namespace VishasController.UI.Tabs;
 public enum DeckTarget { Presets, Space, Scenes, Outfit, Character, Ui }
 
 /// <summary>
-/// 덱 탭(명세 16 §1·§2·§4, 18 §3): 즐겨찾기한 프리셋·공간·OBS 장면·의상·무기, 지금 공간의 상호작용, UI 오브젝트를 바로 실행한다. 설정은 하지 않는다.
+/// 덱 탭(명세 16 §1·§2·§4·§6, 18 §3): 즐겨찾기한 프리셋·공간·OBS 장면·의상·무기, 지금 공간의 상호작용, UI 오브젝트를 바로 실행한다. 설정은 하지 않는다.
 /// 값은 다른 탭과 같은 것을 받아 그리고, 누른 것은 이벤트로 넘긴다(각 탭의 ▶와 같은 길).
 /// </summary>
 public sealed class DeckTab : UserControl
 {
     readonly Font _iconFont = new(ModuleRow.IconFontName.Value, Control.DefaultFont.SizeInPoints);
     readonly DeckCell _presetCell, _spaceCell, _sceneCell, _outfitCell, _weaponCell, _interactionCell, _uiCell;
+
+    /// <summary>맨 위의 방송 줄(§6)</summary>
+    public DeckBroadcastBar Broadcast { get; } = new();
 
     VishamosLink _link = VishamosLink.NotLinked;
     VishamosConfig? _config;   // 지금 연결에서 받은 마지막 config.get 답. 연결이 없어지면 null
@@ -71,6 +74,7 @@ public sealed class DeckTab : UserControl
         grid.Controls.Add(_interactionCell, 3, 0);
         grid.Controls.Add(_uiCell, 3, 1);
         Controls.Add(grid);
+        Controls.Add(Broadcast);   // 나중에 넣은 것이 먼저 배치되어 맨 위에 온다
 
         VisibleChanged += (_, _) => { if (Visible) Reload(); };
         Redraw();
